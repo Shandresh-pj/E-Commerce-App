@@ -64,7 +64,7 @@ const HomeBottomTabNavigatorContent = () => {
       <Tab.Screen
         name="AccountTab"
         component={ProfileContainer}
-        options={{ tabBarLabel: 'Profile' }}
+        options={{ tabBarLabel: 'Account' }}
       />
     </Tab.Navigator>
   );

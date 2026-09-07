@@ -212,21 +212,21 @@ const isProductItem = (item: any): boolean => {
 
 /* -------------------------------------------------------------------------- */
 /*                               PROFILE APIS                                 */
-/* -------------------------------------------------------------------------- */
-
 export const fetchMyProfile = async (): Promise<any> => {
   try {
-    const response = await getData('/profile/all');
-    const list = response?.data?.data || response?.data?.object?.data || response?.data || null;
-    if (Array.isArray(list)) {
-      const stored = await getAsyncData('user');
-      const userId = stored?.user?.id || stored?.id || stored?.Id || stored?.userId;
-      if (userId) {
-        return list.find((p: any) => p.id === userId || p.Id === userId) ?? list[0] ?? null;
+    const stored = await getAsyncData('user');
+    const userObj = stored?.user || stored || {};
+    const userId = userObj?.id || userObj?.Id || userObj?._id || userObj?.userId;
+
+    if (userId) {
+      const directRes: any = await getData(`/profile/${userId}`);
+      const directData = directRes?.data?.data || directRes?.data?.user || directRes?.data;
+      if (directData && (directData.id || directData._id || directData.email || directData.name)) {
+        return directData;
       }
-      return list[0] ?? null;
     }
-    return list;
+
+    return null;
   } catch (error) {
     console.log('fetchMyProfile error:', error);
     return null;
@@ -240,11 +240,15 @@ export const updateMyProfile = async (formData: FormData): Promise<{ status: num
 
     if (!userId) {
       const email = stored?.user?.email || stored?.email || stored?.Email;
-      const res = await getData('/profile/all');
-      const list = res?.data?.data || res?.data || [];
-      if (Array.isArray(list) && list.length > 0) {
-        const match = email ? list.find((p: any) => p.email === email) : list[0];
-        userId = match?.id ?? list[0]?.id;
+      try {
+        const res = await getData('/profile/all');
+        const list = res?.data?.data || res?.data || [];
+        if (Array.isArray(list) && list.length > 0) {
+          const match = email ? list.find((p: any) => p.email === email) : list[0];
+          userId = match?.id ?? list[0]?.id;
+        }
+      } catch {
+        // ignore
       }
     }
 
