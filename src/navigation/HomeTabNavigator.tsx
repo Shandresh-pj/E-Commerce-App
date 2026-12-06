@@ -1,6 +1,13 @@
-import React from 'react';
-import { Animated } from 'react-native';
+import React, { useEffect } from 'react';
+import { AccessibilityInfo, Animated } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useIsFocused } from '@react-navigation/native';
+import Reanimated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { TabBarProvider, useTabBar } from '../shared/context/TabBarContext';
 import PremiumTabBar from './PremiumTabBar';
 
@@ -12,58 +19,126 @@ import ProfileContainer from '../view/screens/Account';
 
 const Tab = createBottomTabNavigator();
 
-const HomeBottomTabNavigatorContent = () => {
+const TabSlideTransitionWrapper: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const isFocused = useIsFocused();
+  const progress = useSharedValue(isFocused ? 1 : 0);
+
+  useEffect(() => {
+    let active = true;
+    if (isFocused) {
+      AccessibilityInfo.isReduceMotionEnabled()
+        .then(reduced => {
+          if (!active) return;
+          if (reduced) {
+            progress.value = 1;
+            return;
+          }
+          progress.value = 0;
+          progress.value = withTiming(1, {
+            duration: 280,
+            easing: Easing.out(Easing.cubic),
+          });
+        })
+        .catch(() => {
+          if (active) progress.value = 1;
+        });
+    } else {
+      progress.value = 0;
+    }
+    return () => {
+      active = false;
+    };
+  }, [isFocused, progress]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    flex: 1,
+    opacity: 0.72 + progress.value * 0.28,
+    transform: [
+      { translateX: (1 - progress.value) * 16 },
+      { scale: 0.99 + progress.value * 0.01 },
+    ],
+  }));
+
+  return <Reanimated.View style={animStyle}>{children}</Reanimated.View>;
+};
+
+const withTabSlide = <P extends object>(Component: React.ComponentType<P>) => {
+  const WrappedTabScreen: React.FC<P> = props => (
+    <TabSlideTransitionWrapper>
+      <Component {...props} />
+    </TabSlideTransitionWrapper>
+  );
+  return WrappedTabScreen;
+};
+
+const AnimatedHomeTab = withTabSlide(homeContainer);
+const AnimatedCategoriesTab = withTabSlide(CategoryScreen);
+const AnimatedWishListTab = withTabSlide(WishListContainer);
+const AnimatedCartTab = withTabSlide(CartContainer);
+const AnimatedAccountTab = withTabSlide(ProfileContainer);
+
+const AnimatedTabBarWrapper = (props: any) => {
   const { translateY } = useTabBar();
 
   return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        zIndex: 100,
+        elevation: 100,
+        transform: [{ translateY }],
+      }}
+    >
+      <PremiumTabBar {...props} />
+    </Animated.View>
+  );
+};
+
+const renderAnimatedTabBar = (props: any) => (
+  <AnimatedTabBarWrapper {...props} />
+);
+
+const HomeBottomTabNavigatorContent = () => {
+  return (
     <Tab.Navigator
       initialRouteName="HomeTab"
-      tabBar={props => (
-        <Animated.View
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            zIndex: 100,
-            elevation: 100,
-            transform: [{ translateY }],
-          }}
-        >
-          <PremiumTabBar {...props} />
-        </Animated.View>
-      )}
+      tabBar={renderAnimatedTabBar}
       screenOptions={{
         headerShown: false,
       }}
     >
       <Tab.Screen
         name="HomeTab"
-        component={homeContainer}
+        component={AnimatedHomeTab}
         options={{ tabBarLabel: 'Home' }}
       />
 
       <Tab.Screen
         name="ProductList"
-        component={CategoryScreen}
+        component={AnimatedCategoriesTab}
         options={{ tabBarLabel: 'Categories' }}
       />
 
       <Tab.Screen
         name="WishList"
-        component={WishListContainer}
+        component={AnimatedWishListTab}
         options={{ tabBarLabel: 'Wishlist' }}
       />
 
       <Tab.Screen
         name="Cart"
-        component={CartContainer}
+        component={AnimatedCartTab}
         options={{ tabBarLabel: 'Cart' }}
       />
 
       <Tab.Screen
         name="AccountTab"
-        component={ProfileContainer}
+        component={AnimatedAccountTab}
         options={{ tabBarLabel: 'Account' }}
       />
     </Tab.Navigator>

@@ -1,135 +1,273 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   Pressable,
   Image,
 } from 'react-native';
-import { useTheme } from '../../../hooks/useTheme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
 import { Surface } from '../../../design-system/surfaces/Surface';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { Badge } from '../../../design-system/components/Badge';
 import { Button } from '../../../design-system/components/Button';
+import { MovingBackground } from '../../elements/MovingBackground';
+import AppHeader from '../../elements/AppHeader';
+import { FadeInSlideView } from '../../../design-system/components/AnimatedPrimitives';
 import { TYPOGRAPHY } from '../../../design-system/tokens/typography';
 import { SPACING } from '../../../design-system/tokens/spacing';
 
 const TRACKING_STAGES = [
-  { stage: 'Confirmed', time: '10:15 AM', done: true },
-  { stage: 'Assigned', time: '10:20 AM', done: true },
+  { stage: 'Order Confirmed', time: '10:15 AM', done: true },
+  { stage: 'Curated & Packed', time: '10:20 AM', done: true },
   { stage: 'Out for Delivery', time: '10:35 AM', done: true, current: true },
-  { stage: 'Delivered', time: 'ETA 10:52 AM', done: false },
+  { stage: 'Delivered With Care', time: 'ETA 10:52 AM', done: false },
 ];
 
 export const OrderTrackingScreen = ({ navigation, route }: any) => {
+  const insets = useSafeAreaInsets();
   const { tokens, isDark } = useTheme();
-  const orderId = route?.params?.orderNumber || 'SVK-2024-7892';
+  const { maxContentWidth, contentPadding } = useResponsive();
+  const orderId = route?.params?.orderNumber || 'SVK-2026-7892';
+
+  const riderFloat = useSharedValue(0);
+
+  useEffect(() => {
+    riderFloat.value = withRepeat(
+      withSequence(
+        withTiming(-5, { duration: 1000, easing: Easing.inOut(Easing.ease) }),
+        withTiming(5, { duration: 1000, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      true,
+    );
+  }, [riderFloat]);
+
+  const riderAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: riderFloat.value }],
+  }));
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: tokens.surface.base }]}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+    <MovingBackground style={styles.safeArea}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent
+      />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <SvkIcon name="back" size={24} color={tokens.content.primary} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: tokens.content.primary }]}>Order Tracking</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <AppHeader title="Live Tracking" subtitle={`Order #${orderId}`} />
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Map Header Card */}
-        <Surface variant="card" radius="xl" elevation="medium" style={styles.mapCard}>
-          <View style={[styles.mapPlaceholder, { backgroundColor: tokens.surface.interactive }]}>
-            <SvkIcon name="mapPin" size={48} color={tokens.brand.primary} />
-            <Text style={[styles.mapText, { color: tokens.content.secondary }]}>
-              Live Navigation Active
-            </Text>
-            {/* Rider Floating Pin */}
-            <View style={[styles.riderPin, { backgroundColor: tokens.brand.gold }]}>
-              <SvkIcon name="navigationRider" size={20} color="#0F172A" />
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: contentPadding,
+            paddingBottom: insets.bottom + 36,
+            maxWidth: maxContentWidth,
+            alignSelf: 'center',
+            width: '100%',
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <FadeInSlideView delay={40}>
+          <Surface
+            variant="card"
+            radius="xl"
+            elevation="medium"
+            style={styles.mapCard}
+          >
+            <View
+              style={[
+                styles.mapPlaceholder,
+                { backgroundColor: isDark ? '#0A1229' : '#EEF2FA' },
+              ]}
+            >
+              <SvkIcon name="mapPin" size={44} color={tokens.brand.primary} />
+              <Text
+                style={[styles.mapText, { color: tokens.content.secondary }]}
+              >
+                Live Concierge Route Active
+              </Text>
+              <Animated.View
+                style={[
+                  styles.riderPin,
+                  { backgroundColor: tokens.brand.gold },
+                  riderAnimStyle,
+                ]}
+              >
+                <SvkIcon name="navigationRider" size={20} color="#0B1220" />
+              </Animated.View>
             </View>
-          </View>
-        </Surface>
+          </Surface>
+        </FadeInSlideView>
 
-        {/* ETA & Status Summary */}
-        <Surface variant="card" radius="lg" bordered style={styles.etaCard}>
-          <View style={styles.etaRow}>
-            <View>
-              <Badge label="ON THE WAY" variant="success" size="sm" />
-              <Text style={[styles.etaTitle, { color: tokens.content.primary }]}>Arriving in 18 mins</Text>
-              <Text style={[styles.orderIdText, { color: tokens.content.tertiary }]}>Order ID #{orderId}</Text>
-            </View>
-            <SvkIcon name="truck" size={36} color={tokens.brand.primary} />
-          </View>
-        </Surface>
-
-        {/* Delivery Partner Details */}
-        <Surface variant="card" radius="lg" bordered style={styles.partnerCard}>
-          <View style={styles.partnerRow}>
-            <Image
-              source={{ uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=60' }}
-              style={styles.partnerAvatar}
-            />
-            <View style={{ flex: 1, marginLeft: SPACING.md }}>
-              <Text style={[styles.partnerName, { color: tokens.content.primary }]}>Rohit Sharma</Text>
-              <View style={styles.ratingRow}>
-                <SvkIcon name="star" size={14} color="#F59E0B" />
-                <Text style={[styles.partnerRating, { color: tokens.content.primary }]}>4.9 (520 Deliveries)</Text>
-              </View>
-            </View>
-            <Pressable style={[styles.phoneBtn, { backgroundColor: tokens.brand.primarySoft }]}>
-              <SvkIcon name="phone" size={20} color={tokens.brand.primary} />
-            </Pressable>
-          </View>
-        </Surface>
-
-        {/* Timeline Progression */}
-        <Surface variant="card" radius="lg" bordered style={styles.timelineCard}>
-          <Text style={[styles.timelineHeader, { color: tokens.content.primary }]}>Delivery Progress</Text>
-
-          {TRACKING_STAGES.map((step, idx) => (
-            <View key={idx} style={styles.timelineRow}>
-              <View style={styles.timelineIconColumn}>
-                <View
+        <FadeInSlideView delay={90}>
+          <Surface variant="card" radius="lg" bordered style={styles.etaCard}>
+            <View style={styles.etaRow}>
+              <View>
+                <Badge label="ON THE WAY" variant="success" size="sm" />
+                <Text
+                  style={[styles.etaTitle, { color: tokens.content.primary }]}
+                >
+                  Arriving in 18 mins
+                </Text>
+                <Text
                   style={[
-                    styles.timelineDot,
-                    {
-                      backgroundColor: step.current
-                        ? tokens.brand.gold
-                        : step.done
-                        ? tokens.semantic.success
-                        : tokens.border.default,
-                    },
+                    styles.orderIdText,
+                    { color: tokens.content.tertiary },
                   ]}
                 >
-                  <SvkIcon
-                    name={step.done ? 'checkCircle' : 'clock'}
-                    size={14}
-                    color={step.done || step.current ? '#FFFFFF' : tokens.content.tertiary}
-                  />
-                </View>
-                {idx < TRACKING_STAGES.length - 1 && (
-                  <View
-                    style={[
-                      styles.timelineLine,
-                      { backgroundColor: step.done ? tokens.semantic.success : tokens.border.default },
-                    ]}
-                  />
-                )}
+                  Order ID #{orderId}
+                </Text>
               </View>
-
-              <View style={styles.timelineTextColumn}>
-                <Text style={[styles.stageTitle, { color: tokens.content.primary }]}>{step.stage}</Text>
-                <Text style={[styles.stageTime, { color: tokens.content.tertiary }]}>{step.time}</Text>
-              </View>
+              <SvkIcon name="truck" size={34} color={tokens.brand.primary} />
             </View>
-          ))}
-        </Surface>
+          </Surface>
+        </FadeInSlideView>
+
+        <FadeInSlideView delay={140}>
+          <Surface
+            variant="card"
+            radius="lg"
+            bordered
+            style={styles.partnerCard}
+          >
+            <View style={styles.partnerRow}>
+              <Image
+                source={{
+                  uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=60',
+                }}
+                style={styles.partnerAvatar}
+              />
+              <View style={{ flex: 1, marginLeft: SPACING.md }}>
+                <Text
+                  style={[
+                    styles.partnerName,
+                    { color: tokens.content.primary },
+                  ]}
+                >
+                  Rohit Sharma
+                </Text>
+                <View style={styles.ratingRow}>
+                  <SvkIcon name="star" size={14} color="#F59E0B" />
+                  <Text
+                    style={[
+                      styles.partnerRating,
+                      { color: tokens.content.secondary },
+                    ]}
+                  >
+                    4.9 (520 Deliveries)
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                style={[
+                  styles.phoneBtn,
+                  { backgroundColor: tokens.brand.primarySoft },
+                ]}
+              >
+                <SvkIcon name="phone" size={19} color={tokens.brand.primary} />
+              </Pressable>
+            </View>
+          </Surface>
+        </FadeInSlideView>
+
+        <FadeInSlideView delay={190}>
+          <Surface
+            variant="card"
+            radius="lg"
+            bordered
+            style={styles.timelineCard}
+          >
+            <Text
+              style={[styles.timelineHeader, { color: tokens.content.primary }]}
+            >
+              Delivery Progress
+            </Text>
+
+            {TRACKING_STAGES.map((step, idx) => (
+              <FadeInSlideView
+                key={idx}
+                delay={210 + idx * 55}
+                direction="left"
+                distance={16}
+              >
+                <View style={styles.timelineRow}>
+                  <View style={styles.timelineIconColumn}>
+                    <View
+                      style={[
+                        styles.timelineDot,
+                        {
+                          backgroundColor: step.current
+                            ? tokens.brand.gold
+                            : step.done
+                            ? tokens.semantic.success
+                            : tokens.border.default,
+                        },
+                      ]}
+                    >
+                      <SvkIcon
+                        name={step.done ? 'checkCircle' : 'clock'}
+                        size={14}
+                        color={
+                          step.current
+                            ? '#0B1220'
+                            : step.done
+                            ? '#FFFFFF'
+                            : tokens.content.tertiary
+                        }
+                      />
+                    </View>
+                    {idx < TRACKING_STAGES.length - 1 && (
+                      <View
+                        style={[
+                          styles.timelineLine,
+                          {
+                            backgroundColor: step.done
+                              ? tokens.semantic.success
+                              : tokens.border.default,
+                          },
+                        ]}
+                      />
+                    )}
+                  </View>
+
+                  <View style={styles.timelineTextColumn}>
+                    <Text
+                      style={[
+                        styles.stageTitle,
+                        { color: tokens.content.primary },
+                      ]}
+                    >
+                      {step.stage}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.stageTime,
+                        { color: tokens.content.tertiary },
+                      ]}
+                    >
+                      {step.time}
+                    </Text>
+                  </View>
+                </View>
+              </FadeInSlideView>
+            ))}
+          </Surface>
+        </FadeInSlideView>
 
         <Button
           title="Back to Home"
@@ -138,101 +276,48 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
           style={{ marginTop: SPACING.lg }}
         />
       </ScrollView>
-    </SafeAreaView>
+    </MovingBackground>
   );
 };
 
 export default OrderTrackingScreen;
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-  },
-  backBtn: {
-    padding: 4,
-  },
-  headerTitle: {
-    ...TYPOGRAPHY.headingM,
-  },
-  scrollContent: {
-    padding: SPACING.lg,
-    paddingBottom: 40,
-  },
-  mapCard: {
-    height: 200,
-    overflow: 'hidden',
-    marginBottom: SPACING.lg,
-  },
+  safeArea: { flex: 1 },
+  scrollContent: { paddingTop: SPACING.md },
+  mapCard: { height: 200, overflow: 'hidden', marginBottom: SPACING.lg },
   mapPlaceholder: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
-  mapText: {
-    ...TYPOGRAPHY.title,
-    marginTop: 8,
-  },
+  mapText: { ...TYPOGRAPHY.title, marginTop: 8 },
   riderPin: {
     position: 'absolute',
-    top: 60,
-    right: 80,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    top: 56,
+    right: 68,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 4,
   },
-  etaCard: {
-    padding: SPACING.lg,
-    marginBottom: SPACING.lg,
-  },
+  etaCard: { padding: SPACING.lg, marginBottom: SPACING.lg },
   etaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  etaTitle: {
-    ...TYPOGRAPHY.headingL,
-    marginTop: 4,
-  },
-  orderIdText: {
-    ...TYPOGRAPHY.caption,
-    marginTop: 2,
-  },
-  partnerCard: {
-    padding: SPACING.lg,
-    marginBottom: SPACING.lg,
-  },
-  partnerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  partnerAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-  },
-  partnerName: {
-    ...TYPOGRAPHY.title,
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 2,
-  },
-  partnerRating: {
-    ...TYPOGRAPHY.caption,
-    marginLeft: 4,
-  },
+  etaTitle: { ...TYPOGRAPHY.headingL, marginTop: 4 },
+  orderIdText: { ...TYPOGRAPHY.caption, marginTop: 2 },
+  partnerCard: { padding: SPACING.lg, marginBottom: SPACING.lg },
+  partnerRow: { flexDirection: 'row', alignItems: 'center' },
+  partnerAvatar: { width: 48, height: 48, borderRadius: 24 },
+  partnerName: { ...TYPOGRAPHY.title },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
+  partnerRating: { ...TYPOGRAPHY.caption, marginLeft: 4 },
   phoneBtn: {
     width: 40,
     height: 40,
@@ -240,21 +325,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  timelineCard: {
-    padding: SPACING.lg,
-  },
-  timelineHeader: {
-    ...TYPOGRAPHY.headingS,
-    marginBottom: SPACING.lg,
-  },
-  timelineRow: {
-    flexDirection: 'row',
-    marginBottom: SPACING.md,
-  },
-  timelineIconColumn: {
-    alignItems: 'center',
-    marginRight: SPACING.md,
-  },
+  timelineCard: { padding: SPACING.lg },
+  timelineHeader: { ...TYPOGRAPHY.headingS, marginBottom: SPACING.lg },
+  timelineRow: { flexDirection: 'row', marginBottom: SPACING.md },
+  timelineIconColumn: { alignItems: 'center', marginRight: SPACING.md },
   timelineDot: {
     width: 24,
     height: 24,
@@ -262,19 +336,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  timelineLine: {
-    width: 2,
-    height: 28,
-    marginVertical: 2,
-  },
-  timelineTextColumn: {
-    flex: 1,
-  },
-  stageTitle: {
-    ...TYPOGRAPHY.title,
-  },
-  stageTime: {
-    ...TYPOGRAPHY.caption,
-    marginTop: 2,
-  },
+  timelineLine: { width: 2, height: 28, marginVertical: 2 },
+  timelineTextColumn: { flex: 1 },
+  stageTitle: { ...TYPOGRAPHY.title },
+  stageTime: { ...TYPOGRAPHY.caption, marginTop: 2 },
 });

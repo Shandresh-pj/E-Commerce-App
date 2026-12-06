@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react'
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,58 +11,96 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
   StatusBar,
-  Dimensions,
-  PermissionsAndroid,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { useNavigation, useFocusEffect } from '@react-navigation/native'
-import Svg, { Path, Circle, Rect } from 'react-native-svg'
+} from 'react-native';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import Geolocation from '@react-native-community/geolocation';
 import {
   getData,
   postData,
   putData,
   fetchMyProfile,
   deleteData,
-} from '../../../shared/services/main-service'
-import { MapView } from '../../elements/MapView'
-import Geolocation from '@react-native-community/geolocation'
-import { getAsyncData, setAsyncData } from '../../../shared/utils/storage'
-import { getLiveCurrentLocation } from '../../../shared/utils/locationService'
+} from '../../../shared/services/main-service';
+import { MapView } from '../../elements/MapView';
+import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
+import { getLiveCurrentLocation } from '../../../shared/utils/locationService';
+import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
+import { SvkIcon } from '../../../design-system/icons/SvkIcon';
+import { ThemeTogglePill } from '../../../design-system/components/AnimatedPrimitives';
+import { SvkLoader } from '../../../design-system/components/SvkLoader';
 
-const { width: W, height: H } = Dimensions.get('window')
-const isSmallDevice = W < 360
+const getAddressTheme = (
+  tokens: ReturnType<typeof useTheme>['tokens'],
+  isDark: boolean,
+) => {
+  const accent = isDark ? tokens.brand.gold : tokens.brand.primary;
+  const accentText = isDark ? '#0B1222' : '#FFFFFF';
+  return {
+    accent,
+    accentText,
+    accentSoft: isDark
+      ? 'rgba(232, 196, 118, 0.14)'
+      : 'rgba(30, 64, 175, 0.08)',
+    accentSoftStrong: isDark
+      ? 'rgba(232, 196, 118, 0.24)'
+      : 'rgba(30, 64, 175, 0.14)',
+    accentBorder: isDark
+      ? 'rgba(232, 196, 118, 0.35)'
+      : 'rgba(30, 64, 175, 0.24)',
+    floatingBg: isDark ? 'rgba(13, 21, 38, 0.92)' : 'rgba(255, 255, 255, 0.95)',
+    sheetBg: isDark ? 'rgba(11, 20, 36, 0.98)' : 'rgba(255, 255, 255, 0.98)',
+    summaryBg: isDark ? 'rgba(20, 34, 61, 0.92)' : tokens.brand.primarySoft,
+    cardBg: tokens.surface.card,
+    cardActiveBg: isDark ? tokens.surface.elevated : tokens.brand.primarySoft,
+    inputBg: tokens.surface.secondary,
+    inputFocusBg: tokens.surface.elevated,
+    iconBg: tokens.surface.elevated,
+    overlayBg: isDark ? 'rgba(5, 10, 20, 0.74)' : 'rgba(15, 23, 42, 0.45)',
+    border: tokens.border.default,
+    borderSubtle: tokens.border.subtle,
+    textPrimary: tokens.content.primary,
+    textSecondary: tokens.content.secondary,
+    textMuted: tokens.content.tertiary,
+    dangerBg: tokens.semantic.errorSoft,
+    danger: tokens.semantic.error,
+  };
+};
 
-type AddressType = 'Home' | 'Work' | 'Other'
+type AddressType = 'Home' | 'Work' | 'Other';
 
 interface Address {
-  id: string
-  label: AddressType
-  name: string
-  phone: string
-  line1: string
-  city: string
-  state: string
-  pincode: string
-  isDefault: boolean
-  receiverType: 'myself' | 'other'
-  latitude?: number
-  longitude?: number
+  id: string;
+  label: AddressType;
+  name: string;
+  phone: string;
+  line1: string;
+  city: string;
+  state: string;
+  pincode: string;
+  isDefault: boolean;
+  receiverType: 'myself' | 'other';
+  latitude?: number;
+  longitude?: number;
 }
 
 interface FormState {
-  label: AddressType
-  name: string
-  phone: string
-  line1: string
-  city: string
-  state: string
-  pincode: string
-  isDefault: boolean
-  receiverType: 'myself' | 'other'
-  latitude?: number
-  longitude?: number
+  label: AddressType;
+  name: string;
+  phone: string;
+  line1: string;
+  city: string;
+  state: string;
+  pincode: string;
+  isDefault: boolean;
+  receiverType: 'myself' | 'other';
+  latitude?: number;
+  longitude?: number;
 }
 
 const emptyForm = (): FormState => ({
@@ -77,157 +115,9 @@ const emptyForm = (): FormState => ({
   receiverType: 'myself',
   latitude: undefined,
   longitude: undefined,
-})
+});
 
-const ADDRESS_TYPES: AddressType[] = ['Home', 'Work', 'Other']
-
-/* -------------------------------------------------------------------------- */
-/*                        CRISP VECTOR SVG ICONS                              */
-/* -------------------------------------------------------------------------- */
-const BackSvgIcon = ({ color = '#FFFFFF', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M19 12H5M12 19L5 12L12 5"
-      stroke={color}
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </Svg>
-)
-
-const SearchSvgIcon = ({ color = '#FBBF24', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Circle cx="11" cy="11" r="7" stroke={color} strokeWidth="2" />
-    <Path
-      d="M20 20L16 16"
-      stroke={color}
-      strokeWidth="2.2"
-      strokeLinecap="round"
-    />
-  </Svg>
-)
-
-const HomeSvgIcon = ({ color = '#FBBF24', size = 16 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M3 10.25L12 3L21 10.25V20C21 20.5523 20.5523 21 20 21H15V14H9V21H4C3.44772 21 3 20.5523 3 20V10.25Z"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </Svg>
-)
-
-const WorkSvgIcon = ({ color = '#FBBF24', size = 16 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Rect x="3" y="7" width="18" height="13" rx="2" stroke={color} strokeWidth="2" />
-    <Path
-      d="M8 7V5C8 3.89543 8.89543 3 10 3H14C15.1046 3 16 3.89543 16 5V7"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-    />
-  </Svg>
-)
-
-const PinSvgIcon = ({ color = '#FBBF24', size = 16 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M12 21C16 17.5 20 13.4183 20 9C20 4.58172 16.4183 1 12 1C7.58172 1 4 4.58172 4 9C4 13.4183 8 17.5 12 21Z"
-      stroke={color}
-      strokeWidth="2"
-    />
-    <Circle cx="12" cy="9" r="2.5" fill={color} />
-  </Svg>
-)
-
-const GpsTargetSvgIcon = ({ color = '#FBBF24', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Circle cx="12" cy="12" r="8" stroke={color} strokeWidth="2" />
-    <Circle cx="12" cy="12" r="3" fill={color} />
-    <Path d="M12 2V5M12 19V22M2 12H5M19 12H22" stroke={color} strokeWidth="2" strokeLinecap="round" />
-  </Svg>
-)
-
-const CheckCircleSvgIcon = ({ color = '#FBBF24', size = 20 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Circle cx="12" cy="12" r="10" fill={color} />
-    <Path d="M8 12L11 15L16 9" stroke="#0B1B36" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-)
-
-const EmptyRadioSvgIcon = ({ color = '#829AB8', size = 20 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2" />
-  </Svg>
-)
-
-const UserSingleSvgIcon = ({ color = '#FBBF24', size = 16 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Circle cx="12" cy="7" r="4.5" stroke={color} strokeWidth="2" />
-    <Path
-      d="M4 20C4 16.13 7.58 13 12 13C16.42 13 20 16.13 20 20"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-    />
-  </Svg>
-)
-
-const UserGroupSvgIcon = ({ color = '#FBBF24', size = 16 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M17 21V19C17 16.7909 15.2091 15 13 15H11C8.79086 15 7 16.7909 7 19V21"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-    />
-    <Circle cx="12" cy="7" r="4" stroke={color} strokeWidth="2" />
-  </Svg>
-)
-
-const CloseSvgIcon = ({ color = '#829AB8', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M18 6L6 18M6 6L18 18"
-      stroke={color}
-      strokeWidth="2.2"
-      strokeLinecap="round"
-    />
-  </Svg>
-)
-
-const EditSvgIcon = ({ color = '#FBBF24', size = 15 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M11 4H4C3.44772 4 3 4.44772 3 5V20C3 20.5523 3.44772 21 4 21H19C19.5523 21 20 20.5523 20 20V13"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-    />
-    <Path
-      d="M18.5 2.5C19.3284 1.67157 20.6716 1.67157 21.5 2.5C22.3284 3.32843 22.3284 4.67157 21.5 5.5L12 15L8 16L9 12L18.5 2.5Z"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </Svg>
-)
-
-const TrashSvgIcon = ({ color = '#FF6B6B', size = 15 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M3 6H5H21M19 6V20C19 20.5523 18.5523 21 18 21H6C5.44772 21 5 20.5523 5 20V6M8 6V4C8 3.44772 8.44772 3 9 3H15C15.5523 3 16 3.44772 16 4V6"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </Svg>
-)
+const ADDRESS_TYPES: AddressType[] = ['Home', 'Work', 'Other'];
 
 /* -------------------------------------------------------------------------- */
 /*                       SAPPHIRE GLASS FIELD COMPONENT                       */
@@ -242,23 +132,28 @@ const GlassField = ({
   autoComplete,
   textContentType,
 }: any) => {
-  const [isFocused, setIsFocused] = useState(false)
+  const { tokens, isDark } = useTheme();
+  const t = getAddressTheme(tokens, isDark);
+  const [isFocused, setIsFocused] = useState(false);
 
   return (
     <View style={f.fieldWrap}>
-      <Text style={f.fieldLabel}>{label}</Text>
+      <Text style={[f.fieldLabel, { color: t.textMuted }]}>{label}</Text>
       <View
         style={[
           f.inputContainer,
-          isFocused ? f.inputContainerFocused : null,
+          {
+            backgroundColor: isFocused ? t.inputFocusBg : t.inputBg,
+            borderColor: isFocused ? t.accent : t.border,
+          },
         ]}
       >
         <TextInput
-          style={f.input}
+          style={[f.input, { color: t.textPrimary }]}
           value={value}
           onChangeText={onChange}
           placeholder={placeholder ?? label}
-          placeholderTextColor="#829AB8"
+          placeholderTextColor={t.textMuted}
           keyboardType={keyboardType ?? 'default'}
           maxLength={maxLength}
           autoComplete={autoComplete}
@@ -268,8 +163,8 @@ const GlassField = ({
         />
       </View>
     </View>
-  )
-}
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                       SAVED ADDRESS CARD COMPONENT                         */
@@ -281,166 +176,230 @@ const SavedAddressCard = ({
   onEdit,
   onDelete,
 }: {
-  address: Address
-  isSelected: boolean
-  onSelect: () => void
-  onEdit: () => void
-  onDelete: () => void
+  address: Address;
+  isSelected: boolean;
+  onSelect: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
 }) => {
+  const { tokens, isDark } = useTheme();
+  const t = getAddressTheme(tokens, isDark);
   const fullAddress = [address.line1, address.city, address.pincode]
     .filter(Boolean)
-    .join(', ')
+    .join(', ');
 
   return (
     <TouchableOpacity
-      style={[s.savedCard, isSelected && s.savedCardActive]}
+      style={[
+        s.savedCard,
+        {
+          backgroundColor: isSelected ? t.cardActiveBg : t.cardBg,
+          borderColor: isSelected ? t.accent : t.border,
+          shadowColor: isSelected ? t.accent : '#000',
+        },
+      ]}
       onPress={onSelect}
       activeOpacity={0.85}
     >
-      <View style={s.savedIconBox}>
+      <View
+        style={[
+          s.savedIconBox,
+          { backgroundColor: t.accentSoft, borderColor: t.accentBorder },
+        ]}
+      >
         {address.label === 'Home' ? (
-          <HomeSvgIcon color="#FBBF24" size={20} />
+          <SvkIcon name="home" color={t.accent} size={20} />
         ) : address.label === 'Work' ? (
-          <WorkSvgIcon color="#FBBF24" size={20} />
+          <SvkIcon name="briefcase" color={t.accent} size={20} />
         ) : (
-          <PinSvgIcon color="#FBBF24" size={20} />
+          <SvkIcon name="mapPin" color={t.accent} size={20} />
         )}
       </View>
 
       <View style={s.savedInfo}>
         <View style={s.savedHeaderRow}>
-          <Text style={s.savedLabel}>
+          <Text style={[s.savedLabel, { color: t.textPrimary }]}>
             {address.label}
             {address.name ? ` (${address.name})` : ''}
           </Text>
           {isSelected && (
-            <View style={s.selectedBadge}>
-              <Text style={s.selectedBadgeText}>✓ Selected</Text>
+            <View style={[s.selectedBadge, { backgroundColor: t.accent }]}>
+              <Text style={[s.selectedBadgeText, { color: t.accentText }]}>
+                ✓ Selected
+              </Text>
             </View>
           )}
         </View>
-        <Text style={s.savedAddress} numberOfLines={2}>
+        <Text
+          style={[s.savedAddress, { color: t.textSecondary }]}
+          numberOfLines={2}
+        >
           {fullAddress}
         </Text>
         {address.phone ? (
-          <Text style={s.savedPhoneText}>📞 {address.phone}</Text>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              marginTop: 4,
+            }}
+          >
+            <SvkIcon name="phone" color={t.accent} size={12} />
+            <Text style={[s.savedPhoneText, { color: t.accent, marginTop: 0 }]}>
+              {address.phone}
+            </Text>
+          </View>
         ) : null}
       </View>
 
       <View style={s.actionCol}>
         {isSelected ? (
-          <CheckCircleSvgIcon color="#FBBF24" size={20} />
+          <SvkIcon name="checkCircle" color={t.accent} size={20} />
         ) : (
-          <EmptyRadioSvgIcon color="#829AB8" size={20} />
+          <View
+            style={{
+              width: 20,
+              height: 20,
+              borderRadius: 10,
+              borderWidth: 2,
+              borderColor: t.textMuted,
+            }}
+          />
         )}
         <TouchableOpacity
-          style={s.miniActionBtn}
-          onPress={(e) => {
-            e.stopPropagation?.()
-            onEdit()
+          style={[
+            s.miniActionBtn,
+            { backgroundColor: t.iconBg, borderColor: t.accentBorder },
+          ]}
+          onPress={e => {
+            e.stopPropagation?.();
+            onEdit();
           }}
           activeOpacity={0.75}
         >
-          <EditSvgIcon color="#FBBF24" size={14} />
+          <SvkIcon name="edit" color={t.accent} size={14} />
         </TouchableOpacity>
         <TouchableOpacity
-          style={s.miniActionBtn}
-          onPress={(e) => {
-            e.stopPropagation?.()
-            onDelete()
+          style={[
+            s.miniActionBtn,
+            { backgroundColor: t.iconBg, borderColor: t.dangerBg },
+          ]}
+          onPress={e => {
+            e.stopPropagation?.();
+            onDelete();
           }}
           activeOpacity={0.75}
         >
-          <TrashSvgIcon color="#FF6B6B" size={14} />
+          <SvkIcon name="trash" color={t.danger} size={14} />
         </TouchableOpacity>
       </View>
     </TouchableOpacity>
-  )
-}
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                               MAIN COMPONENT                               */
 /* -------------------------------------------------------------------------- */
 const AddressScreen = () => {
-  const navigation = useNavigation<any>()
-  const [addresses, setAddresses] = useState<Address[]>([])
-  const [_loading, setLoading] = useState(true)
-  const [modalVisible, setModalVisible] = useState(false)
-  const modalVisibleRef = useRef(false)
+  const navigation = useNavigation<any>();
+  const { tokens, isDark } = useTheme();
+  const { width, height, isSmallPhone, isTablet, formMaxWidth } =
+    useResponsive();
+  const insets = useSafeAreaInsets();
+  const t = getAddressTheme(tokens, isDark);
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [_loading, setLoading] = useState(true);
+  const [modalVisible, setModalVisible] = useState(false);
+  const modalVisibleRef = useRef(false);
   useEffect(() => {
-    modalVisibleRef.current = modalVisible
-  }, [modalVisible])
+    modalVisibleRef.current = modalVisible;
+  }, [modalVisible]);
 
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [form, setForm] = useState<FormState>(emptyForm())
-  const [saving, setSaving] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<FormState>(emptyForm());
+  const [saving, setSaving] = useState(false);
 
   // Selection mode: 'current' (GPS/pin on map) or 'saved' (saved address id)
-  const [selectedType, setSelectedType] = useState<'current' | 'saved'>('current')
-  const [selectedSavedId, setSelectedSavedId] = useState<string | null>(null)
+  const [selectedType, setSelectedType] = useState<'current' | 'saved'>(
+    'current',
+  );
+  const [selectedSavedId, setSelectedSavedId] = useState<string | null>(null);
 
-  const [profileName, setProfileName] = useState('')
-  const [profilePhone, setProfilePhone] = useState('')
-  const [receiverType, setReceiverType] = useState<'myself' | 'other'>('myself')
+  const [profileName, setProfileName] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  const [receiverType, setReceiverType] = useState<'myself' | 'other'>(
+    'myself',
+  );
 
-  const watchIdRef = useRef<number | null>(null)
-  const [coords, setCoords] = useState({ latitude: 0, longitude: 0 })
-  const [mapCenter, setMapCenter] = useState({ latitude: 0, longitude: 0 })
+  const watchIdRef = useRef<number | null>(null);
+  const [coords, setCoords] = useState({ latitude: 0, longitude: 0 });
+  const [mapCenter, setMapCenter] = useState({ latitude: 0, longitude: 0 });
 
   // GPS states
-  const [isLocatingUser, setIsLocatingUser] = useState(false)
-  const [permissionDenied, setPermissionDenied] = useState(false)
-  const [gpsError, setGpsError] = useState(false)
+  const [isLocatingUser, setIsLocatingUser] = useState(false);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [gpsError, setGpsError] = useState(false);
 
   // Map animation states
-  const [isMapMoving, setIsMapMoving] = useState(false)
-  const pinTranslateY = useRef(new Animated.Value(-18)).current
+  const [isMapMoving, setIsMapMoving] = useState(false);
+  const pinTranslateY = useRef(new Animated.Value(-18)).current;
 
   // Reverse geocoding states
-  const [isGeocoding, setIsGeocoding] = useState(false)
-  const [geocodedAddress, setGeocodedAddress] = useState<string>('')
-  const [geocodedDetails, setGeocodedDetails] = useState<any>(null)
-  const geocodeTimeoutRef = useRef<any>(null)
+  const [isGeocoding, setIsGeocoding] = useState(false);
+  const [geocodedAddress, setGeocodedAddress] = useState<string>('');
+  const [geocodedDetails, setGeocodedDetails] = useState<any>(null);
+  const geocodeTimeoutRef = useRef<any>(null);
 
   // Search states
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchResults, setSearchResults] = useState<any[]>([])
-  const [isSearching, setIsSearching] = useState(false)
-  const [searchModalVisible, setSearchModalVisible] = useState(false)
-  const searchTimeoutRef = useRef<any>(null)
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchModalVisible, setSearchModalVisible] = useState(false);
+  const searchTimeoutRef = useRef<any>(null);
 
-  const slideAnim = useRef(new Animated.Value(H)).current
+  const slideAnim = useRef(new Animated.Value(800)).current;
 
   const saveCachedLocation = async (lat: number, lng: number) => {
     try {
-      await setAsyncData('last_location_coords', { latitude: lat, longitude: lng } as any)
-    } catch (e) {
-      console.warn('Failed to save cached location:', e)
+      await setAsyncData('last_location_coords', {
+        latitude: lat,
+        longitude: lng,
+      } as any);
+    } catch {
+      if (__DEV__) {
+        console.warn('Failed to save cached location');
+      }
     }
-  }
+  };
 
   const loadCachedLocation = useCallback(async () => {
     try {
-      const cached = await getAsyncData('last_location_coords')
+      const cached = await getAsyncData('last_location_coords');
       if (cached && cached.latitude && cached.longitude) {
-        setCoords({ latitude: cached.latitude, longitude: cached.longitude })
-        setMapCenter({ latitude: cached.latitude, longitude: cached.longitude })
-        return { latitude: cached.latitude, longitude: cached.longitude }
+        setCoords({ latitude: cached.latitude, longitude: cached.longitude });
+        setMapCenter({
+          latitude: cached.latitude,
+          longitude: cached.longitude,
+        });
+        return { latitude: cached.latitude, longitude: cached.longitude };
       }
-    } catch (err) {
-      console.warn('Error reading cached location:', err)
+    } catch {
+      if (__DEV__) {
+        console.warn('Error reading cached location');
+      }
     }
     // Fallback: Bangalore default coords
-    const fallback = { latitude: 12.9716, longitude: 77.5946 }
-    setCoords(fallback)
-    setMapCenter(fallback)
-    return fallback
-  }, [])
+    const fallback = { latitude: 12.9716, longitude: 77.5946 };
+    setCoords(fallback);
+    setMapCenter(fallback);
+    return fallback;
+  }, []);
 
   // Reverse geocoding with robust fallbacks
   const reverseGeocode = async (lat: number, lng: number) => {
-    if (!lat || !lng || (lat === 0 && lng === 0)) return
-    setIsGeocoding(true)
+    if (!lat || !lng || (lat === 0 && lng === 0)) return;
+    setIsGeocoding(true);
     try {
       const response = await fetch(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
@@ -449,12 +408,12 @@ const AddressScreen = () => {
             'User-Agent': 'FutureBelieveECommerceApp/1.0',
             'Accept-Language': 'en',
           },
-        }
-      )
-      const data = await response.json()
+        },
+      );
+      const data = await response.json();
       if (data && (data.address || data.display_name)) {
-        const a = data.address || {}
-        const houseNumber = a.house_number || a.building_number || ''
+        const a = data.address || {};
+        const houseNumber = a.house_number || a.building_number || '';
         const street =
           a.road ||
           a.street ||
@@ -464,11 +423,14 @@ const AddressScreen = () => {
           a.amenity ||
           a.commercial ||
           a.building ||
-          ''
+          '';
         const line1 =
           houseNumber && street
             ? `${houseNumber}, ${street}`
-            : street || (data.display_name ? data.display_name.split(',')[0] : 'Current Location')
+            : street ||
+              (data.display_name
+                ? data.display_name.split(',')[0]
+                : 'Current Location');
         const city =
           a.city ||
           a.town ||
@@ -477,232 +439,251 @@ const AddressScreen = () => {
           a.state_district ||
           a.county ||
           a.municipality ||
-          'City'
-        const state = a.state || ''
-        const pincode = a.postcode || ''
-        const displayName = data.display_name || `${line1}, ${city}`
+          'City';
+        const state = a.state || '';
+        const pincode = a.postcode || '';
+        const displayName = data.display_name || `${line1}, ${city}`;
 
-        setGeocodedAddress(displayName)
+        setGeocodedAddress(displayName);
         setGeocodedDetails({
           line1,
           city,
           state,
           pincode,
           displayName,
-        })
+        });
       } else {
-        setGeocodedAddress('Selected Map Location')
+        setGeocodedAddress('Selected Map Location');
         setGeocodedDetails({
           line1: 'Selected Map Location',
           city: 'City',
           state: '',
           pincode: '',
           displayName: 'Selected Map Location',
-        })
+        });
       }
-    } catch (error) {
-      console.warn('Geocoding error:', error)
-      setGeocodedAddress('Location pinpointed')
-      setGeocodedDetails((prev: any) => prev || {
-        line1: 'Current Location',
-        city: 'City',
-        state: '',
-        pincode: '',
-        displayName: 'Current Location',
-      })
+    } catch {
+      if (__DEV__) {
+        console.warn('Geocoding error');
+      }
+      setGeocodedAddress('Location pinpointed');
+      setGeocodedDetails(
+        (prev: any) =>
+          prev || {
+            line1: 'Current Location',
+            city: 'City',
+            state: '',
+            pincode: '',
+            displayName: 'Current Location',
+          },
+      );
     } finally {
-      setIsGeocoding(false)
+      setIsGeocoding(false);
     }
-  }
+  };
 
   const debouncedReverseGeocode = (lat: number, lng: number) => {
     if (geocodeTimeoutRef.current) {
-      clearTimeout(geocodeTimeoutRef.current)
+      clearTimeout(geocodeTimeoutRef.current);
     }
-    setIsGeocoding(true)
-    setGeocodedAddress('Locating...')
+    setIsGeocoding(true);
+    setGeocodedAddress('Locating...');
     geocodeTimeoutRef.current = setTimeout(() => {
-      reverseGeocode(lat, lng)
-    }, 600)
-  }
+      reverseGeocode(lat, lng);
+    }, 600);
+  };
+
+  const debouncedReverseGeocodeRef = useRef(debouncedReverseGeocode);
+  debouncedReverseGeocodeRef.current = debouncedReverseGeocode;
 
   // Request Location Permission, Enable GPS, and fetch coordinates
-  const fetchCurrentLocation = useCallback(async (autoSelect = true) => {
-    setIsLocatingUser(true)
-    setPermissionDenied(false)
-    setGpsError(false)
+  const fetchCurrentLocation = useCallback(
+    async (autoSelect = true) => {
+      setIsLocatingUser(true);
+      setPermissionDenied(false);
+      setGpsError(false);
 
-    try {
-      const result = await getLiveCurrentLocation()
+      try {
+        const result = await getLiveCurrentLocation();
 
-      if (result.permissionDenied) {
-        setPermissionDenied(true)
-        setIsLocatingUser(false)
-        await loadCachedLocation()
-        return
-      }
-
-      if (!result.success || !result.coords) {
-        setGpsError(true)
-        setIsLocatingUser(false)
-        await loadCachedLocation()
-        return
-      }
-
-      const { latitude, longitude } = result.coords
-      setCoords({ latitude, longitude })
-      setMapCenter({ latitude, longitude })
-      saveCachedLocation(latitude, longitude)
-      setIsLocatingUser(false)
-      setGpsError(false)
-      setPermissionDenied(false)
-
-      if (autoSelect) {
-        setSelectedType('current')
-      }
-      reverseGeocode(latitude, longitude)
-
-      // Watch GPS position in background
-      if (watchIdRef.current !== null) {
-        Geolocation.clearWatch(watchIdRef.current)
-        watchIdRef.current = null
-      }
-      const watchId = Geolocation.watchPosition(
-        (position) => {
-          const { latitude: wLat, longitude: wLng } = position.coords
-          setCoords({ latitude: wLat, longitude: wLng })
-          saveCachedLocation(wLat, wLng)
-        },
-        (error) => {
-          console.warn('AddressScreen watch geolocation error:', error)
-        },
-        {
-          enableHighAccuracy: true,
-          distanceFilter: 5,
-          interval: 10000,
-          fastestInterval: 5000,
+        if (result.permissionDenied) {
+          setPermissionDenied(true);
+          setIsLocatingUser(false);
+          await loadCachedLocation();
+          return;
         }
-      )
-      watchIdRef.current = watchId
-    } catch (err) {
-      console.warn('Error starting location watch in AddressScreen:', err)
-      setGpsError(true)
-      setIsLocatingUser(false)
-      await loadCachedLocation()
-    }
-  }, [loadCachedLocation])
+
+        if (!result.success || !result.coords) {
+          setGpsError(true);
+          setIsLocatingUser(false);
+          await loadCachedLocation();
+          return;
+        }
+
+        const { latitude, longitude } = result.coords;
+        setCoords({ latitude, longitude });
+        setMapCenter({ latitude, longitude });
+        saveCachedLocation(latitude, longitude);
+        setIsLocatingUser(false);
+        setGpsError(false);
+        setPermissionDenied(false);
+
+        if (autoSelect) {
+          setSelectedType('current');
+        }
+        reverseGeocode(latitude, longitude);
+
+        // Watch GPS position in background
+        if (watchIdRef.current !== null) {
+          Geolocation.clearWatch(watchIdRef.current);
+          watchIdRef.current = null;
+        }
+        const watchId = Geolocation.watchPosition(
+          position => {
+            const { latitude: wLat, longitude: wLng } = position.coords;
+            setCoords({ latitude: wLat, longitude: wLng });
+            saveCachedLocation(wLat, wLng);
+          },
+          () => {
+            if (__DEV__) {
+              console.warn('AddressScreen watch geolocation error');
+            }
+          },
+          {
+            enableHighAccuracy: true,
+            distanceFilter: 5,
+            interval: 10000,
+            fastestInterval: 5000,
+          },
+        );
+        watchIdRef.current = watchId;
+      } catch {
+        if (__DEV__) {
+          console.warn('Error starting location watch in AddressScreen');
+        }
+        setGpsError(true);
+        setIsLocatingUser(false);
+        await loadCachedLocation();
+      }
+    },
+    [loadCachedLocation],
+  );
 
   // Select Current Location button action
   const handleSelectCurrentLocation = () => {
-    setSelectedType('current')
-    fetchCurrentLocation(true)
-  }
+    setSelectedType('current');
+    fetchCurrentLocation(true);
+  };
 
   // Initialize
   useEffect(() => {
     const init = async () => {
-      const initial = await loadCachedLocation()
+      const initial = await loadCachedLocation();
       if (initial && initial.latitude !== 0) {
-        reverseGeocode(initial.latitude, initial.longitude)
+        reverseGeocode(initial.latitude, initial.longitude);
       }
-      fetchCurrentLocation(false)
-    }
-    init()
+      fetchCurrentLocation(false);
+    };
+    init();
 
     return () => {
       if (watchIdRef.current !== null) {
-        Geolocation.clearWatch(watchIdRef.current)
+        Geolocation.clearWatch(watchIdRef.current);
       }
       if (geocodeTimeoutRef.current) {
-        clearTimeout(geocodeTimeoutRef.current)
+        clearTimeout(geocodeTimeoutRef.current);
       }
       if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current)
+        clearTimeout(searchTimeoutRef.current);
       }
-    }
-  }, [loadCachedLocation, fetchCurrentLocation])
+    };
+  }, [loadCachedLocation, fetchCurrentLocation]);
 
   // Pin bounce animations
   const handleRegionChangeStart = useCallback(() => {
-    if (modalVisibleRef.current) return
-    setIsMapMoving(true)
+    if (modalVisibleRef.current) return;
+    setIsMapMoving(true);
     Animated.timing(pinTranslateY, {
       toValue: -32,
       duration: 150,
       useNativeDriver: true,
-    }).start()
-  }, [pinTranslateY])
+    }).start();
+  }, [pinTranslateY]);
 
   const handleRegionChangeComplete = useCallback(
     (lat: number, lng: number) => {
-      if (modalVisibleRef.current) return
-      setIsMapMoving(false)
+      if (modalVisibleRef.current) return;
+      setIsMapMoving(false);
       Animated.spring(pinTranslateY, {
         toValue: -18,
         friction: 4,
         tension: 40,
         useNativeDriver: true,
-      }).start()
+      }).start();
 
-      setMapCenter({ latitude: lat, longitude: lng })
-      debouncedReverseGeocode(lat, lng)
+      setMapCenter({ latitude: lat, longitude: lng });
+      debouncedReverseGeocodeRef.current(lat, lng);
     },
-    [pinTranslateY]
-  )
+    [pinTranslateY],
+  );
 
   // Search input handler
   const handleSearchInputChange = (text: string) => {
-    setSearchQuery(text)
+    setSearchQuery(text);
     if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current)
+      clearTimeout(searchTimeoutRef.current);
     }
     if (text.trim().length < 3) {
-      setSearchResults([])
-      return
+      setSearchResults([]);
+      return;
     }
-    setIsSearching(true)
+    setIsSearching(true);
     searchTimeoutRef.current = setTimeout(async () => {
       try {
         const response = await fetch(
           `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-            text
+            text,
           )}&limit=6&addressdetails=1&countrycodes=in`,
           {
             headers: {
               'User-Agent': 'FutureBelieveECommerceApp/1.0',
             },
-          }
-        )
-        const data = await response.json()
-        setSearchResults(data || [])
-      } catch (error) {
-        console.warn('Location search error:', error)
+          },
+        );
+        const data = await response.json();
+        setSearchResults(data || []);
+      } catch {
+        if (__DEV__) {
+          console.warn('Location search error');
+        }
       } finally {
-        setIsSearching(false)
+        setIsSearching(false);
       }
-    }, 600)
-  }
+    }, 600);
+  };
 
   // Select search result
   const handleSelectSearchResult = (item: any) => {
-    const lat = Number(item.lat)
-    const lon = Number(item.lon)
-    setMapCenter({ latitude: lat, longitude: lon })
-    setSelectedType('current')
-    setSearchModalVisible(false)
-    reverseGeocode(lat, lon)
-  }
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    setMapCenter({ latitude: lat, longitude: lon });
+    setSelectedType('current');
+    setSearchModalVisible(false);
+    reverseGeocode(lat, lon);
+  };
 
   // Open modal to save current pinned location as a permanent address
   const handleSaveCurrentMapLocation = () => {
-    setEditingId(null)
-    const currentLat = mapCenter.latitude || coords.latitude
-    const currentLng = mapCenter.longitude || coords.longitude
+    setEditingId(null);
+    const currentLat = mapCenter.latitude || coords.latitude;
+    const currentLng = mapCenter.longitude || coords.longitude;
     setForm({
       label: 'Home',
       name: profileName,
       phone: profilePhone,
-      line1: geocodedDetails?.line1 || (geocodedAddress ? geocodedAddress.split(',')[0] : 'Current Location'),
+      line1:
+        geocodedDetails?.line1 ||
+        (geocodedAddress ? geocodedAddress.split(',')[0] : 'Current Location'),
       city: geocodedDetails?.city || 'City',
       state: geocodedDetails?.state || '',
       pincode: geocodedDetails?.pincode || '',
@@ -710,24 +691,24 @@ const AddressScreen = () => {
       receiverType: 'myself',
       latitude: currentLat && currentLat !== 0 ? currentLat : undefined,
       longitude: currentLng && currentLng !== 0 ? currentLng : undefined,
-    })
-    setReceiverType('myself')
+    });
+    setReceiverType('myself');
 
-    setModalVisible(true)
+    setModalVisible(true);
     Animated.spring(slideAnim, {
       toValue: 0,
       tension: 60,
       friction: 11,
       useNativeDriver: true,
-    }).start()
-  }
+    }).start();
+  };
 
   const loadAddresses = useCallback(async () => {
-    setLoading(true)
+    setLoading(true);
     try {
-      const res = await getData('/address')
-      const data: any[] = res?.data?.data || []
-      const mapped: Address[] = data.map((a) => ({
+      const res = await getData('/address');
+      const data: any[] = res?.data?.data || [];
+      const mapped: Address[] = data.map(a => ({
         id: String(a.id),
         label: a.label as AddressType,
         name: a.name || '',
@@ -737,43 +718,61 @@ const AddressScreen = () => {
         state: a.state || 'N/A',
         pincode: a.pincode,
         isDefault: !!a.isDefault,
-        receiverType: (a.receiverType || a.receiver_type || 'myself') as 'myself' | 'other',
-        latitude: a.latitude !== undefined && a.latitude !== null ? Number(a.latitude) : undefined,
-        longitude: a.longitude !== undefined && a.longitude !== null ? Number(a.longitude) : undefined,
-      }))
-      setAddresses(mapped)
-    } catch (e) {
-      console.log('Address fetch error:', e)
+        receiverType: (a.receiverType || a.receiver_type || 'myself') as
+          | 'myself'
+          | 'other',
+        latitude:
+          a.latitude !== undefined && a.latitude !== null
+            ? Number(a.latitude)
+            : undefined,
+        longitude:
+          a.longitude !== undefined && a.longitude !== null
+            ? Number(a.longitude)
+            : undefined,
+      }));
+      setAddresses(mapped);
+    } catch {
+      if (__DEV__) {
+        console.warn('Address fetch error');
+      }
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }, [])
+  }, []);
 
   const loadProfile = useCallback(async () => {
     try {
-      const prof = await fetchMyProfile()
+      const prof = await fetchMyProfile();
       if (prof) {
         const name = prof.FirstName
           ? `${prof.FirstName}${prof.LastName ? ' ' + prof.LastName : ''}`
-          : prof.name || ''
-        setProfileName(name)
-        setProfilePhone(prof.mobilenumber || prof.MobileNumber || prof.phone || prof.Phone || '')
+          : prof.name || '';
+        setProfileName(name);
+        setProfilePhone(
+          prof.mobilenumber ||
+            prof.MobileNumber ||
+            prof.phone ||
+            prof.Phone ||
+            '',
+        );
       }
-    } catch (e) {
-      console.log('loadProfile error:', e)
+    } catch {
+      if (__DEV__) {
+        console.warn('loadProfile error');
+      }
     }
-  }, [])
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadAddresses()
-      loadProfile()
-    }, [loadAddresses, loadProfile])
-  )
+      loadAddresses();
+      loadProfile();
+    }, [loadAddresses, loadProfile]),
+  );
 
   const openModal = (addr?: Address) => {
     if (addr) {
-      setEditingId(addr.id)
+      setEditingId(addr.id);
       setForm({
         label: addr.label,
         name: addr.name,
@@ -786,12 +785,12 @@ const AddressScreen = () => {
         receiverType: addr.receiverType,
         latitude: addr.latitude,
         longitude: addr.longitude,
-      })
-      setReceiverType(addr.receiverType || 'myself')
+      });
+      setReceiverType(addr.receiverType || 'myself');
     } else {
-      setEditingId(null)
-      const currentLat = mapCenter.latitude || coords.latitude
-      const currentLng = mapCenter.longitude || coords.longitude
+      setEditingId(null);
+      const currentLat = mapCenter.latitude || coords.latitude;
+      const currentLng = mapCenter.longitude || coords.longitude;
       setForm({
         ...emptyForm(),
         name: profileName,
@@ -802,50 +801,54 @@ const AddressScreen = () => {
         pincode: geocodedDetails?.pincode || '',
         latitude: currentLat && currentLat !== 0 ? currentLat : undefined,
         longitude: currentLng && currentLng !== 0 ? currentLng : undefined,
-      })
-      setReceiverType('myself')
+      });
+      setReceiverType('myself');
     }
-    setModalVisible(true)
+    slideAnim.setValue(height);
+    setModalVisible(true);
     Animated.spring(slideAnim, {
       toValue: 0,
       tension: 60,
       friction: 11,
       useNativeDriver: true,
-    }).start()
-  }
+    }).start();
+  };
 
   const closeModal = () => {
     Animated.timing(slideAnim, {
-      toValue: H,
+      toValue: height,
       duration: 250,
       useNativeDriver: true,
     }).start(() => {
-      setModalVisible(false)
-      setForm(emptyForm())
-      setEditingId(null)
-    })
-  }
+      setModalVisible(false);
+      setForm(emptyForm());
+      setEditingId(null);
+    });
+  };
 
   const handleReceiverTypeChange = (type: 'myself' | 'other') => {
-    setReceiverType(type)
-    setForm((prev) => ({
+    setReceiverType(type);
+    setForm(prev => ({
       ...prev,
       receiverType: type,
       name: type === 'myself' ? profileName : '',
       phone: type === 'myself' ? profilePhone : '',
-    }))
-  }
+    }));
+  };
 
   const handleInputChange = useCallback((key: keyof FormState, val: any) => {
-    setForm((prev) => ({ ...prev, [key]: val }))
-  }, [])
+    setForm(prev => ({ ...prev, [key]: val }));
+  }, []);
 
   const handleSave = async () => {
     if (!form.line1.trim() || !form.city.trim() || !form.pincode.trim()) {
-      Alert.alert('Required Fields', 'Please fill in Address Line 1, City, and Pincode.')
-      return
+      Alert.alert(
+        'Required Fields',
+        'Please fill in Address Line 1, City, and Pincode.',
+      );
+      return;
     }
-    setSaving(true)
+    setSaving(true);
     try {
       const payload: any = {
         label: form.label,
@@ -857,51 +860,68 @@ const AddressScreen = () => {
         pincode: form.pincode,
         isDefault: form.isDefault,
         receiver_type: receiverType,
-        latitude: form.latitude !== undefined && form.latitude !== null ? Number(form.latitude) : undefined,
-        longitude: form.longitude !== undefined && form.longitude !== null ? Number(form.longitude) : undefined,
-      }
+        latitude:
+          form.latitude !== undefined && form.latitude !== null
+            ? Number(form.latitude)
+            : undefined,
+        longitude:
+          form.longitude !== undefined && form.longitude !== null
+            ? Number(form.longitude)
+            : undefined,
+      };
 
       if (editingId) {
-        await putData(`/address/${editingId}`, payload)
+        await putData(`/address/${editingId}`, payload);
       } else {
-        const res = await postData('/address', payload)
-        const newId = res?.data?.data?.id || res?.data?.id
+        const res = await postData('/address', payload);
+        const newId = res?.data?.data?.id || res?.data?.id;
         if (newId) {
-          setSelectedSavedId(String(newId))
-          setSelectedType('saved')
+          setSelectedSavedId(String(newId));
+          setSelectedType('saved');
         }
       }
-      await loadAddresses()
-      closeModal()
+      await loadAddresses();
+      closeModal();
     } catch (e: any) {
-      console.log('Save address error:', e)
-      Alert.alert('Error', e?.response?.data?.message || 'Failed to save address')
+      if (__DEV__) {
+        console.warn('Save address error');
+      }
+      Alert.alert(
+        'Error',
+        e?.response?.data?.message || 'Failed to save address',
+      );
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
-  }
+  };
 
   const handleDeleteAddress = (id: string) => {
-    Alert.alert('Delete Address', 'Are you sure you want to remove this address?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteData(`/address/${id}`)
-            if (selectedSavedId === id) {
-              setSelectedSavedId(null)
-              setSelectedType('current')
+    Alert.alert(
+      'Delete Address',
+      'Are you sure you want to remove this address?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteData(`/address/${id}`);
+              if (selectedSavedId === id) {
+                setSelectedSavedId(null);
+                setSelectedType('current');
+              }
+              loadAddresses();
+            } catch {
+              if (__DEV__) {
+                console.warn('Delete address error');
+              }
             }
-            loadAddresses()
-          } catch (e) {
-            console.log('Delete address error:', e)
-          }
+          },
         },
-      },
-    ])
-  }
+      ],
+    );
+  };
 
   // Confirm selection and return
   const handleConfirm = async () => {
@@ -912,52 +932,72 @@ const AddressScreen = () => {
           label: 'Current Location',
           name: profileName || 'Current Location',
           phone: profilePhone || '',
-          line1: geocodedDetails?.line1 || (geocodedAddress ? geocodedAddress.split(',')[0] : 'Current Location'),
+          line1:
+            geocodedDetails?.line1 ||
+            (geocodedAddress
+              ? geocodedAddress.split(',')[0]
+              : 'Current Location'),
           city: geocodedDetails?.city || 'City',
           state: geocodedDetails?.state || '',
           pincode: geocodedDetails?.pincode || '',
           fullAddress: geocodedAddress || 'Current Location',
           latitude: mapCenter.latitude || coords.latitude,
           longitude: mapCenter.longitude || coords.longitude,
-        }
-        await setAsyncData('selected_delivery_address', currentAddrPayload)
+        };
+        await setAsyncData('selected_delivery_address', currentAddrPayload);
         await setAsyncData('last_location_coords', {
           latitude: mapCenter.latitude || coords.latitude,
           longitude: mapCenter.longitude || coords.longitude,
-        })
+        });
       } else {
-        const chosen = addresses.find((a) => a.id === selectedSavedId) || addresses[0]
+        const chosen =
+          addresses.find(a => a.id === selectedSavedId) || addresses[0];
         if (chosen) {
           await setAsyncData('selected_delivery_address', {
             ...chosen,
             isCurrentLocation: false,
-            fullAddress: [chosen.line1, chosen.city, chosen.pincode].filter(Boolean).join(', '),
+            fullAddress: [chosen.line1, chosen.city, chosen.pincode]
+              .filter(Boolean)
+              .join(', '),
             latitude: chosen.latitude,
             longitude: chosen.longitude,
-          })
+          });
           if (chosen.latitude && chosen.longitude) {
             await setAsyncData('last_location_coords', {
               latitude: Number(chosen.latitude),
               longitude: Number(chosen.longitude),
-            })
+            });
           }
         }
       }
-    } catch (e) {
-      console.warn('Error saving selected delivery address:', e)
+    } catch {
+      if (__DEV__) {
+        console.warn('Error saving selected delivery address');
+      }
     }
-    navigation.goBack()
-  }
+    navigation.goBack();
+  };
 
-  const isCurrentSelected = selectedType === 'current'
-  const activeSavedAddress = selectedType === 'saved' ? addresses.find((a) => a.id === selectedSavedId) : null
+  const isCurrentSelected = selectedType === 'current';
+  const activeSavedAddress =
+    selectedType === 'saved'
+      ? addresses.find(a => a.id === selectedSavedId)
+      : null;
+
+  const sheetMaxWidth = isTablet
+    ? Math.min(width - 32, formMaxWidth)
+    : undefined;
 
   return (
-    <View style={s.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#071224" translucent={false} />
+    <View style={[s.root, { backgroundColor: tokens.surface.base }]}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={tokens.surface.base}
+        translucent={false}
+      />
 
       {/* Map background */}
-      <View style={s.mapBg}>
+      <View style={[s.mapBg, { backgroundColor: tokens.surface.secondary }]}>
         {/* Leaflet Map */}
         <View style={StyleSheet.absoluteFill}>
           <MapView
@@ -966,62 +1006,143 @@ const AddressScreen = () => {
             userLatitude={coords.latitude}
             userLongitude={coords.longitude}
             showRecenter={!modalVisible}
-            recenterBottom={H * 0.52 + 16}
+            recenterBottom={height * 0.52 + 16}
             showMapType={!modalVisible}
-            mapTypeBottom={H * 0.52 + 66}
-            onRegionChangeStart={modalVisible ? undefined : handleRegionChangeStart}
-            onRegionChangeComplete={modalVisible ? undefined : handleRegionChangeComplete}
+            mapTypeBottom={height * 0.52 + 66}
+            onRegionChangeStart={
+              modalVisible ? undefined : handleRegionChangeStart
+            }
+            onRegionChangeComplete={
+              modalVisible ? undefined : handleRegionChangeComplete
+            }
             onRecenter={() => fetchCurrentLocation(true)}
           />
         </View>
 
         {permissionDenied && (
-          <View style={s.errorBanner}>
-            <Text style={s.errorBannerText}>
-              🔒 Location permission denied. Allow permission to auto-detect location.
-            </Text>
-            <TouchableOpacity style={s.errorBannerBtn} onPress={() => fetchCurrentLocation(true)}>
+          <View
+            style={[
+              s.errorBanner,
+              {
+                backgroundColor: t.dangerBg,
+                borderColor: t.danger,
+                top: insets.top + 64,
+              },
+            ]}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                flex: 1,
+                gap: 6,
+              }}
+            >
+              <SvkIcon name="lock" color={t.danger} size={14} />
+              <Text style={[s.errorBannerText, { color: t.textPrimary }]}>
+                Location permission denied. Allow permission to auto-detect
+                location.
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[s.errorBannerBtn, { backgroundColor: t.danger }]}
+              onPress={() => fetchCurrentLocation(true)}
+            >
               <Text style={s.errorBannerBtnText}>Grant</Text>
             </TouchableOpacity>
           </View>
         )}
 
         {gpsError && (
-          <View style={s.errorBanner}>
-            <Text style={s.errorBannerText}>
-              ⚠️ GPS signal unavailable. Pan map to select or check GPS.
-            </Text>
-            <TouchableOpacity style={s.errorBannerBtn} onPress={() => fetchCurrentLocation(true)}>
+          <View
+            style={[
+              s.errorBanner,
+              {
+                backgroundColor: t.dangerBg,
+                borderColor: t.danger,
+                top: insets.top + 64,
+              },
+            ]}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                flex: 1,
+                gap: 6,
+              }}
+            >
+              <SvkIcon name="alertCircle" color={t.danger} size={14} />
+              <Text style={[s.errorBannerText, { color: t.textPrimary }]}>
+                GPS signal unavailable. Pan map to select or check GPS.
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[s.errorBannerBtn, { backgroundColor: t.danger }]}
+              onPress={() => fetchCurrentLocation(true)}
+            >
               <Text style={s.errorBannerBtnText}>Retry</Text>
             </TouchableOpacity>
           </View>
         )}
 
         {isLocatingUser && (
-          <View style={s.mapLoader}>
-            <ActivityIndicator size="large" color="#FBBF24" />
-            <Text style={s.mapLoaderText}>Locating your position...</Text>
+          <View
+            style={[
+              s.mapLoader,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(7, 13, 25, 0.72)'
+                  : 'rgba(247, 245, 240, 0.78)',
+              },
+            ]}
+          >
+            <SvkLoader
+              variant="section"
+              size="md"
+              color={t.accent}
+              label="Locating your position..."
+            />
           </View>
         )}
 
         {/* Top Header */}
         <SafeAreaView edges={['top']} style={s.searchOverlay}>
           <TouchableOpacity
-            style={s.backBtn}
+            style={[
+              s.backBtn,
+              {
+                backgroundColor: t.floatingBg,
+                borderColor: t.accentBorder,
+              },
+            ]}
             onPress={() => navigation.goBack()}
             activeOpacity={0.8}
           >
-            <BackSvgIcon color="#FFFFFF" size={18} />
+            <SvkIcon name="back" color={t.textPrimary} size={18} />
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={s.searchBar}
+            style={[
+              s.searchBar,
+              {
+                backgroundColor: t.floatingBg,
+                borderColor: t.accentBorder,
+              },
+            ]}
             onPress={() => setSearchModalVisible(true)}
             activeOpacity={0.8}
           >
-            <SearchSvgIcon color="#FBBF24" size={18} />
-            <Text style={s.searchPlaceholder}>Search area, street, landmark...</Text>
+            <SvkIcon name="search" color={t.accent} size={18} />
+            <Text
+              style={[s.searchPlaceholder, { color: t.textMuted }]}
+              numberOfLines={1}
+            >
+              Search area, street, landmark...
+            </Text>
           </TouchableOpacity>
+
+          <ThemeTogglePill compact />
         </SafeAreaView>
 
         {/* Center marker overlay */}
@@ -1032,139 +1153,288 @@ const AddressScreen = () => {
           ]}
           pointerEvents="none"
         >
-          <View style={s.pinLabel}>
-            <Text style={s.pinLabelText}>⚡ Delivery Location</Text>
+          <View
+            style={[
+              s.pinLabel,
+              {
+                backgroundColor: t.accent,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+              },
+            ]}
+          >
+            <SvkIcon name="navigationRider" color={t.accentText} size={11} />
+            <Text style={[s.pinLabelText, { color: t.accentText }]}>
+              Delivery Location
+            </Text>
           </View>
-          <PinSvgIcon color="#FBBF24" size={32} />
+          <SvkIcon name="mapPin" color={t.accent} size={32} />
         </Animated.View>
       </View>
 
       {/* Floating Bottom Sheet */}
-      <View style={s.bottomSheet}>
-        <View style={s.sheetHandle} />
+      <View
+        style={[
+          s.bottomSheet,
+          {
+            backgroundColor: t.sheetBg,
+            borderColor: tokens.surface.glassBorder,
+            maxHeight: height * 0.54,
+            width: sheetMaxWidth,
+            alignSelf: sheetMaxWidth ? 'center' : undefined,
+            paddingBottom: Math.max(12, insets.bottom),
+          },
+        ]}
+      >
+        <View style={[s.sheetHandle, { backgroundColor: t.accent }]} />
 
-        <ScrollView contentContainerStyle={s.sheetScroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={s.sheetScroll}
+          showsVerticalScrollIndicator={false}
+        >
           {/* Quick GPS Action Bar */}
           <TouchableOpacity
-            style={s.gpsQuickBtn}
+            style={[
+              s.gpsQuickBtn,
+              {
+                backgroundColor: t.accentSoft,
+                borderColor: t.accentBorder,
+              },
+            ]}
             onPress={handleSelectCurrentLocation}
             activeOpacity={0.85}
           >
-            <View style={s.gpsIconBox}>
-              <GpsTargetSvgIcon color="#0B1B36" size={18} />
+            <View style={[s.gpsIconBox, { backgroundColor: t.accent }]}>
+              <SvkIcon name="location" color={t.accentText} size={18} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.gpsQuickTitle}>Use My Current Location</Text>
-              <Text style={s.gpsQuickSubtitle}>
-                {isLocatingUser ? 'Fetching live GPS...' : 'Auto-detect delivery address via GPS'}
+              <Text style={[s.gpsQuickTitle, { color: t.textPrimary }]}>
+                Use My Current Location
+              </Text>
+              <Text style={[s.gpsQuickSubtitle, { color: t.accent }]}>
+                {isLocatingUser
+                  ? 'Fetching live GPS...'
+                  : 'Auto-detect delivery address via GPS'}
               </Text>
             </View>
             {isLocatingUser ? (
-              <ActivityIndicator size="small" color="#FBBF24" />
+              <SvkLoader variant="inline" size="sm" color={t.accent} />
             ) : isCurrentSelected ? (
-              <CheckCircleSvgIcon color="#FBBF24" size={20} />
+              <SvkIcon name="checkCircle" color={t.accent} size={20} />
             ) : (
-              <EmptyRadioSvgIcon color="#829AB8" size={20} />
+              <View
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: 10,
+                  borderWidth: 2,
+                  borderColor: t.textMuted,
+                }}
+              />
             )}
           </TouchableOpacity>
 
           {/* Current Pin / Location Card */}
           <TouchableOpacity
-            style={[s.currentPinCard, isCurrentSelected && s.currentPinCardActive]}
+            style={[
+              s.currentPinCard,
+              {
+                backgroundColor: isCurrentSelected ? t.cardActiveBg : t.cardBg,
+                borderColor: isCurrentSelected ? t.accent : t.border,
+                shadowColor: isCurrentSelected ? t.accent : '#000',
+              },
+            ]}
             onPress={() => setSelectedType('current')}
             activeOpacity={0.9}
           >
             <View style={s.currentPinLeft}>
-              <View style={[s.locIconBox, isCurrentSelected && s.locIconBoxActive]}>
-                <Text style={{ fontSize: 18 }}>📍</Text>
+              <View
+                style={[
+                  s.locIconBox,
+                  {
+                    backgroundColor: isCurrentSelected
+                      ? t.accentSoftStrong
+                      : t.accentSoft,
+                    borderColor: isCurrentSelected ? t.accent : t.accentBorder,
+                  },
+                ]}
+              >
+                <SvkIcon name="mapPin" color={t.accent} size={20} />
               </View>
               <View style={{ flex: 1 }}>
                 <View style={s.pinTitleRow}>
-                  <Text style={s.currentPinTitle}>Pinned Delivery Location</Text>
+                  <Text style={[s.currentPinTitle, { color: t.accent }]}>
+                    Pinned Delivery Location
+                  </Text>
                   {isCurrentSelected && (
-                    <View style={s.selectedBadge}>
-                      <Text style={s.selectedBadgeText}>✓ Delivering Here</Text>
+                    <View
+                      style={[s.selectedBadge, { backgroundColor: t.accent }]}
+                    >
+                      <Text
+                        style={[s.selectedBadgeText, { color: t.accentText }]}
+                      >
+                        ✓ Delivering Here
+                      </Text>
                     </View>
                   )}
                 </View>
                 {isMapMoving ? (
-                  <Text style={s.currentPinAddrText}>Moving map...</Text>
+                  <Text
+                    style={[s.currentPinAddrText, { color: t.textSecondary }]}
+                  >
+                    Moving map...
+                  </Text>
                 ) : isGeocoding ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-                    <ActivityIndicator size="small" color="#FBBF24" style={{ marginRight: 6 }} />
-                    <Text style={[s.currentPinAddrText, { color: '#829AB8' }]}>Fetching address details...</Text>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      marginTop: 4,
+                    }}
+                  >
+                    <SvkLoader
+                      variant="inline"
+                      size="sm"
+                      color={t.accent}
+                      label="Fetching address details..."
+                    />
                   </View>
                 ) : geocodedAddress ? (
-                  <Text style={s.currentPinAddrText} numberOfLines={2}>
+                  <Text
+                    style={[s.currentPinAddrText, { color: t.textSecondary }]}
+                    numberOfLines={2}
+                  >
                     {geocodedAddress}
                   </Text>
                 ) : (
-                  <Text style={[s.currentPinAddrText, { color: '#FF6B6B' }]}>
+                  <Text style={[s.currentPinAddrText, { color: t.danger }]}>
                     No address pinpointed. Pan map to select.
                   </Text>
                 )}
               </View>
             </View>
 
-            <View style={s.currentPinActions}>
+            <View
+              style={[s.currentPinActions, { borderTopColor: t.borderSubtle }]}
+            >
               <TouchableOpacity
-                style={s.saveAsAddressBtn}
+                style={[
+                  s.saveAsAddressBtn,
+                  {
+                    backgroundColor: t.accentSoft,
+                    borderColor: t.accentBorder,
+                  },
+                ]}
                 onPress={handleSaveCurrentMapLocation}
                 activeOpacity={0.8}
               >
-                <Text style={s.saveAsAddressBtnText}>+ Save to Address Book</Text>
+                <Text style={[s.saveAsAddressBtnText, { color: t.accent }]}>
+                  + Save to Address Book
+                </Text>
               </TouchableOpacity>
             </View>
           </TouchableOpacity>
 
           {/* Active Selection Summary Card */}
-          <View style={s.selectedSummaryCard}>
+          <View
+            style={[
+              s.selectedSummaryCard,
+              {
+                backgroundColor: t.summaryBg,
+                borderColor: t.accent,
+              },
+            ]}
+          >
             <View style={s.selectedLeft}>
-              <PinSvgIcon color="#FBBF24" size={20} />
+              <SvkIcon
+                name={isCurrentSelected ? 'mapPin' : 'home'}
+                color={t.accent}
+                size={20}
+              />
               <View style={s.selectedInfo}>
-                <Text style={s.selectedTitle}>
+                <Text style={[s.selectedTitle, { color: t.textPrimary }]}>
                   {isCurrentSelected
-                    ? '📍 Delivering to Current / Pin Location'
-                    : `🏠 Delivering to ${activeSavedAddress?.label || 'Saved Address'} ${activeSavedAddress?.name ? `(${activeSavedAddress.name})` : ''
-                    }`}
+                    ? 'Delivering to Current / Pin Location'
+                    : `Delivering to ${
+                        activeSavedAddress?.label || 'Saved Address'
+                      } ${
+                        activeSavedAddress?.name
+                          ? `(${activeSavedAddress.name})`
+                          : ''
+                      }`}
                 </Text>
-                <Text style={s.selectedAddress} numberOfLines={2}>
+                <Text
+                  style={[s.selectedAddress, { color: t.textSecondary }]}
+                  numberOfLines={2}
+                >
                   {isCurrentSelected
                     ? geocodedAddress || 'Locating...'
-                    : [activeSavedAddress?.line1, activeSavedAddress?.city, activeSavedAddress?.pincode]
-                      .filter(Boolean)
-                      .join(', ')}
+                    : [
+                        activeSavedAddress?.line1,
+                        activeSavedAddress?.city,
+                        activeSavedAddress?.pincode,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
                 </Text>
               </View>
             </View>
-            <View style={s.etaBadge}>
-              <Text style={s.etaText}>⚡ 10 MIN</Text>
+            <View
+              style={[
+                s.etaBadge,
+                {
+                  backgroundColor: t.accentSoft,
+                  borderColor: t.accent,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                },
+              ]}
+            >
+              <SvkIcon name="navigationRider" color={t.accent} size={12} />
+              <Text style={[s.etaText, { color: t.accent }]}>10 MIN</Text>
             </View>
           </View>
 
           {/* Confirm Delivery Button */}
           <TouchableOpacity
-            style={s.confirmBtn}
+            style={[
+              s.confirmBtn,
+              {
+                backgroundColor: t.accent,
+                shadowColor: t.accent,
+              },
+            ]}
             onPress={handleConfirm}
             activeOpacity={0.85}
           >
-            <Text style={s.confirmBtnText}>Confirm Delivery Location →</Text>
+            <Text style={[s.confirmBtnText, { color: t.accentText }]}>
+              Confirm Delivery Location →
+            </Text>
           </TouchableOpacity>
 
           {/* Saved Addresses Section */}
           {addresses.length > 0 && (
             <>
-              <Text style={s.sectionTitle}>SAVED ADDRESSES</Text>
-              {addresses.map((addr) => (
+              <Text style={[s.sectionTitle, { color: t.textMuted }]}>
+                SAVED ADDRESSES
+              </Text>
+              {addresses.map(addr => (
                 <SavedAddressCard
                   key={addr.id}
                   address={addr}
-                  isSelected={selectedType === 'saved' && selectedSavedId === addr.id}
+                  isSelected={
+                    selectedType === 'saved' && selectedSavedId === addr.id
+                  }
                   onSelect={() => {
-                    setSelectedType('saved')
-                    setSelectedSavedId(addr.id)
+                    setSelectedType('saved');
+                    setSelectedSavedId(addr.id);
                     if (addr.latitude && addr.longitude) {
-                      setMapCenter({ latitude: addr.latitude, longitude: addr.longitude })
+                      setMapCenter({
+                        latitude: addr.latitude,
+                        longitude: addr.longitude,
+                      });
                     }
                   }}
                   onEdit={() => openModal(addr)}
@@ -1176,14 +1446,22 @@ const AddressScreen = () => {
 
           {/* Add New Address Button */}
           <TouchableOpacity
-            style={s.addNewBtn}
+            style={[
+              s.addNewBtn,
+              {
+                backgroundColor: t.cardBg,
+                borderColor: t.accentBorder,
+              },
+            ]}
             onPress={() => openModal()}
             activeOpacity={0.82}
           >
-            <View style={s.addNewIcon}>
-              <Text style={s.addNewPlus}>+</Text>
+            <View style={[s.addNewIcon, { backgroundColor: t.accent }]}>
+              <Text style={[s.addNewPlus, { color: t.accentText }]}>+</Text>
             </View>
-            <Text style={s.addNewText}>Add a new address</Text>
+            <Text style={[s.addNewText, { color: t.textPrimary }]}>
+              Add a new address
+            </Text>
           </TouchableOpacity>
         </ScrollView>
       </View>
@@ -1195,21 +1473,48 @@ const AddressScreen = () => {
         animationType="none"
         onRequestClose={closeModal}
       >
-        <View style={s.overlay}>
+        <View style={[s.overlay, { backgroundColor: t.overlayBg }]}>
           <TouchableOpacity
             style={StyleSheet.absoluteFill}
             onPress={closeModal}
             activeOpacity={1}
           />
-          <Animated.View style={[s.sheet, { transform: [{ translateY: slideAnim }] }]}>
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-              <View style={s.modalHandle} />
+          <Animated.View
+            style={[
+              s.sheet,
+              {
+                backgroundColor: t.sheetBg,
+                borderColor: tokens.surface.glassBorder,
+                maxHeight: height * 0.9,
+                width: sheetMaxWidth,
+                alignSelf: sheetMaxWidth ? 'center' : undefined,
+                paddingBottom: Math.max(18, insets.bottom),
+                transform: [{ translateY: slideAnim }],
+              },
+            ]}
+          >
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
+              <View style={[s.modalHandle, { backgroundColor: t.accent }]} />
               <View style={s.modalHeader}>
-                <Text style={s.modalTitle}>
+                <Text
+                  style={[
+                    s.modalTitle,
+                    { color: t.textPrimary, fontSize: isSmallPhone ? 19 : 22 },
+                  ]}
+                >
                   {editingId ? 'Edit Address' : 'Add New Address'}
                 </Text>
-                <TouchableOpacity onPress={closeModal} style={s.closeBtn} activeOpacity={0.8}>
-                  <CloseSvgIcon color="#829AB8" size={18} />
+                <TouchableOpacity
+                  onPress={closeModal}
+                  style={[
+                    s.closeBtn,
+                    { backgroundColor: t.inputBg, borderColor: t.border },
+                  ]}
+                  activeOpacity={0.8}
+                >
+                  <SvkIcon name="close" color={t.textMuted} size={18} />
                 </TouchableOpacity>
               </View>
 
@@ -1220,55 +1525,131 @@ const AddressScreen = () => {
               >
                 {/* Address Type */}
                 <View style={f.fieldWrap}>
-                  <Text style={f.fieldLabel}>ADDRESS TYPE</Text>
+                  <Text style={[f.fieldLabel, { color: t.textMuted }]}>
+                    ADDRESS TYPE
+                  </Text>
                   <View style={s.typeRow}>
-                    {ADDRESS_TYPES.map((t) => {
-                      const isActive = form.label === t
+                    {ADDRESS_TYPES.map(typeItem => {
+                      const isActive = form.label === typeItem;
                       return (
                         <TouchableOpacity
-                          key={t}
-                          style={[s.typeChip, isActive && s.typeChipActive]}
-                          onPress={() => handleInputChange('label', t)}
+                          key={typeItem}
+                          style={[
+                            s.typeChip,
+                            {
+                              backgroundColor: isActive ? t.accent : t.inputBg,
+                              borderColor: isActive ? t.accent : t.border,
+                              shadowColor: isActive ? t.accent : 'transparent',
+                            },
+                          ]}
+                          onPress={() => handleInputChange('label', typeItem)}
                           activeOpacity={0.8}
                         >
-                          {t === 'Home' ? (
-                            <HomeSvgIcon color={isActive ? '#0B1B36' : '#FBBF24'} size={16} />
-                          ) : t === 'Work' ? (
-                            <WorkSvgIcon color={isActive ? '#0B1B36' : '#FBBF24'} size={16} />
+                          {typeItem === 'Home' ? (
+                            <SvkIcon
+                              name="home"
+                              color={isActive ? t.accentText : t.accent}
+                              size={16}
+                            />
+                          ) : typeItem === 'Work' ? (
+                            <SvkIcon
+                              name="briefcase"
+                              color={isActive ? t.accentText : t.accent}
+                              size={16}
+                            />
                           ) : (
-                            <PinSvgIcon color={isActive ? '#0B1B36' : '#FBBF24'} size={16} />
+                            <SvkIcon
+                              name="mapPin"
+                              color={isActive ? t.accentText : t.accent}
+                              size={16}
+                            />
                           )}
-                          <Text style={[s.typeChipText, isActive && s.typeChipTextActive]}>
-                            {t}
+                          <Text
+                            style={[
+                              s.typeChipText,
+                              { color: isActive ? t.accentText : t.textMuted },
+                            ]}
+                          >
+                            {typeItem}
                           </Text>
                         </TouchableOpacity>
-                      )
+                      );
                     })}
                   </View>
                 </View>
 
                 {/* Receiver Type */}
                 <View style={f.fieldWrap}>
-                  <Text style={f.fieldLabel}>RECEIVER</Text>
+                  <Text style={[f.fieldLabel, { color: t.textMuted }]}>
+                    RECEIVER
+                  </Text>
                   <View style={s.typeRow}>
                     <TouchableOpacity
-                      style={[s.typeChip, receiverType === 'myself' && s.typeChipActive]}
+                      style={[
+                        s.typeChip,
+                        {
+                          backgroundColor:
+                            receiverType === 'myself' ? t.accent : t.inputBg,
+                          borderColor:
+                            receiverType === 'myself' ? t.accent : t.border,
+                        },
+                      ]}
                       onPress={() => handleReceiverTypeChange('myself')}
                       activeOpacity={0.8}
                     >
-                      <UserSingleSvgIcon color={receiverType === 'myself' ? '#0B1B36' : '#FBBF24'} size={16} />
-                      <Text style={[s.typeChipText, receiverType === 'myself' && s.typeChipTextActive]}>
+                      <SvkIcon
+                        name="user"
+                        color={
+                          receiverType === 'myself' ? t.accentText : t.accent
+                        }
+                        size={16}
+                      />
+                      <Text
+                        style={[
+                          s.typeChipText,
+                          {
+                            color:
+                              receiverType === 'myself'
+                                ? t.accentText
+                                : t.textMuted,
+                          },
+                        ]}
+                      >
                         Myself
                       </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      style={[s.typeChip, receiverType === 'other' && s.typeChipActive]}
+                      style={[
+                        s.typeChip,
+                        {
+                          backgroundColor:
+                            receiverType === 'other' ? t.accent : t.inputBg,
+                          borderColor:
+                            receiverType === 'other' ? t.accent : t.border,
+                        },
+                      ]}
                       onPress={() => handleReceiverTypeChange('other')}
                       activeOpacity={0.8}
                     >
-                      <UserGroupSvgIcon color={receiverType === 'other' ? '#0B1B36' : '#FBBF24'} size={16} />
-                      <Text style={[s.typeChipText, receiverType === 'other' && s.typeChipTextActive]}>
+                      <SvkIcon
+                        name="users"
+                        color={
+                          receiverType === 'other' ? t.accentText : t.accent
+                        }
+                        size={16}
+                      />
+                      <Text
+                        style={[
+                          s.typeChipText,
+                          {
+                            color:
+                              receiverType === 'other'
+                                ? t.accentText
+                                : t.textMuted,
+                          },
+                        ]}
+                      >
                         Someone else
                       </Text>
                     </TouchableOpacity>
@@ -1287,7 +1668,12 @@ const AddressScreen = () => {
                 <GlassField
                   label="RECEIVER'S PHONE NUMBER *"
                   value={form.phone}
-                  onChange={(v: string) => handleInputChange('phone', v.replace(/\D/g, '').slice(0, 10))}
+                  onChange={(v: string) =>
+                    handleInputChange(
+                      'phone',
+                      v.replace(/\D/g, '').slice(0, 10),
+                    )
+                  }
                   placeholder="10-digit mobile number"
                   keyboardType="phone-pad"
                   maxLength={10}
@@ -1332,26 +1718,52 @@ const AddressScreen = () => {
                 {/* Default checkbox */}
                 <TouchableOpacity
                   style={s.defaultToggle}
-                  onPress={() => handleInputChange('isDefault', !form.isDefault)}
+                  onPress={() =>
+                    handleInputChange('isDefault', !form.isDefault)
+                  }
                   activeOpacity={0.8}
                 >
-                  <View style={[s.checkbox, form.isDefault && s.checkboxChecked]}>
-                    {form.isDefault && <Text style={s.checkIcon}>✓</Text>}
+                  <View
+                    style={[
+                      s.checkbox,
+                      {
+                        backgroundColor: form.isDefault ? t.accent : t.inputBg,
+                        borderColor: form.isDefault ? t.accent : t.accentBorder,
+                      },
+                    ]}
+                  >
+                    {form.isDefault && (
+                      <Text style={[s.checkIcon, { color: t.accentText }]}>
+                        ✓
+                      </Text>
+                    )}
                   </View>
-                  <Text style={s.defaultToggleText}>Set as default delivery address</Text>
+                  <Text
+                    style={[s.defaultToggleText, { color: t.textSecondary }]}
+                  >
+                    Set as default delivery address
+                  </Text>
                 </TouchableOpacity>
 
                 {/* Save button */}
                 <TouchableOpacity
-                  style={[s.saveBtn, saving && s.saveBtnDisabled]}
+                  style={[
+                    s.saveBtn,
+                    { backgroundColor: t.accent, shadowColor: t.accent },
+                    saving && s.saveBtnDisabled,
+                  ]}
                   onPress={handleSave}
                   activeOpacity={0.88}
                   disabled={saving}
                 >
                   {saving ? (
-                    <ActivityIndicator color="#0B1B36" size="small" />
+                    <SvkLoader
+                      variant="inline"
+                      size="sm"
+                      color={t.accentText}
+                    />
                   ) : (
-                    <Text style={s.saveBtnText}>
+                    <Text style={[s.saveBtnText, { color: t.accentText }]}>
                       {editingId ? 'Update Address' : 'Save Address'}
                     </Text>
                   )}
@@ -1369,22 +1781,32 @@ const AddressScreen = () => {
         transparent={false}
         onRequestClose={() => setSearchModalVisible(false)}
       >
-        <SafeAreaView style={s.searchContainer}>
-          <View style={s.searchHeader}>
+        <SafeAreaView
+          style={[s.searchContainer, { backgroundColor: tokens.surface.base }]}
+        >
+          <View style={[s.searchHeader, { borderBottomColor: t.borderSubtle }]}>
             <TouchableOpacity
-              style={s.searchBackBtn}
+              style={[
+                s.searchBackBtn,
+                { backgroundColor: t.inputBg, borderColor: t.border },
+              ]}
               onPress={() => setSearchModalVisible(false)}
               activeOpacity={0.8}
             >
-              <Text style={s.searchBackBtnText}>←</Text>
+              <SvkIcon name="back" color={t.accent} size={18} />
             </TouchableOpacity>
-            <View style={s.searchInputWrapper}>
+            <View
+              style={[
+                s.searchInputWrapper,
+                { backgroundColor: t.inputBg, borderColor: t.border },
+              ]}
+            >
               <TextInput
-                style={s.searchInput}
+                style={[s.searchInput, { color: t.textPrimary }]}
                 value={searchQuery}
                 onChangeText={handleSearchInputChange}
                 placeholder="Search area, street, landmark..."
-                placeholderTextColor="#829AB8"
+                placeholderTextColor={t.textMuted}
                 autoFocus
                 clearButtonMode="while-editing"
               />
@@ -1393,26 +1815,47 @@ const AddressScreen = () => {
 
           {isSearching ? (
             <View style={s.searchLoaderWrapper}>
-              <ActivityIndicator size="large" color="#FBBF24" />
-              <Text style={s.searchLoaderText}>Searching places...</Text>
+              <SvkLoader
+                variant="section"
+                size="md"
+                color={t.accent}
+                label="Searching places..."
+              />
             </View>
           ) : searchResults.length > 0 ? (
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.searchResultsList}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={s.searchResultsList}
+            >
               {searchResults.map((item, index) => (
                 <TouchableOpacity
                   key={item.place_id || index}
-                  style={s.searchResultItem}
+                  style={[
+                    s.searchResultItem,
+                    { borderBottomColor: t.borderSubtle },
+                  ]}
                   onPress={() => handleSelectSearchResult(item)}
                   activeOpacity={0.7}
                 >
-                  <View style={s.searchResultIcon}>
-                    <Text style={{ fontSize: 16 }}>📍</Text>
+                  <View
+                    style={[
+                      s.searchResultIcon,
+                      { backgroundColor: t.accentSoft },
+                    ]}
+                  >
+                    <SvkIcon name="mapPin" color={t.accent} size={18} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.resultName} numberOfLines={1}>
+                    <Text
+                      style={[s.resultName, { color: t.textPrimary }]}
+                      numberOfLines={1}
+                    >
                       {item.display_name.split(',')[0]}
                     </Text>
-                    <Text style={s.resultAddress} numberOfLines={2}>
+                    <Text
+                      style={[s.resultAddress, { color: t.textMuted }]}
+                      numberOfLines={2}
+                    >
                       {item.display_name}
                     </Text>
                   </View>
@@ -1421,18 +1864,22 @@ const AddressScreen = () => {
             </ScrollView>
           ) : searchQuery.trim().length >= 3 ? (
             <View style={s.searchEmptyWrapper}>
-              <Text style={s.searchEmptyText}>No locations found</Text>
+              <Text style={[s.searchEmptyText, { color: t.textMuted }]}>
+                No locations found
+              </Text>
             </View>
           ) : (
             <View style={s.searchEmptyWrapper}>
-              <Text style={s.searchEmptyText}>Type at least 3 characters to search</Text>
+              <Text style={[s.searchEmptyText, { color: t.textMuted }]}>
+                Type at least 3 characters to search
+              </Text>
             </View>
           )}
         </SafeAreaView>
       </Modal>
     </View>
-  )
-}
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                               STYLES                                       */
@@ -1515,7 +1962,7 @@ const s = StyleSheet.create({
     borderLeftWidth: 1.5,
     borderRightWidth: 1.5,
     borderColor: 'rgba(251, 191, 36, 0.35)',
-    maxHeight: H * 0.54,
+    maxHeight: '56%',
     shadowColor: '#002B66',
     shadowOffset: { width: 0, height: -12 },
     shadowOpacity: 0.45,
@@ -1838,7 +2285,7 @@ const s = StyleSheet.create({
     borderColor: 'rgba(251, 191, 36, 0.35)',
     paddingHorizontal: 20,
     paddingBottom: Platform.OS === 'android' ? 16 : 24,
-    maxHeight: H * 0.9,
+    maxHeight: '90%',
     shadowColor: '#002B66',
     shadowOffset: { width: 0, height: -12 },
     shadowOpacity: 0.45,
@@ -1862,7 +2309,7 @@ const s = StyleSheet.create({
   },
   modalTitle: {
     flex: 1,
-    fontSize: isSmallDevice ? 19 : 22,
+    fontSize: 22,
     fontFamily: 'DMSans-Bold',
     color: '#FFFFFF',
     letterSpacing: -0.5,
@@ -2113,7 +2560,7 @@ const s = StyleSheet.create({
     color: '#829AB8',
     textAlign: 'center',
   },
-})
+});
 
 const f = StyleSheet.create({
   fieldWrap: { marginBottom: 12 },
@@ -2144,6 +2591,6 @@ const f = StyleSheet.create({
     color: '#FFFFFF',
     height: '100%',
   },
-})
+});
 
-export default AddressScreen
+export default AddressScreen;

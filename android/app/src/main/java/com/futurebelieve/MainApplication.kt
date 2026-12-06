@@ -1,7 +1,6 @@
 package com.futurebelieve
 
 import android.app.Application
-import com.brentvatne.react.ReactVideoPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -15,8 +14,6 @@ class MainApplication : Application(), ReactApplication {
       context = applicationContext,
       packageList =
         PackageList(this).packages.apply {
-          add(ReactVideoPackage())
-          add(PackageCheckerPackage())
           add(LocationEnablerPackage())
         },
     )

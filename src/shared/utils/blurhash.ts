@@ -4,13 +4,89 @@
  */
 
 const digitCharacters = [
-  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
-  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
-  'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
-  'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
-  '#', '$', '%', '*', '+', ',', '-', '.', ':', ';', '=', '?', '@',
-  '[', ']', '^', '_', '{', '|', '}', '~',
+  '0',
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  'A',
+  'B',
+  'C',
+  'D',
+  'E',
+  'F',
+  'G',
+  'H',
+  'I',
+  'J',
+  'K',
+  'L',
+  'M',
+  'N',
+  'O',
+  'P',
+  'Q',
+  'R',
+  'S',
+  'T',
+  'U',
+  'V',
+  'W',
+  'X',
+  'Y',
+  'Z',
+  'a',
+  'b',
+  'c',
+  'd',
+  'e',
+  'f',
+  'g',
+  'h',
+  'i',
+  'j',
+  'k',
+  'l',
+  'm',
+  'n',
+  'o',
+  'p',
+  'q',
+  'r',
+  's',
+  't',
+  'u',
+  'v',
+  'w',
+  'x',
+  'y',
+  'z',
+  '#',
+  '$',
+  '%',
+  '*',
+  '+',
+  ',',
+  '-',
+  '.',
+  ':',
+  ';',
+  '=',
+  '?',
+  '@',
+  '[',
+  ']',
+  '^',
+  '_',
+  '{',
+  '|',
+  '}',
+  '~',
 ];
 
 export const decode83 = (str: string): number => {
@@ -55,14 +131,26 @@ export const DEFAULT_BLURHASH_PRESETS: Record<string, string> = {
  * Generate a CSS/SVG gradient data URL fallback from a Blurhash string or category
  */
 export const blurhashToGradientSvg = (blurhashOrCategory?: string): string => {
-  const bh = DEFAULT_BLURHASH_PRESETS[blurhashOrCategory?.toLowerCase() || ''] || blurhashOrCategory || DEFAULT_BLURHASH_PRESETS.default;
+  const bh =
+    DEFAULT_BLURHASH_PRESETS[blurhashOrCategory?.toLowerCase() || ''] ||
+    blurhashOrCategory ||
+    DEFAULT_BLURHASH_PRESETS.default;
   const val = decode83(bh.substring(0, 6)) || 1234567;
   const r1 = (val & 0xff0000) >> 16;
   const g1 = (val & 0x00ff00) >> 8;
   const b1 = val & 0x0000ff;
 
-  const hex1 = `#${((1 << 24) + (r1 << 16) + (g1 << 8) + b1).toString(16).slice(1)}`;
-  const hex2 = `#${((1 << 24) + ((255 - r1) << 16) + ((255 - g1) << 8) + (255 - b1)).toString(16).slice(1)}`;
+  const hex1 = `#${((1 << 24) + (r1 << 16) + (g1 << 8) + b1)
+    .toString(16)
+    .slice(1)}`;
+  const hex2 = `#${(
+    (1 << 24) +
+    ((255 - r1) << 16) +
+    ((255 - g1) << 8) +
+    (255 - b1)
+  )
+    .toString(16)
+    .slice(1)}`;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${hex1}" /><stop offset="100%" stop-color="${hex2}" /></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)" /></svg>`;
 

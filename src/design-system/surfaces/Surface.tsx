@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, ViewStyle, StyleSheet, Pressable } from 'react-native';
+import { View, ViewStyle, Pressable } from 'react-native';
 import { useTheme } from '../../hooks/useTheme';
 import { ELEVATION, ElevationLevel } from '../tokens/elevation';
 import { RADIUS, RadiusValue } from '../tokens/radius';
@@ -33,7 +33,7 @@ export const Surface: React.FC<SurfaceProps> = ({
   style,
   children,
 }) => {
-  const { tokens, isDark } = useTheme();
+  const { tokens } = useTheme();
 
   const getBackgroundColor = () => {
     switch (variant) {
@@ -69,7 +69,8 @@ export const Surface: React.FC<SurfaceProps> = ({
     backgroundColor: getBackgroundColor(),
     borderRadius: RADIUS[radius],
     borderColor: getBorderColor(),
-    borderWidth: bordered || variant === 'selected' || variant === 'glass' ? 1 : 0,
+    borderWidth:
+      bordered || variant === 'selected' || variant === 'glass' ? 1 : 0,
     ...ELEVATION[elevation],
   };
 

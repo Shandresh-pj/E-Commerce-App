@@ -9,7 +9,9 @@ interface TabBarContextType {
 
 const TabBarContext = createContext<TabBarContextType | undefined>(undefined);
 
-export const TabBarProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const TabBarProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
   const translateY = useRef(new Animated.Value(0)).current;
 
   const showTabBar = () => {

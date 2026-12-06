@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect } from 'react';
 import {
+  AccessibilityInfo,
   View,
   Text,
   StyleSheet,
@@ -7,122 +8,85 @@ import {
   Animated,
   Easing,
   TouchableOpacity,
-  PermissionsAndroid,
-  Platform,
-  ActivityIndicator,
   AppState,
   AppStateStatus,
-  NativeModules,
-  Dimensions,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import DeviceInfo from 'react-native-device-info'
-import Svg, { Path, Circle, Rect } from 'react-native-svg'
-import { requestLocationPermission, ensureLocationEnabled, getLiveCurrentLocation } from '../../../shared/utils/locationService'
-
-const { width: W, height: H } = Dimensions.get('window')
-const isSmallDevice = W < 360
-
-/* -------------------------------------------------------------------------- */
-/*                        CRISP VECTOR SVG ICONS                              */
-/* -------------------------------------------------------------------------- */
-const BackSvgIcon = ({ color = '#FFFFFF', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M19 12H5M12 19L5 12L12 5"
-      stroke={color}
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </Svg>
-)
-
-const SearchSvgIcon = ({ color = '#FBBF24', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Circle cx="11" cy="11" r="7" stroke={color} strokeWidth="2" />
-    <Path
-      d="M20 20L16 16"
-      stroke={color}
-      strokeWidth="2.2"
-      strokeLinecap="round"
-    />
-  </Svg>
-)
-
-const CompassSvgIcon = ({ color = '#FBBF24', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2" />
-    <Path
-      d="M16.24 7.76L14.12 14.12L7.76 16.24L9.88 9.88L16.24 7.76Z"
-      stroke={color}
-      strokeWidth="1.8"
-      strokeLinejoin="round"
-    />
-    <Circle cx="12" cy="12" r="1.5" fill={color} />
-  </Svg>
-)
-
-const MapPinSvgIcon = ({ color = '#0B1B36', size = 26 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M12 21C16 17.5 20 13.4183 20 9C20 4.58172 16.4183 1 12 1C7.58172 1 4 4.58172 4 9C4 13.4183 8 17.5 12 21Z"
-      fill="#FBBF24"
-      stroke="#F59E0B"
-      strokeWidth="1.5"
-    />
-    <Circle cx="12" cy="9" r="3" fill={color} />
-  </Svg>
-)
-
-const NavigationSvgIcon = ({ color = '#0B1B36', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M3 11L22 2L13 21L11 13L3 11Z"
-      fill={color}
-      stroke={color}
-      strokeWidth="1.5"
-      strokeLinejoin="round"
-    />
-  </Svg>
-)
-
-const EditLocationSvgIcon = ({ color = '#FBBF24', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M11 4H4C3.44772 4 3 4.44772 3 5V20C3 20.5523 3.44772 21 4 21H19C19.5523 21 20 20.5523 20 20V13"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-    />
-    <Path
-      d="M18.5 2.5C19.3284 1.67157 20.6716 1.67157 21.5 2.5C22.3284 3.32843 22.3284 4.67157 21.5 5.5L12 15L8 16L9 12L18.5 2.5Z"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </Svg>
-)
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  checkLocationAndPushStatus,
+  LocationAndPushStatus,
+  openLocationDeviceSettings,
+  requestRequiredLocationAndPush,
+} from '../../../shared/utils/locationService';
+import { BRAND_COLORS } from '../../../design-system/tokens/colors';
+import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
+import { SvkIcon } from '../../../design-system/icons/SvkIcon';
+import {
+  ShimmerButton,
+  ThemeTogglePill,
+} from '../../../design-system/components/AnimatedPrimitives';
 
 interface LocationPermissionProps {
-  navigation: any
+  navigation: any;
 }
 
-export default function LocationPermission({ navigation }: LocationPermissionProps) {
-  const [loading, setLoading] = useState(false)
-  const sheetSlide = useRef(new Animated.Value(350)).current
-  const sheetFade = useRef(new Animated.Value(0)).current
+export default function LocationPermission({
+  navigation,
+}: LocationPermissionProps) {
+  const insets = useSafeAreaInsets();
+  const { isDark, tokens } = useTheme();
+  const { width, isTablet, formMaxWidth, fs, contentPadding } = useResponsive();
 
-  // Map animation values
-  const pulseAnim1 = useRef(new Animated.Value(0.4)).current
-  const pulseAnim2 = useRef(new Animated.Value(0.4)).current
-  const radarRotate = useRef(new Animated.Value(0)).current
-  const pinBounce = useRef(new Animated.Value(0)).current
+  const [loading, setLoading] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [readiness, setReadiness] = useState<LocationAndPushStatus>({
+    locationPermissionGranted: false,
+    gpsEnabled: false,
+    pushEnabled: false,
+    readyForHome: false,
+  });
+  const sheetSlide = useRef(new Animated.Value(350)).current;
+  const sheetFade = useRef(new Animated.Value(0)).current;
+
+  const pulseAnim1 = useRef(new Animated.Value(0.4)).current;
+  const pulseAnim2 = useRef(new Animated.Value(0.4)).current;
+  const radarRotate = useRef(new Animated.Value(0)).current;
+  const pinBounce = useRef(new Animated.Value(0)).current;
+
+  const navigateToHome = () => {
+    navigation.reset({
+      index: 0,
+      routes: [{ name: 'Home' }],
+    });
+  };
+  const navigateToHomeRef = useRef(navigateToHome);
+  navigateToHomeRef.current = navigateToHome;
+
+  const evaluateReadiness = async (autoEnter: boolean = true) => {
+    try {
+      const next = await checkLocationAndPushStatus();
+      setReadiness(next);
+      if (autoEnter && next.readyForHome) {
+        navigateToHomeRef.current();
+      }
+      return next;
+    } catch {
+      return null;
+    }
+  };
 
   useEffect(() => {
-    // Sheet animation
-    Animated.parallel([
+    let active = true;
+    const loops: Animated.CompositeAnimation[] = [];
+
+    const handleAppStateChange = async (nextAppState: AppStateStatus) => {
+      if (nextAppState === 'active' && active) {
+        await evaluateReadiness(true);
+      }
+    };
+
+    const entranceAnim = Animated.parallel([
       Animated.spring(sheetSlide, {
         toValue: 0,
         tension: 60,
@@ -134,206 +98,232 @@ export default function LocationPermission({ navigation }: LocationPermissionPro
         duration: 500,
         useNativeDriver: true,
       }),
-    ]).start()
+    ]);
+    entranceAnim.start();
 
-    // Pulse rings animation
-    Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(pulseAnim1, {
-            toValue: 1.8,
-            duration: 2600,
-            easing: Easing.out(Easing.ease),
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(reduced => {
+        if (!active || reduced) return;
+
+        const pulseLoop = Animated.loop(
+          Animated.parallel([
+            Animated.sequence([
+              Animated.timing(pulseAnim1, {
+                toValue: 1.8,
+                duration: 2600,
+                easing: Easing.out(Easing.ease),
+                useNativeDriver: true,
+              }),
+              Animated.timing(pulseAnim1, {
+                toValue: 0.4,
+                duration: 0,
+                useNativeDriver: true,
+              }),
+            ]),
+            Animated.sequence([
+              Animated.delay(1300),
+              Animated.timing(pulseAnim2, {
+                toValue: 1.8,
+                duration: 2600,
+                easing: Easing.out(Easing.ease),
+                useNativeDriver: true,
+              }),
+              Animated.timing(pulseAnim2, {
+                toValue: 0.4,
+                duration: 0,
+                useNativeDriver: true,
+              }),
+            ]),
+          ]),
+        );
+
+        const radarLoop = Animated.loop(
+          Animated.timing(radarRotate, {
+            toValue: 1,
+            duration: 8000,
+            easing: Easing.linear,
             useNativeDriver: true,
           }),
-          Animated.timing(pulseAnim1, {
-            toValue: 0.4,
-            duration: 0,
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.delay(1300),
-          Animated.timing(pulseAnim2, {
-            toValue: 1.8,
-            duration: 2600,
-            easing: Easing.out(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(pulseAnim2, {
-            toValue: 0.4,
-            duration: 0,
-            useNativeDriver: true,
-          }),
-        ]),
-      ]),
-    ).start()
+        );
 
-    // Radar beam rotation
-    Animated.loop(
-      Animated.timing(radarRotate, {
-        toValue: 1,
-        duration: 8000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      }),
-    ).start()
+        const bounceLoop = Animated.loop(
+          Animated.sequence([
+            Animated.timing(pinBounce, {
+              toValue: -8,
+              duration: 1200,
+              easing: Easing.inOut(Easing.ease),
+              useNativeDriver: true,
+            }),
+            Animated.timing(pinBounce, {
+              toValue: 0,
+              duration: 1200,
+              easing: Easing.inOut(Easing.ease),
+              useNativeDriver: true,
+            }),
+          ]),
+        );
 
-    // Pin bounce
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pinBounce, {
-          toValue: -8,
-          duration: 1200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pinBounce, {
-          toValue: 0,
-          duration: 1200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    ).start()
+        loops.push(pulseLoop, radarLoop, bounceLoop);
+        pulseLoop.start();
+        radarLoop.start();
+        bounceLoop.start();
+      })
+      .catch(() => {});
 
-    const subscription = AppState.addEventListener('change', handleAppStateChange)
-    checkExistingPermission()
+    const subscription = AppState.addEventListener(
+      'change',
+      handleAppStateChange,
+    );
+    evaluateReadiness(true);
     return () => {
-      subscription.remove()
-    }
-  }, [])
-
-  const checkExistingPermission = async () => {
-    try {
-      let permissionGranted = false
-      if (Platform.OS === 'android') {
-        permissionGranted = await PermissionsAndroid.check(
-          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-        )
-      } else {
-        permissionGranted = true
-      }
-
-      if (permissionGranted) {
-        const locationEnabled = await DeviceInfo.isLocationEnabled()
-        if (locationEnabled) {
-          navigateToHome()
-        }
-      }
-    } catch (err) {
-      console.warn('Initial permission check error:', err)
-    }
-  }
-
-  const navigateToHome = () => {
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'Home' }],
-    })
-  }
-
-  const handleAppStateChange = async (nextAppState: AppStateStatus) => {
-    if (nextAppState === 'active') {
-      try {
-        let permissionGranted = false
-        if (Platform.OS === 'android') {
-          permissionGranted = await PermissionsAndroid.check(
-            PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-          )
-        } else {
-          permissionGranted = true
-        }
-
-        if (permissionGranted) {
-          const locationEnabled = await DeviceInfo.isLocationEnabled()
-          if (locationEnabled) {
-            navigateToHome()
-          }
-        }
-      } catch (err) {
-        console.warn('AppState verify error:', err)
-      }
-    }
-  }
+      active = false;
+      entranceAnim.stop();
+      loops.forEach(loop => loop.stop());
+      subscription.remove();
+    };
+  }, [pinBounce, pulseAnim1, pulseAnim2, radarRotate, sheetFade, sheetSlide]);
 
   const handleRequestPermission = async () => {
-    setLoading(true)
+    setLoading(true);
+    setStatusMessage('');
     try {
-      const permissionGranted = await requestLocationPermission()
-      if (permissionGranted) {
-        await ensureLocationEnabled()
-        navigateToHome()
+      const result = await requestRequiredLocationAndPush();
+      setReadiness(result.status);
+      if (result.status.readyForHome) {
+        navigateToHome();
       } else {
-        navigateToHome()
+        setStatusMessage(
+          result.error ||
+            'Please allow Location access, turn on device GPS, and enable Push Alerts to continue to Home.',
+        );
       }
-    } catch (err) {
-      console.warn('Permission request error:', err)
-      navigateToHome()
+    } catch {
+      setStatusMessage(
+        'Unable to verify Location & Push settings. Please try again.',
+      );
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
-  const handleEnterManually = () => {
-    navigateToHome()
-  }
+  const handleOpenSettings = async () => {
+    await openLocationDeviceSettings();
+  };
 
   const radarSpin = radarRotate.interpolate({
     inputRange: [0, 1],
     outputRange: ['0deg', '360deg'],
-  })
+  });
+
+  const mapSurface = tokens.surface.base;
+  const roadColor = isDark ? tokens.surface.elevated : tokens.surface.secondary;
+  const majorRoadColor = isDark
+    ? BRAND_COLORS.navySurface
+    : BRAND_COLORS.slate200;
+  const blockColor = tokens.surface.card;
+  const overlayCardBg = tokens.surface.glassStrong;
+  const overlayBorder = tokens.surface.glassBorder;
 
   return (
-    <View style={s.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#071224" translucent={false} />
+    <View style={[s.root, { backgroundColor: mapSurface }]}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent
+      />
 
       {/* Map background */}
-      <View style={s.mapBg}>
+      <View style={[s.mapBg, { backgroundColor: mapSurface }]}>
         {/* Search bar header */}
-        <SafeAreaView edges={['top']} style={s.searchOverlay}>
+        <View
+          style={[
+            s.searchOverlay,
+            {
+              paddingTop: Math.max(insets.top + 8, 16),
+              paddingHorizontal: contentPadding,
+            },
+          ]}
+        >
           <TouchableOpacity
-            style={s.backBtn}
+            style={[
+              s.backBtn,
+              { backgroundColor: overlayCardBg, borderColor: overlayBorder },
+            ]}
             onPress={() => navigation.goBack()}
             activeOpacity={0.8}
           >
-            <BackSvgIcon color="#FFFFFF" size={18} />
+            <SvkIcon name="back" size={18} color={tokens.content.primary} />
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={s.searchBar}
-            onPress={handleEnterManually}
+            style={[
+              s.searchBar,
+              { backgroundColor: overlayCardBg, borderColor: overlayBorder },
+            ]}
+            onPress={handleRequestPermission}
             activeOpacity={0.9}
           >
-            <SearchSvgIcon color="#FBBF24" size={18} />
-            <Text style={s.searchPlaceholder}>Search area, street, landmark...</Text>
-            <CompassSvgIcon color="#829AB8" size={18} />
+            <SvkIcon name="search" size={17} color={tokens.brand.primary} />
+            <Text
+              style={[s.searchPlaceholder, { color: tokens.content.tertiary }]}
+            >
+              Location & Push verification required for Home...
+            </Text>
           </TouchableOpacity>
-        </SafeAreaView>
 
-        {/* Vector map elements */}
-        <View style={s.gridContainer}>
-          {/* Map roads */}
-          <View style={s.roadH1} />
-          <View style={s.roadH2} />
-          <View style={s.roadV1} />
-          <View style={s.roadV2} />
-          <View style={s.roadDiagonal} />
+          <ThemeTogglePill compact />
+        </View>
 
-          {/* Buildings */}
-          <View style={s.building1} />
-          <View style={s.building2} />
-          <View style={s.building3} />
+        {/* Stylized Vector Map Canvas */}
+        <View style={[s.gridContainer, { backgroundColor: mapSurface }]}>
+          <View style={[s.roadH1, { backgroundColor: roadColor }]} />
+          <View style={[s.roadH2, { backgroundColor: majorRoadColor }]} />
+          <View style={[s.roadV1, { backgroundColor: roadColor }]} />
+          <View style={[s.roadV2, { backgroundColor: majorRoadColor }]} />
+          <View
+            style={[
+              s.roadDiagonal,
+              { width: width * 1.5, backgroundColor: roadColor },
+            ]}
+          />
+
+          <View
+            style={[
+              s.building1,
+              {
+                backgroundColor: blockColor,
+                borderColor: tokens.border.subtle,
+              },
+            ]}
+          />
+          <View
+            style={[
+              s.building2,
+              {
+                backgroundColor: blockColor,
+                borderColor: tokens.border.subtle,
+              },
+            ]}
+          />
+          <View
+            style={[
+              s.building3,
+              {
+                backgroundColor: blockColor,
+                borderColor: tokens.border.subtle,
+              },
+            ]}
+          />
           <View style={s.parkArea} />
           <View style={s.riverArea} />
 
           {/* Radar marker */}
           <View style={s.pinCenterAnchor}>
-            {/* Pulse wave 1 */}
             <Animated.View
               style={[
                 s.pulseRing,
                 {
+                  borderColor: tokens.brand.gold,
                   transform: [{ scale: pulseAnim1 }],
                   opacity: pulseAnim1.interpolate({
                     inputRange: [0.4, 1.8],
@@ -342,11 +332,11 @@ export default function LocationPermission({ navigation }: LocationPermissionPro
                 },
               ]}
             />
-            {/* Pulse wave 2 */}
             <Animated.View
               style={[
                 s.pulseRing,
                 {
+                  borderColor: tokens.brand.primary,
                   transform: [{ scale: pulseAnim2 }],
                   opacity: pulseAnim2.interpolate({
                     inputRange: [0.4, 1.8],
@@ -355,130 +345,218 @@ export default function LocationPermission({ navigation }: LocationPermissionPro
                 },
               ]}
             />
-
-            {/* Radar beam */}
             <Animated.View
               style={[
                 s.radarBeam,
-                { transform: [{ rotate: radarSpin }] },
+                {
+                  borderTopColor: tokens.brand.gold,
+                  transform: [{ rotate: radarSpin }],
+                },
               ]}
             />
-
-            {/* Bouncing pin */}
             <Animated.View
               style={[
                 s.bouncingPinWrap,
                 { transform: [{ translateY: pinBounce }] },
               ]}
             >
-              {/* ETA tag */}
-              <View style={s.etaBadge}>
-                <Text style={s.etaBadgeText}>⚡ 10-Min Delivery Zone</Text>
+              <View
+                style={[s.etaBadge, { backgroundColor: tokens.brand.gold }]}
+              >
+                <Text style={s.etaBadgeText}>10-Min Delivery Zone</Text>
               </View>
-
-              {/* Pin frame */}
-              <View style={s.pinGlowFrame}>
-                <MapPinSvgIcon color="#0B1B36" size={28} />
+              <View
+                style={[
+                  s.pinGlowFrame,
+                  {
+                    backgroundColor: tokens.surface.card,
+                    borderColor: tokens.brand.gold,
+                  },
+                ]}
+              >
+                <SvkIcon name="mapPin" color={tokens.brand.gold} size={28} />
               </View>
-
-              {/* Shadow base dot */}
               <View style={s.pinShadowDot} />
             </Animated.View>
           </View>
         </View>
       </View>
 
-      {/* Floating sheet */}
+      {/* Floating Bottom Sheet */}
       <Animated.View
         style={[
           s.bottomSheet,
           {
+            backgroundColor: tokens.surface.card,
+            borderColor: tokens.surface.glassBorder,
+            paddingBottom: Math.max(insets.bottom + 18, 28),
+            maxWidth: isTablet ? formMaxWidth + 80 : width,
+            alignSelf: 'center',
+            width: '100%',
             opacity: sheetFade,
             transform: [{ translateY: sheetSlide }],
           },
         ]}
       >
-        <View style={s.sheetHandle} />
+        <View style={[s.sheetHandle, { backgroundColor: tokens.brand.gold }]} />
 
         <View style={s.sheetContent}>
-          {/* Header row */}
           <View style={s.locationHeader}>
-            <View style={s.pinIconBox}>
-              <MapPinSvgIcon color="#0B1B36" size={30} />
+            <View
+              style={[
+                s.pinIconBox,
+                {
+                  backgroundColor: tokens.brand.goldSoft,
+                  borderColor: tokens.border.gold,
+                },
+              ]}
+            >
+              <SvkIcon name="mapPin" color={tokens.brand.gold} size={28} />
             </View>
             <View style={s.locationTextWrap}>
-              <Text style={s.locationTitle}>Where do we deliver?</Text>
-              <Text style={s.locationSub}>
-                We need your location to show live inventory & 10-Min ETA near you.
+              <Text
+                style={[
+                  s.locationTitle,
+                  { color: tokens.content.primary, fontSize: fs(21) },
+                ]}
+              >
+                Enable Location & Push
+              </Text>
+              <Text
+                style={[s.locationSub, { color: tokens.content.secondary }]}
+              >
+                Home requires Location access, active GPS, and Push
+                Notifications for live delivery tracking & alerts.
               </Text>
             </View>
           </View>
 
-          {/* Perks badges */}
           <View style={s.perksRow}>
-            <View style={s.perkPill}>
-              <Text style={s.perkIcon}>⚡</Text>
-              <Text style={s.perkText}>10-Min Delivery</Text>
-            </View>
-            <View style={s.perkPill}>
-              <Text style={s.perkIcon}>📍</Text>
-              <Text style={s.perkText}>Precise GPS</Text>
-            </View>
-            <View style={s.perkPill}>
-              <Text style={s.perkIcon}>🎁</Text>
-              <Text style={s.perkText}>Local Rewards</Text>
-            </View>
+            {[
+              {
+                label: 'Location Permission',
+                active: readiness.locationPermissionGranted,
+              },
+              {
+                label: 'GPS Enabled',
+                active: readiness.gpsEnabled,
+              },
+              {
+                label: 'Push Alerts',
+                active: readiness.pushEnabled,
+              },
+            ].map(reqItem => (
+              <View
+                key={reqItem.label}
+                style={[
+                  s.perkPill,
+                  {
+                    backgroundColor: reqItem.active
+                      ? tokens.semantic.successSoft
+                      : tokens.brand.primarySoft,
+                    borderColor: reqItem.active
+                      ? tokens.semantic.success
+                      : tokens.surface.glassBorder,
+                  },
+                ]}
+              >
+                <SvkIcon
+                  name={reqItem.active ? 'checkCircle' : 'alertCircle'}
+                  size={13}
+                  color={
+                    reqItem.active
+                      ? tokens.semantic.success
+                      : tokens.brand.primary
+                  }
+                />
+                <Text
+                  style={[
+                    s.perkText,
+                    {
+                      color: reqItem.active
+                        ? tokens.semantic.success
+                        : tokens.content.primary,
+                    },
+                  ]}
+                >
+                  {reqItem.label}
+                </Text>
+              </View>
+            ))}
           </View>
 
-          {/* Use current location button */}
-          <TouchableOpacity
-            style={s.primaryBtn}
-            onPress={handleRequestPermission}
-            activeOpacity={0.88}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#0B1B36" size="small" />
-            ) : (
-              <>
-                <NavigationSvgIcon color="#0B1B36" size={18} />
-                <Text style={s.primaryBtnText}>Use my current location</Text>
-              </>
-            )}
-          </TouchableOpacity>
+          {statusMessage ? (
+            <View
+              style={{
+                backgroundColor: tokens.semantic.warningSoft,
+                borderColor: tokens.semantic.warning,
+                borderWidth: 1,
+                borderRadius: 12,
+                padding: 10,
+                marginBottom: 12,
+              }}
+            >
+              <Text
+                style={{
+                  color: tokens.content.primary,
+                  fontSize: 12.5,
+                  fontWeight: '600',
+                  textAlign: 'center',
+                }}
+              >
+                {statusMessage}
+              </Text>
+            </View>
+          ) : null}
 
-          {/* Enter location manually button */}
+          <ShimmerButton
+            title="Enable Location & Push to Enter Home"
+            variant={isDark ? 'champagne' : 'sapphire'}
+            loading={loading}
+            onPress={handleRequestPermission}
+            accessibilityLabel="Enable Location and Push"
+            leftIcon={
+              <SvkIcon
+                name="navigationRider"
+                size={18}
+                color={isDark ? '#0B1220' : '#FFFFFF'}
+              />
+            }
+            style={{ marginBottom: 12 }}
+          />
+
           <TouchableOpacity
-            style={s.secondaryBtn}
-            onPress={handleEnterManually}
+            style={[
+              s.secondaryBtn,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(255,255,255,0.06)'
+                  : tokens.surface.secondary,
+                borderColor: tokens.border.default,
+              },
+            ]}
+            onPress={handleOpenSettings}
             activeOpacity={0.8}
             disabled={loading}
+            accessibilityRole="button"
+            accessibilityLabel="Open Location Settings"
           >
-            <EditLocationSvgIcon color="#FBBF24" size={18} />
-            <Text style={s.secondaryBtnText}>Enter location manually</Text>
+            <SvkIcon name="settings" size={17} color={tokens.brand.primary} />
+            <Text
+              style={[s.secondaryBtnText, { color: tokens.content.primary }]}
+            >
+              Open Device Location Settings
+            </Text>
           </TouchableOpacity>
         </View>
       </Animated.View>
     </View>
-  )
+  );
 }
 
-/* -------------------------------------------------------------------------- */
-/*                               STYLES                                       */
-/* -------------------------------------------------------------------------- */
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#071224',
-  },
-
-  mapBg: {
-    flex: 1,
-    backgroundColor: '#0A1A34',
-    position: 'relative',
-  },
-
-  /* Search Overlay Header */
+  root: { flex: 1 },
+  mapBg: { flex: 1, position: 'relative' },
   searchOverlay: {
     position: 'absolute',
     top: 0,
@@ -487,68 +565,44 @@ const s = StyleSheet.create({
     zIndex: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 12 : 8,
     gap: 10,
   },
   backBtn: {
-    width: 44,
-    height: 44,
-    backgroundColor: 'rgba(11, 27, 54, 0.92)',
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.3)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
+    elevation: 4,
   },
   searchBar: {
     flex: 1,
-    height: 46,
-    backgroundColor: 'rgba(11, 27, 54, 0.92)',
-    borderRadius: 14,
+    height: 44,
+    borderRadius: 15,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
     gap: 10,
     borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.3)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
+    elevation: 4,
   },
   searchPlaceholder: {
     flex: 1,
-    fontFamily: 'DMSans-Medium',
     fontSize: 13.5,
-    color: '#829AB8',
+    fontWeight: '500',
   },
-
-  /* Grid & Map Styling */
   gridContainer: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#071224',
   },
-
-  /* Map Roads */
   roadH1: {
     position: 'absolute',
     top: '30%',
     left: 0,
     right: 0,
     height: 14,
-    backgroundColor: '#102446',
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
   },
   roadH2: {
     position: 'absolute',
@@ -556,10 +610,6 @@ const s = StyleSheet.create({
     left: 0,
     right: 0,
     height: 20,
-    backgroundColor: '#122A50',
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.15)',
   },
   roadV1: {
     position: 'absolute',
@@ -567,10 +617,6 @@ const s = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 14,
-    backgroundColor: '#102446',
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
   },
   roadV2: {
     position: 'absolute',
@@ -578,30 +624,20 @@ const s = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 18,
-    backgroundColor: '#122A50',
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.15)',
   },
   roadDiagonal: {
     position: 'absolute',
-    width: W * 1.4,
     height: 12,
-    backgroundColor: '#0F2242',
     transform: [{ rotate: '35deg' }],
   },
-
-  /* Buildings & Parks */
   building1: {
     position: 'absolute',
     top: '15%',
     left: '10%',
     width: 80,
     height: 70,
-    backgroundColor: '#0A1830',
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.04)',
   },
   building2: {
     position: 'absolute',
@@ -609,10 +645,8 @@ const s = StyleSheet.create({
     right: '8%',
     width: 90,
     height: 60,
-    backgroundColor: '#0A1830',
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.04)',
   },
   building3: {
     position: 'absolute',
@@ -620,10 +654,8 @@ const s = StyleSheet.create({
     left: '12%',
     width: 75,
     height: 75,
-    backgroundColor: '#0A1830',
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.04)',
   },
   parkArea: {
     position: 'absolute',
@@ -631,10 +663,10 @@ const s = StyleSheet.create({
     right: '12%',
     width: 85,
     height: 85,
-    backgroundColor: 'rgba(12, 131, 31, 0.12)',
-    borderRadius: 16,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(12, 131, 31, 0.25)',
+    borderColor: 'rgba(16, 185, 129, 0.25)',
   },
   riverArea: {
     position: 'absolute',
@@ -642,13 +674,11 @@ const s = StyleSheet.create({
     right: '-10%',
     width: 140,
     height: 90,
-    backgroundColor: 'rgba(2, 132, 199, 0.12)',
+    backgroundColor: 'rgba(59, 130, 246, 0.14)',
     borderRadius: 45,
     borderWidth: 1,
-    borderColor: 'rgba(2, 132, 199, 0.25)',
+    borderColor: 'rgba(59, 130, 246, 0.25)',
   },
-
-  /* Pin & Radar Center */
   pinCenterAnchor: {
     position: 'absolute',
     top: '42%',
@@ -662,8 +692,7 @@ const s = StyleSheet.create({
     height: 140,
     borderRadius: 70,
     borderWidth: 2,
-    borderColor: '#FBBF24',
-    backgroundColor: 'rgba(251, 191, 36, 0.1)',
+    backgroundColor: 'rgba(246, 196, 83, 0.08)',
   },
   radarBeam: {
     position: 'absolute',
@@ -671,84 +700,64 @@ const s = StyleSheet.create({
     height: 160,
     borderRadius: 80,
     borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.15)',
-    borderTopColor: '#FBBF24',
+    borderColor: 'rgba(246, 196, 83, 0.15)',
   },
   bouncingPinWrap: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   etaBadge: {
-    backgroundColor: '#FBBF24',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 12,
     marginBottom: 6,
-    shadowColor: '#FBBF24',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
     elevation: 6,
   },
   etaBadgeText: {
     fontSize: 10.5,
-    fontFamily: 'DMSans-Bold',
-    color: '#0B1B36',
+    fontWeight: '800',
+    color: '#0B1220',
   },
   pinGlowFrame: {
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: '#0B1B36',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#FBBF24',
-    shadowColor: '#FBBF24',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.5,
-    shadowRadius: 14,
     elevation: 10,
   },
   pinShadowDot: {
     width: 12,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(0,0,0,0.35)',
     marginTop: 4,
   },
-
-  /* SLEEK FLOATING SAPPHIRE BLUE SHEET */
   bottomSheet: {
-    backgroundColor: 'rgba(11, 27, 54, 0.96)',
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
-    borderTopWidth: 1.5,
-    borderLeftWidth: 1.5,
-    borderRightWidth: 1.5,
-    borderColor: 'rgba(251, 191, 36, 0.35)',
-    paddingBottom: Platform.OS === 'android' ? 24 : 32,
-    shadowColor: '#002B66',
-    shadowOffset: { width: 0, height: -12 },
-    shadowOpacity: 0.45,
-    shadowRadius: 28,
-    elevation: 20,
+    borderWidth: 1.2,
+    borderBottomWidth: 0,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: -10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 18,
   },
   sheetHandle: {
     width: 44,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#FBBF24',
     alignSelf: 'center',
     marginTop: 12,
     marginBottom: 8,
-    opacity: 0.8,
+    opacity: 0.85,
   },
   sheetContent: {
     paddingHorizontal: 20,
     paddingTop: 8,
   },
-
   locationHeader: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -758,10 +767,8 @@ const s = StyleSheet.create({
   pinIconBox: {
     width: 52,
     height: 52,
-    backgroundColor: 'rgba(251, 191, 36, 0.12)',
     borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: 'rgba(251, 191, 36, 0.35)',
+    borderWidth: 1.2,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -770,83 +777,45 @@ const s = StyleSheet.create({
     paddingTop: 2,
   },
   locationTitle: {
-    fontFamily: 'DMSans-Bold',
-    fontSize: isSmallDevice ? 20 : 23,
-    color: '#FFFFFF',
-    letterSpacing: -0.5,
+    fontWeight: '800',
+    letterSpacing: -0.4,
     marginBottom: 4,
   },
   locationSub: {
-    fontFamily: 'DMSans-Regular',
-    fontSize: 12.5,
-    color: '#94A3B8',
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 19,
   },
-
-  /* Feature Perks */
   perksRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     marginBottom: 20,
     flexWrap: 'wrap',
   },
   perkPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#18345C',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.25)',
-    gap: 4,
+    gap: 5,
   },
-  perkIcon: { fontSize: 11 },
   perkText: {
-    fontSize: 11,
-    fontFamily: 'DMSans-Medium',
-    color: '#E2E8F0',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
-
-  /* Primary Button */
-  primaryBtn: {
-    flexDirection: 'row',
-    backgroundColor: '#FBBF24',
-    borderRadius: 16,
-    height: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    marginBottom: 12,
-    shadowColor: '#FBBF24',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 6,
-  },
-  primaryBtnText: {
-    fontFamily: 'DMSans-Bold',
-    fontSize: 15.5,
-    color: '#0B1B36',
-    letterSpacing: 0.3,
-  },
-
-  /* Secondary Button */
   secondaryBtn: {
     flexDirection: 'row',
-    backgroundColor: '#162C50',
-    borderRadius: 16,
-    height: 52,
+    borderRadius: 18,
+    height: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    borderWidth: 1.5,
-    borderColor: 'rgba(251, 191, 36, 0.35)',
+    gap: 8,
+    borderWidth: 1.2,
   },
   secondaryBtnText: {
-    fontFamily: 'DMSans-Bold',
-    fontSize: 15,
-    color: '#FBBF24',
+    fontSize: 14.5,
+    fontWeight: '700',
   },
-})
+});

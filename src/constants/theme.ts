@@ -1,73 +1,99 @@
-import { Dimensions, PixelRatio } from 'react-native'
+import { Dimensions, PixelRatio } from 'react-native';
+import {
+  BRAND_COLORS,
+  LIGHT_THEME_COLORS,
+  DARK_THEME_COLORS,
+} from '../design-system/tokens/colors';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window')
+const getDims = () => Dimensions.get('window');
 
-const baseWidth = 390
-const baseHeight = 844
+const baseWidth = 390;
+const baseHeight = 844;
 
-export const responsiveWidth = (size: number) => (SCREEN_WIDTH / baseWidth) * size
-export const responsiveHeight = (size: number) => (SCREEN_HEIGHT / baseHeight) * size
+export const responsiveWidth = (size: number) => {
+  const { width } = getDims();
+  return (Math.min(width, 600) / baseWidth) * size;
+};
+
+export const responsiveHeight = (size: number) => {
+  const { height } = getDims();
+  return (height / baseHeight) * size;
+};
 
 export const scaleFont = (size: number) => {
-  const scale = SCREEN_WIDTH / baseWidth
-  const newSize = size * scale
-  return Math.round(PixelRatio.roundToNearestPixel(newSize))
-}
+  const { width, height } = getDims();
+  const shortSide = Math.min(width, height);
+  // Clamp scaling so text never shrinks unreadably on small devices or blows up on tablets
+  const scale = Math.max(0.88, Math.min(shortSide / baseWidth, 1.22));
+  return Math.round(PixelRatio.roundToNearestPixel(size * scale));
+};
 
 export const getGridColumns = () => {
-  if (SCREEN_WIDTH >= 1024) return 4
-  if (SCREEN_WIDTH >= 768) return 3
-  return 2
-}
+  const { width } = getDims();
+  if (width >= 1024) return 4;
+  if (width >= 600) return 3;
+  return 2;
+};
 
 /* -------------------------------------------------------------------------- */
-/*             PREMIUM BLUE & YELLOW ENTERPRISE DESIGN SYSTEM                  */
+/*             LUXURY SAPPHIRE & CHAMPAGNE GOLD DESIGN SYSTEM                 */
 /* -------------------------------------------------------------------------- */
 export const LIQUID_GLASS_THEME = {
   colors: {
-    primaryBlue: '#2563EB',
-    darkBlue: '#1E40AF',
-    deepNavy: '#0F172A',
-    lightBlue: '#DBEAFE',
-    accentYellow: '#FBBF24',
-    gold: '#F59E0B',
-    slateGray: '#64748B',
-    primary: '#2563EB',
-    accent: '#FBBF24',
-    textPrimary: '#111827',
-    textSecondary: '#6B7280',
+    primaryBlue: BRAND_COLORS.primary,
+    darkBlue: BRAND_COLORS.primaryDeep,
+    deepNavy: BRAND_COLORS.navy,
+    lightBlue: BRAND_COLORS.primaryTint,
+    accentYellow: BRAND_COLORS.gold,
+    gold: BRAND_COLORS.goldPressed,
+    rose: BRAND_COLORS.rose,
+    slateGray: BRAND_COLORS.slate500,
+    primary: BRAND_COLORS.primary,
+    accent: BRAND_COLORS.gold,
+    textPrimary: BRAND_COLORS.slate900,
+    textSecondary: BRAND_COLORS.slate600,
 
-    backgroundLight: '#F8FAFC',
-    backgroundDark: '#0F172A',
-    background: '#F8FAFC',
-    backgroundGradient: ['#2563EB', '#1E40AF', '#0F172A'],
+    backgroundLight: BRAND_COLORS.lightBase,
+    backgroundDark: BRAND_COLORS.navy,
+    background: BRAND_COLORS.lightBase,
+    backgroundGradient: [
+      BRAND_COLORS.primary,
+      BRAND_COLORS.primaryPressed,
+      BRAND_COLORS.navy,
+    ],
 
-    headerYellow: ['#FBBF24', '#F59E0B'],
-    headerBlue: ['#2563EB', '#1E40AF'],
+    headerYellow: LIGHT_THEME_COLORS.gradients.gold,
+    headerBlue: [BRAND_COLORS.primary, BRAND_COLORS.primaryPressed],
 
-    glassWhite: 'rgba(255, 255, 255, 0.90)',
-    glassWhiteSoft: 'rgba(255, 255, 255, 0.70)',
+    glassWhite: 'rgba(255, 255, 255, 0.92)',
+    glassWhiteSoft: 'rgba(255, 255, 255, 0.78)',
     glassBlue: 'rgba(37, 99, 235, 0.95)',
-    glassBlueSoft: 'rgba(37, 99, 235, 0.15)',
-    glassBorder: 'rgba(255, 255, 255, 0.35)',
-    cardBorder: 'rgba(251, 191, 36, 0.3)',
+    glassBlueSoft: 'rgba(37, 99, 235, 0.14)',
+    glassBorder: 'rgba(255, 255, 255, 0.45)',
+    cardBorder: 'rgba(246, 196, 83, 0.30)',
 
-    textDark: '#0F172A',
-    textLight: '#FFFFFF',
-    textMuted: '#64748B',
+    textDark: BRAND_COLORS.slate900,
+    textLight: BRAND_COLORS.white,
+    textMuted: BRAND_COLORS.slate500,
 
     categoryColors: [
-      { bg: '#EFF6FF', border: '#BFDBFE' },
-      { bg: '#FEF3C7', border: '#FDE68A' },
-      { bg: '#F0FDF4', border: '#BBF7D0' },
-      { bg: '#FAF5FF', border: '#E9D5FF' },
-      { bg: '#FFF1F2', border: '#FECDD3' },
-      { bg: '#F0FDFA', border: '#99F6E4' },
+      { bg: BRAND_COLORS.lightTintIce, border: '#BFDBFE' },
+      { bg: BRAND_COLORS.lightTintGold, border: BRAND_COLORS.goldChampagne },
+      { bg: BRAND_COLORS.lightTintRose, border: '#FECDD3' },
+      { bg: BRAND_COLORS.lightTintViolet, border: '#E9D5FF' },
+      { bg: BRAND_COLORS.lightTintMint, border: '#BBF7D0' },
+      { bg: BRAND_COLORS.lightTintTeal, border: '#99F6E4' },
     ],
 
     productBgColors: [
-      '#EFF6FF', '#FEF3C7', '#F0FDF4', '#FAF5FF',
-      '#FFF1F2', '#F0FDFA', '#FEFCE8', '#EEF2FF',
+      BRAND_COLORS.lightTintIce,
+      BRAND_COLORS.lightTintGold,
+      BRAND_COLORS.lightTintRose,
+      BRAND_COLORS.lightTintViolet,
+      BRAND_COLORS.lightTintMint,
+      BRAND_COLORS.lightTintTeal,
+      '#FEFCE8',
+      '#EEF2FF',
     ],
   },
 
@@ -85,33 +111,33 @@ export const LIQUID_GLASS_THEME = {
     liquidGlass: {
       shadowColor: '#2563EB',
       shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.15,
+      shadowOpacity: 0.14,
       shadowRadius: 18,
       elevation: 6,
     },
     subtleGlow: {
-      shadowColor: '#FBBF24',
+      shadowColor: BRAND_COLORS.gold,
       shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.2,
+      shadowOpacity: 0.22,
       shadowRadius: 12,
       elevation: 4,
     },
     glassSoft: {
-      shadowColor: '#1E40AF',
+      shadowColor: BRAND_COLORS.primaryDeep,
       shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.12,
+      shadowOpacity: 0.1,
       shadowRadius: 16,
       elevation: 4,
     },
     glassCard: {
-      shadowColor: '#0F172A',
+      shadowColor: BRAND_COLORS.slate900,
       shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.15,
+      shadowOpacity: 0.14,
       shadowRadius: 24,
       elevation: 8,
     },
     goldGlow: {
-      shadowColor: '#FBBF24',
+      shadowColor: BRAND_COLORS.gold,
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.3,
       shadowRadius: 18,
@@ -126,126 +152,186 @@ export const LIQUID_GLASS_THEME = {
     xl: 28,
     full: 9999,
   },
-}
+};
 
 /* -------------------------------------------------------------------------- */
 /*                      DARK / LIGHT MODE TOKEN PALETTES                       */
 /* -------------------------------------------------------------------------- */
 
-export const LIGHT_COLORS = {
-  background: '#F5F7FB',
-  backgroundSecondary: '#EEF2F8',
-  surface: '#FFFFFF',
-  surfaceSecondary: '#EEF2F8',
-  surfaceCard: '#FFFFFF',
-  headerGradient: ['#2563EB', '#1D4ED8'] as string[],
-  headerTextPrimary: '#FFFFFF',
-  headerTextSecondary: 'rgba(255, 255, 255, 0.88)',
-  textPrimary: '#0B1220',
-  textSecondary: '#526078',
-  textMuted: '#94A3B8',
-  textInverse: '#FFFFFF',
-  accent: '#F6C453',
-  accentText: '#0B1220',
-  accentGlow: 'rgba(246, 196, 83, 0.3)',
-  border: 'rgba(15, 23, 42, 0.08)',
-  borderStrong: 'rgba(15, 23, 42, 0.16)',
-  divider: '#EEF2F8',
-  sidebar: '#FFFFFF',
-  sidebarBorder: 'rgba(15, 23, 42, 0.08)',
-  sidebarActive: 'rgba(246, 196, 83, 0.18)',
-  sidebarIndicator: '#2563EB',
-  sidebarLabel: '#526078',
-  sidebarLabelActive: '#1D4ED8',
-  sidebarIconBorder: 'rgba(37, 99, 235, 0.12)',
-  chip: '#EEF2F8',
-  chipBorder: 'rgba(15, 23, 42, 0.08)',
-  chipText: '#526078',
-  chipActive: '#2563EB',
-  chipActiveText: '#FFFFFF',
-  cartCard: '#FFFFFF',
-  cartBorder: 'rgba(15, 23, 42, 0.08)',
-  cartText: '#0B1220',
-  cartSubText: '#526078',
-  billDivider: '#EEF2F8',
-  searchBg: '#FFFFFF',
-  searchBorder: 'rgba(15, 23, 42, 0.08)',
-  searchText: '#0B1220',
-  searchPlaceholder: '#94A3B8',
+export interface AppColors {
+  background: string;
+  backgroundSecondary: string;
+  surface: string;
+  surfaceSecondary: string;
+  surfaceCard: string;
+  headerGradient: string[];
+  headerTextPrimary: string;
+  headerTextSecondary: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  textInverse: string;
+  accent: string;
+  accentText: string;
+  accentGlow: string;
+  rose: string;
+  border: string;
+  borderStrong: string;
+  divider: string;
+  sidebar: string;
+  sidebarBorder: string;
+  sidebarActive: string;
+  sidebarIndicator: string;
+  sidebarLabel: string;
+  sidebarLabelActive: string;
+  sidebarIconBorder: string;
+  chip: string;
+  chipBorder: string;
+  chipText: string;
+  chipActive: string;
+  chipActiveText: string;
+  cartCard: string;
+  cartBorder: string;
+  cartText: string;
+  cartSubText: string;
+  billDivider: string;
+  searchBg: string;
+  searchBorder: string;
+  searchText: string;
+  searchPlaceholder: string;
+  statusBarStyle: 'dark-content' | 'light-content';
+  statusBarBg: string;
+  iconDefault: string;
+  iconActive: string;
+  emptyIconBg: string;
+  emptyTitle: string;
+  emptySubtitle: string;
+  payBarBg: string;
+  payBarBorder: string;
+  profileRowBg: string;
+  profileRowBorder: string;
+  profileRowText: string;
+  profileRowSubText: string;
+  profileRowChevron: string;
+}
+
+export const LIGHT_COLORS: AppColors = {
+  background: LIGHT_THEME_COLORS.surface.base,
+  backgroundSecondary: LIGHT_THEME_COLORS.surface.secondary,
+  surface: LIGHT_THEME_COLORS.surface.card,
+  surfaceSecondary: LIGHT_THEME_COLORS.surface.secondary,
+  surfaceCard: 'rgba(255, 255, 255, 0.94)',
+  headerGradient: [
+    BRAND_COLORS.primary,
+    BRAND_COLORS.primaryPressed,
+  ] as string[],
+  headerTextPrimary: BRAND_COLORS.white,
+  headerTextSecondary: 'rgba(255, 255, 255, 0.90)',
+  textPrimary: LIGHT_THEME_COLORS.content.primary,
+  textSecondary: LIGHT_THEME_COLORS.content.secondary,
+  textMuted: LIGHT_THEME_COLORS.content.tertiary,
+  textInverse: LIGHT_THEME_COLORS.content.inverse,
+  accent: BRAND_COLORS.gold,
+  accentText: BRAND_COLORS.slate900,
+  accentGlow: 'rgba(246, 196, 83, 0.28)',
+  rose: LIGHT_THEME_COLORS.brand.rose,
+  border: LIGHT_THEME_COLORS.border.default,
+  borderStrong: LIGHT_THEME_COLORS.border.strong,
+  divider: LIGHT_THEME_COLORS.surface.secondary,
+  sidebar: LIGHT_THEME_COLORS.surface.card,
+  sidebarBorder: LIGHT_THEME_COLORS.border.default,
+  sidebarActive: LIGHT_THEME_COLORS.brand.goldSoft,
+  sidebarIndicator: BRAND_COLORS.primary,
+  sidebarLabel: LIGHT_THEME_COLORS.content.secondary,
+  sidebarLabelActive: BRAND_COLORS.primaryPressed,
+  sidebarIconBorder: LIGHT_THEME_COLORS.surface.glassBorder,
+  chip: LIGHT_THEME_COLORS.surface.secondary,
+  chipBorder: LIGHT_THEME_COLORS.border.default,
+  chipText: LIGHT_THEME_COLORS.content.secondary,
+  chipActive: BRAND_COLORS.primary,
+  chipActiveText: BRAND_COLORS.white,
+  cartCard: LIGHT_THEME_COLORS.surface.card,
+  cartBorder: LIGHT_THEME_COLORS.border.default,
+  cartText: LIGHT_THEME_COLORS.content.primary,
+  cartSubText: LIGHT_THEME_COLORS.content.secondary,
+  billDivider: LIGHT_THEME_COLORS.surface.secondary,
+  searchBg: LIGHT_THEME_COLORS.surface.card,
+  searchBorder: LIGHT_THEME_COLORS.surface.glassBorder,
+  searchText: LIGHT_THEME_COLORS.content.primary,
+  searchPlaceholder: BRAND_COLORS.slate400,
   statusBarStyle: 'dark-content' as 'dark-content' | 'light-content',
-  statusBarBg: '#F5F7FB',
-  iconDefault: '#2563EB',
-  iconActive: '#F6C453',
-  emptyIconBg: 'rgba(37, 99, 235, 0.12)',
-  emptyTitle: '#0B1220',
-  emptySubtitle: '#526078',
-  payBarBg: 'rgba(255, 255, 255, 0.95)',
-  payBarBorder: 'rgba(15, 23, 42, 0.08)',
-  profileRowBg: '#FFFFFF',
-  profileRowBorder: 'rgba(15, 23, 42, 0.08)',
-  profileRowText: '#0B1220',
-  profileRowSubText: '#526078',
-  profileRowChevron: '#2563EB',
-}
+  statusBarBg: LIGHT_THEME_COLORS.surface.base,
+  iconDefault: BRAND_COLORS.primary,
+  iconActive: BRAND_COLORS.goldPressed,
+  emptyIconBg: LIGHT_THEME_COLORS.brand.primarySoft,
+  emptyTitle: LIGHT_THEME_COLORS.content.primary,
+  emptySubtitle: LIGHT_THEME_COLORS.content.secondary,
+  payBarBg: LIGHT_THEME_COLORS.surface.floating,
+  payBarBorder: LIGHT_THEME_COLORS.border.default,
+  profileRowBg: LIGHT_THEME_COLORS.surface.card,
+  profileRowBorder: LIGHT_THEME_COLORS.border.default,
+  profileRowText: LIGHT_THEME_COLORS.content.primary,
+  profileRowSubText: LIGHT_THEME_COLORS.content.secondary,
+  profileRowChevron: BRAND_COLORS.primary,
+};
 
-export const DARK_COLORS = {
-  background: '#050816',
-  backgroundSecondary: '#081126',
-  surface: '#0D172B',
-  surfaceSecondary: '#081126',
-  surfaceCard: '#0D172B',
-  headerGradient: ['#0D172B', '#050816'] as string[],
-  headerTextPrimary: '#F8FAFC',
-  headerTextSecondary: 'rgba(248, 250, 252, 0.8)',
-  textPrimary: '#F8FAFC',
-  textSecondary: '#A9B5C7',
-  textMuted: '#94A3B8',
-  textInverse: '#050816',
-  accent: '#F6C453',
-  accentText: '#050816',
-  accentGlow: 'rgba(246, 196, 83, 0.25)',
-  border: 'rgba(255, 255, 255, 0.10)',
-  borderStrong: 'rgba(255, 255, 255, 0.22)',
+export const DARK_COLORS: AppColors = {
+  background: DARK_THEME_COLORS.surface.base,
+  backgroundSecondary: DARK_THEME_COLORS.surface.secondary,
+  surface: DARK_THEME_COLORS.surface.card,
+  surfaceSecondary: DARK_THEME_COLORS.surface.secondary,
+  surfaceCard: 'rgba(13, 23, 45, 0.90)',
+  headerGradient: [BRAND_COLORS.navySurface, BRAND_COLORS.navy] as string[],
+  headerTextPrimary: DARK_THEME_COLORS.content.primary,
+  headerTextSecondary: 'rgba(248, 250, 252, 0.82)',
+  textPrimary: DARK_THEME_COLORS.content.primary,
+  textSecondary: DARK_THEME_COLORS.content.secondary,
+  textMuted: DARK_THEME_COLORS.content.tertiary,
+  textInverse: DARK_THEME_COLORS.content.inverse,
+  accent: BRAND_COLORS.gold,
+  accentText: DARK_THEME_COLORS.content.inverse,
+  accentGlow: 'rgba(246, 196, 83, 0.24)',
+  rose: DARK_THEME_COLORS.brand.rose,
+  border: DARK_THEME_COLORS.border.default,
+  borderStrong: DARK_THEME_COLORS.border.strong,
   divider: 'rgba(255, 255, 255, 0.08)',
-  sidebar: '#0D172B',
+  sidebar: DARK_THEME_COLORS.surface.card,
   sidebarBorder: 'rgba(255, 255, 255, 0.10)',
-  sidebarActive: 'rgba(246, 196, 83, 0.18)',
-  sidebarIndicator: '#F6C453',
-  sidebarLabel: '#A9B5C7',
-  sidebarLabelActive: '#F6C453',
+  sidebarActive: DARK_THEME_COLORS.brand.goldSoft,
+  sidebarIndicator: BRAND_COLORS.gold,
+  sidebarLabel: DARK_THEME_COLORS.content.secondary,
+  sidebarLabelActive: BRAND_COLORS.gold,
   sidebarIconBorder: 'rgba(246, 196, 83, 0.25)',
-  chip: 'rgba(255, 255, 255, 0.08)',
-  chipBorder: 'rgba(255, 255, 255, 0.12)',
-  chipText: '#A9B5C7',
-  chipActive: '#F6C453',
-  chipActiveText: '#050816',
-  cartCard: '#0D172B',
-  cartBorder: 'rgba(255, 255, 255, 0.10)',
-  cartText: '#F8FAFC',
-  cartSubText: '#A9B5C7',
+  chip: DARK_THEME_COLORS.surface.interactive,
+  chipBorder: DARK_THEME_COLORS.border.default,
+  chipText: DARK_THEME_COLORS.content.secondary,
+  chipActive: BRAND_COLORS.gold,
+  chipActiveText: DARK_THEME_COLORS.content.inverse,
+  cartCard: DARK_THEME_COLORS.surface.card,
+  cartBorder: DARK_THEME_COLORS.border.default,
+  cartText: DARK_THEME_COLORS.content.primary,
+  cartSubText: DARK_THEME_COLORS.content.secondary,
   billDivider: 'rgba(255, 255, 255, 0.08)',
-  searchBg: '#0D172B',
-  searchBorder: 'rgba(255, 255, 255, 0.12)',
-  searchText: '#F8FAFC',
-  searchPlaceholder: '#64748B',
+  searchBg: DARK_THEME_COLORS.surface.card,
+  searchBorder: DARK_THEME_COLORS.border.default,
+  searchText: DARK_THEME_COLORS.content.primary,
+  searchPlaceholder: '#7C8EA8',
   statusBarStyle: 'light-content' as 'dark-content' | 'light-content',
-  statusBarBg: '#050816',
-  iconDefault: '#3B82F6',
-  iconActive: '#F6C453',
-  emptyIconBg: 'rgba(37, 99, 235, 0.18)',
-  emptyTitle: '#F8FAFC',
-  emptySubtitle: '#A9B5C7',
-  payBarBg: 'rgba(13, 23, 43, 0.95)',
-  payBarBorder: 'rgba(255, 255, 255, 0.10)',
-  profileRowBg: '#0D172B',
+  statusBarBg: DARK_THEME_COLORS.surface.base,
+  iconDefault: BRAND_COLORS.primaryLight,
+  iconActive: BRAND_COLORS.gold,
+  emptyIconBg: DARK_THEME_COLORS.brand.primarySoft,
+  emptyTitle: DARK_THEME_COLORS.content.primary,
+  emptySubtitle: DARK_THEME_COLORS.content.secondary,
+  payBarBg: DARK_THEME_COLORS.surface.floating,
+  payBarBorder: DARK_THEME_COLORS.border.default,
+  profileRowBg: DARK_THEME_COLORS.surface.card,
   profileRowBorder: 'rgba(255, 255, 255, 0.10)',
-  profileRowText: '#F8FAFC',
-  profileRowSubText: '#A9B5C7',
-  profileRowChevron: '#3B82F6',
-}
-
-export type AppColors = typeof LIGHT_COLORS
+  profileRowText: DARK_THEME_COLORS.content.primary,
+  profileRowSubText: DARK_THEME_COLORS.content.secondary,
+  profileRowChevron: BRAND_COLORS.primaryLight,
+};
 
 export function getThemeColors(isDark: boolean): AppColors {
-  return isDark ? (DARK_COLORS as AppColors) : LIGHT_COLORS
+  return isDark ? DARK_COLORS : LIGHT_COLORS;
 }

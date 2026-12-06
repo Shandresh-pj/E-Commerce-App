@@ -1,46 +1,61 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   ScrollView,
   StatusBar,
   TouchableOpacity,
-  ActivityIndicator,
   Image,
   StyleSheet,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { getData } from '../../../shared/services/main-service'
-import { setAsyncData } from '../../../shared/utils/storage'
-import Toast from 'react-native-root-toast'
-import Defaults from '../../../config/index'
-import LinearGradient from 'react-native-linear-gradient'
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getData } from '../../../shared/services/main-service';
+import { setAsyncData } from '../../../shared/utils/storage';
+import Toast from 'react-native-root-toast';
+import { buildImageUrl } from '../../../shared/utils/imageHelper';
+import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
+import { MovingBackground } from '../../elements/MovingBackground';
+import AppHeader from '../../elements/AppHeader';
+import { SvkIcon } from '../../../design-system/icons/SvkIcon';
+import {
+  FadeInSlideView,
+  ShimmerButton,
+} from '../../../design-system/components/AnimatedPrimitives';
+import { SvkLoader } from '../../../design-system/components/SvkLoader';
 
-const AVATAR_COLORS = ['#FFE0E0', '#E9ECFB', '#FFF0D6', '#E4F6E6', '#EBE4FF', '#FFE9E0']
-
-const STATUS_CONFIG: Record<number, { label: string; icon: string; tile: string }> = {
-  27: { label: 'Order processing', icon: '⏳', tile: '#FFC400' },
-  28: { label: 'Delivered on time', icon: '✅', tile: '#FFE000' },
-  29: { label: 'Order cancelled', icon: '✖', tile: '#dd4f4f' },
-}
-const DEFAULT_STATUS = { label: 'Order placed', icon: '📦', tile: '#FFE000' }
+const STATUS_CONFIG: Record<
+  number,
+  { label: string; icon: 'clock' | 'checkCircle' | 'close'; tile: string }
+> = {
+  27: { label: 'Order processing', icon: 'clock', tile: '#F59E0B' },
+  28: { label: 'Delivered on time', icon: 'checkCircle', tile: '#10B981' },
+  29: { label: 'Order cancelled', icon: 'close', tile: '#EF4444' },
+};
+const DEFAULT_STATUS = {
+  label: 'Order placed',
+  icon: 'bag' as const,
+  tile: '#F6C453',
+};
 
 const formatDateTime = (iso: string) => {
-  if (!iso) return 'Just now'
-  const d = new Date(iso)
-  const date = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-  const time = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-  return `${date} · ${time}`
-}
+  if (!iso) return 'Just now';
+  const d = new Date(iso);
+  const date = d.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const time = d.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${date} · ${time}`;
+};
 
 const formatCurrency = (amount: string | number) =>
-  `₹${parseFloat(String(amount ?? '0')).toLocaleString('en-IN')}`
-
-const buildImageUrl = (img: string) => {
-  if (!img) return ''
-  const cleaned = img.replace(/\\/g, '/').replace(/^\/+/, '')
-  return cleaned.startsWith('http') ? cleaned : `${Defaults.apis.baseUrl}/api/${cleaned}`
-}
+  `₹${parseFloat(String(amount ?? '0')).toLocaleString('en-IN')}`;
 
 const itemName = (oi: any) =>
   oi.product?.name ||
@@ -49,72 +64,91 @@ const itemName = (oi: any) =>
   oi.Products?.Name ||
   oi.ProductName ||
   oi.Name ||
-  `Product #${oi.ProductId || oi.product_id}`
+  `Product #${oi.ProductId || oi.product_id}`;
 
 const getStatusConfig = (order: any) => {
-  if (!order) return DEFAULT_STATUS
+  if (!order) return DEFAULT_STATUS;
   if (order.StatusId !== undefined && STATUS_CONFIG[order.StatusId]) {
-    return STATUS_CONFIG[order.StatusId]
+    return STATUS_CONFIG[order.StatusId];
   }
-  const statusStr = String(order.status || '').toUpperCase()
-  if (statusStr === 'DELIVERED' || statusStr === 'SUCCESS') {
-    return STATUS_CONFIG[28]
-  }
-  if (statusStr === 'CANCELLED' || statusStr === 'FAILED') {
-    return STATUS_CONFIG[29]
-  }
-  if (statusStr === 'PROCESSING' || statusStr === 'PENDING') {
-    return STATUS_CONFIG[27]
-  }
-  return DEFAULT_STATUS
-}
+  const statusStr = String(order.status || '').toUpperCase();
+  if (statusStr === 'DELIVERED' || statusStr === 'SUCCESS')
+    return STATUS_CONFIG[28];
+  if (statusStr === 'CANCELLED' || statusStr === 'FAILED')
+    return STATUS_CONFIG[29];
+  if (statusStr === 'PROCESSING' || statusStr === 'PENDING')
+    return STATUS_CONFIG[27];
+  return DEFAULT_STATUS;
+};
 
 const ViewOrderScreen = ({ navigation, route }: any) => {
-  const paramOrder = route?.params?.order ?? null
-  const orderId = route?.params?.orderId ?? paramOrder?.Id ?? null
+  const insets = useSafeAreaInsets();
+  const { isDark, tokens } = useTheme();
+  const { maxContentWidth, contentPadding } = useResponsive();
 
-  const [order, setOrder] = useState<any>(paramOrder)
-  const [loading, setLoading] = useState(!paramOrder)
-  const [error, setError] = useState<string | null>(null)
+  const paramOrder = route?.params?.order ?? null;
+  const orderId = route?.params?.orderId ?? paramOrder?.Id ?? null;
+
+  const [order, setOrder] = useState<any>(paramOrder);
+  const [loading, setLoading] = useState(!paramOrder);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (orderId) fetchOrderDetail(orderId)
-  }, [orderId])
+    if (orderId) fetchOrderDetail(orderId);
+  }, [orderId]);
 
   const fetchOrderDetail = async (id: number | string) => {
     try {
-      setLoading(true)
-      setError(null)
-      const response = await getData(`/orders/${id}`)
+      setLoading(true);
+      setError(null);
+      const response = await getData(`/orders/${id}`);
       if (response && response.status) {
-        const data = response.data?.data ?? response.data ?? null
-        if (data) setOrder(data)
-        else setError('Order not found.')
+        const data = response.data?.data ?? response.data ?? null;
+        if (data) setOrder(data);
+        else setError('Order not found.');
       } else {
-        setError('Failed to load order details.')
+        setError('Failed to load order details.');
       }
-    } catch (err) {
-      console.log('ViewOrderScreen Error', err)
-      setError('Something went wrong. Please try again.')
+    } catch {
+      if (__DEV__) {
+        console.warn('ViewOrderScreen error');
+      }
+      setError('Something went wrong. Please try again.');
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
-  const cfg = getStatusConfig(order)
-  const address = order?.Address ?? order?.Users?.Address ?? order?.user?.Address ?? order?.user?.address ?? null
-  const items: any[] = order?.items ?? order?.OrderItems ?? []
-  const itemCount = items.reduce((sum, oi) => sum + parseFloat(String(oi.quantity ?? oi.Qty ?? '0')), 0)
+  const cfg = getStatusConfig(order);
+  const address =
+    order?.Address ??
+    order?.Users?.Address ??
+    order?.user?.Address ??
+    order?.user?.address ??
+    null;
+  const items: any[] = order?.items ?? order?.OrderItems ?? [];
+  const itemCount = items.reduce(
+    (sum, oi) => sum + parseFloat(String(oi.quantity ?? oi.Qty ?? '0')),
+    0,
+  );
 
   const calculatedTotal = items.reduce(
-    (sum, oi) => sum + parseFloat(String(oi.quantity ?? oi.Qty ?? '0')) * parseFloat(String(oi.price ?? oi.UnitPrice ?? '0')),
+    (sum, oi) =>
+      sum +
+      parseFloat(String(oi.quantity ?? oi.Qty ?? '0')) *
+        parseFloat(String(oi.price ?? oi.UnitPrice ?? '0')),
     0,
-  )
-  const taxAmount = parseFloat(String(order?.TaxAmount ?? '0'))
-  const discAmount = parseFloat(String(order?.discount ?? order?.DiscAmount ?? '0'))
+  );
+  const taxAmount = parseFloat(String(order?.TaxAmount ?? '0'));
+  const discAmount = parseFloat(
+    String(order?.discount ?? order?.DiscAmount ?? '0'),
+  );
   const grandTotal =
-    calculatedTotal > 0 ? calculatedTotal + taxAmount - discAmount : parseFloat(String(order?.total ?? order?.TotalAmount ?? '0'))
-  const paymentMethod = (order?.payment_method ?? order?.PaymentMethod) || 'Online'
+    calculatedTotal > 0
+      ? calculatedTotal + taxAmount - discAmount
+      : parseFloat(String(order?.total ?? order?.TotalAmount ?? '0'));
+  const paymentMethod =
+    (order?.payment_method ?? order?.PaymentMethod) || 'Online';
 
   const reorder = async () => {
     const cart = items.map((oi: any) => ({
@@ -122,298 +156,497 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
       name: itemName(oi),
       points: parseFloat(String(oi.price ?? oi.UnitPrice ?? '0')),
       quantity: parseFloat(String(oi.quantity ?? oi.Qty ?? '1')) || 1,
-      image: oi.product?.image || oi.ProductImage?.ImageName || oi.Products?.ProductImages?.[0]?.ImagePath || '',
-    }))
-    await setAsyncData('cart_items', cart as any)
-    Toast.show('Items added to cart', { duration: Toast.durations.SHORT })
-    navigation.navigate('Cart')
-  }
+      image:
+        oi.product?.image ||
+        oi.ProductImage?.ImageName ||
+        oi.Products?.ProductImages?.[0]?.ImagePath ||
+        '',
+    }));
+    await setAsyncData('cart_items', cart as any);
+    Toast.show('Items added to cart', { duration: Toast.durations.SHORT });
+    navigation.navigate('Cart');
+  };
 
   if (loading) {
     return (
-      <LinearGradient colors={['#FFF4C2', '#FFFCE8', '#EDEFEA']} style={s.root}>
-        <StatusBar barStyle="dark-content" backgroundColor="#FFF4C2" />
+      <MovingBackground style={s.root}>
+        <StatusBar
+          barStyle={isDark ? 'light-content' : 'dark-content'}
+          translucent
+          backgroundColor="transparent"
+        />
         <View style={s.center}>
-          <ActivityIndicator size="large" color="#0C831F" />
+          <SvkLoader
+            variant="section"
+            size="lg"
+            label="Loading order details..."
+          />
         </View>
-      </LinearGradient>
-    )
+      </MovingBackground>
+    );
   }
 
   if (error || !order) {
     return (
-      <LinearGradient colors={['#FFF4C2', '#FFFCE8', '#EDEFEA']} style={s.root}>
-        <StatusBar barStyle="dark-content" backgroundColor="#FFF4C2" />
-        <SafeAreaView style={s.safe} edges={[]}>
-          <View style={s.header}>
-            <TouchableOpacity style={s.backBtn} onPress={() => navigation?.goBack()}>
-              <Text style={s.backArrow}>←</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={s.center}>
-            <Text style={{ fontSize: 42 }}>⚠️</Text>
-            <Text style={s.errorTitle}>{error || 'Order not found'}</Text>
-            <TouchableOpacity style={s.errorBtn} onPress={() => navigation?.goBack()}>
-              <Text style={s.errorBtnText}>Go Back</Text>
-            </TouchableOpacity>
-          </View>
-        </SafeAreaView>
-      </LinearGradient>
-    )
+      <MovingBackground style={s.root}>
+        <StatusBar
+          barStyle={isDark ? 'light-content' : 'dark-content'}
+          translucent
+          backgroundColor="transparent"
+        />
+        <AppHeader title="Order Details" />
+        <View style={s.center}>
+          <SvkIcon name="alertCircle" size={44} color={tokens.semantic.error} />
+          <Text style={[s.errorTitle, { color: tokens.content.primary }]}>
+            {error || 'Order not found'}
+          </Text>
+          <TouchableOpacity
+            style={[s.errorBtn, { backgroundColor: tokens.brand.primary }]}
+            onPress={() => navigation?.goBack()}
+          >
+            <Text style={s.errorBtnText}>Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      </MovingBackground>
+    );
   }
 
   return (
-    <LinearGradient colors={['#FFF4C2', '#FFFCE8', '#EDEFEA']} locations={[0, 0.24, 1]} style={s.root}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFF4C2" />
-      <SafeAreaView style={s.safe} edges={[]}>
-        {/* Header */}
-        <View style={s.header}>
-          <TouchableOpacity style={s.backBtn} onPress={() => navigation?.goBack()}>
-            <Text style={s.backArrow}>←</Text>
-          </TouchableOpacity>
-          <View>
-            <Text style={s.headerTitle}>Order #{order.invoice_no ?? order.OrderNumber ?? orderId}</Text>
-            <Text style={s.headerSub}>{formatDateTime(order.created_at ?? order.CreatedAt)}</Text>
-          </View>
-        </View>
+    <MovingBackground style={s.root}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        translucent
+        backgroundColor="transparent"
+      />
 
-        <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-          {/* Status banner */}
-          <View style={s.banner}>
+      <AppHeader
+        title={`Order #${order.invoice_no ?? order.OrderNumber ?? orderId}`}
+        subtitle={formatDateTime(order.created_at ?? order.CreatedAt)}
+      />
+
+      <ScrollView
+        contentContainerStyle={[
+          s.scroll,
+          {
+            paddingHorizontal: contentPadding,
+            paddingBottom: insets.bottom + 32,
+            maxWidth: maxContentWidth,
+            alignSelf: 'center',
+            width: '100%',
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Status Banner */}
+        <FadeInSlideView delay={50}>
+          <View
+            style={[
+              s.banner,
+              {
+                backgroundColor: isDark ? '#0D172D' : '#0B1220',
+                borderColor: tokens.surface.glassBorder,
+              },
+            ]}
+          >
             <View style={[s.bannerTile, { backgroundColor: cfg.tile }]}>
-              <Text style={{ fontSize: 24 }}>{cfg.icon}</Text>
+              <SvkIcon name={cfg.icon} size={24} color="#050816" />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.bannerTitle}>{cfg.label}</Text>
               <Text style={s.bannerSub}>
-                {itemCount} item{itemCount > 1 ? 's' : ''} · paid via {paymentMethod}
+                {itemCount} item{itemCount > 1 ? 's' : ''} · paid via{' '}
+                {paymentMethod}
               </Text>
             </View>
           </View>
+        </FadeInSlideView>
 
-          {/* Items */}
-          <Text style={s.sectionLabel}>ITEMS IN THIS ORDER</Text>
-          <View style={s.card}>
+        {/* Items */}
+        <FadeInSlideView delay={100}>
+          <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+            ITEMS IN THIS ORDER
+          </Text>
+          <View
+            style={[
+              s.card,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.surface.glassBorder,
+              },
+            ]}
+          >
             {items.map((oi: any, i: number) => {
-              const name = itemName(oi)
-              const img = buildImageUrl(oi.product?.image || oi.ProductImage?.ImageName || oi.Products?.ProductImages?.[0]?.ImagePath || '')
-              const bg = AVATAR_COLORS[i % AVATAR_COLORS.length]
+              const name = itemName(oi);
+              const img =
+                oi.product?.image ||
+                oi.ProductImage?.ImageName ||
+                oi.Products?.ProductImages?.[0]?.ImagePath
+                  ? buildImageUrl(
+                      oi.product?.image ||
+                        oi.ProductImage?.ImageName ||
+                        oi.Products?.ProductImages?.[0]?.ImagePath,
+                      name,
+                      'product',
+                    )
+                  : '';
               return (
-                <View key={oi.id ?? oi.Id ?? i} style={[s.itemRow, i < items.length - 1 && s.itemBorder]}>
-                  <View style={[s.itemThumb, { backgroundColor: bg }]}>
+                <View
+                  key={oi.id ?? oi.Id ?? i}
+                  style={[
+                    s.itemRow,
+                    i < items.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: tokens.border.subtle,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      s.itemThumb,
+                      { backgroundColor: tokens.brand.primarySoft },
+                    ]}
+                  >
                     {img ? (
-                      <Image source={{ uri: img }} style={s.itemImg} resizeMode="contain" />
+                      <Image
+                        source={{ uri: img }}
+                        style={s.itemImg}
+                        resizeMode="contain"
+                      />
                     ) : (
-                      <Text style={s.itemLetter}>{name[0]?.toUpperCase() || '📦'}</Text>
+                      <Text
+                        style={[s.itemLetter, { color: tokens.brand.primary }]}
+                      >
+                        {name[0]?.toUpperCase() || 'P'}
+                      </Text>
                     )}
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.itemName} numberOfLines={2}>{name}</Text>
-                    <Text style={s.itemQty}>{oi.quantity ?? oi.Qty} × unit</Text>
+                    <Text
+                      style={[s.itemName, { color: tokens.content.primary }]}
+                      numberOfLines={2}
+                    >
+                      {name}
+                    </Text>
+                    <Text
+                      style={[s.itemQty, { color: tokens.content.tertiary }]}
+                    >
+                      {oi.quantity ?? oi.Qty} × unit
+                    </Text>
                   </View>
-                  <Text style={s.itemPrice}>
-                    {formatCurrency(parseFloat(String(oi.quantity ?? oi.Qty ?? '1')) * parseFloat(String(oi.price ?? oi.UnitPrice ?? '0')))}
+                  <Text style={[s.itemPrice, { color: tokens.content.brand }]}>
+                    {formatCurrency(
+                      parseFloat(String(oi.quantity ?? oi.Qty ?? '1')) *
+                        parseFloat(String(oi.price ?? oi.UnitPrice ?? '0')),
+                    )}
                   </Text>
                 </View>
-              )
+              );
             })}
           </View>
+        </FadeInSlideView>
 
-          {/* Bill summary */}
-          <Text style={s.sectionLabel}>BILL SUMMARY</Text>
-          <View style={s.card}>
+        {/* Bill Summary */}
+        <FadeInSlideView delay={150}>
+          <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+            BILL SUMMARY
+          </Text>
+          <View
+            style={[
+              s.card,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.surface.glassBorder,
+              },
+            ]}
+          >
             <View style={s.billRow}>
-              <Text style={s.billLabel}>Item total</Text>
-              <Text style={s.billValue}>{formatCurrency(calculatedTotal)}</Text>
+              <Text style={[s.billLabel, { color: tokens.content.secondary }]}>
+                Item total
+              </Text>
+              <Text style={[s.billValue, { color: tokens.content.primary }]}>
+                {formatCurrency(calculatedTotal)}
+              </Text>
             </View>
             <View style={s.billRow}>
-              <Text style={s.billLabel}>Delivery fee</Text>
-              <Text style={[s.billValue, s.free]}>FREE</Text>
+              <Text style={[s.billLabel, { color: tokens.content.secondary }]}>
+                Delivery fee
+              </Text>
+              <Text
+                style={[
+                  s.billValue,
+                  { color: tokens.semantic.success, fontWeight: '800' },
+                ]}
+              >
+                FREE
+              </Text>
             </View>
             {discAmount > 0 && (
               <View style={s.billRow}>
-                <Text style={s.billLabel}>Discount</Text>
-                <Text style={[s.billValue, s.free]}>− {formatCurrency(discAmount)}</Text>
+                <Text
+                  style={[s.billLabel, { color: tokens.content.secondary }]}
+                >
+                  Discount
+                </Text>
+                <Text
+                  style={[
+                    s.billValue,
+                    { color: tokens.semantic.success, fontWeight: '800' },
+                  ]}
+                >
+                  − {formatCurrency(discAmount)}
+                </Text>
               </View>
             )}
             {taxAmount > 0 && (
               <View style={s.billRow}>
-                <Text style={s.billLabel}>Tax{order.TaxPer ? ` (${order.TaxPer}%)` : ''}</Text>
-                <Text style={s.billValue}>{formatCurrency(taxAmount)}</Text>
+                <Text
+                  style={[s.billLabel, { color: tokens.content.secondary }]}
+                >
+                  Tax{order.TaxPer ? ` (${order.TaxPer}%)` : ''}
+                </Text>
+                <Text style={[s.billValue, { color: tokens.content.primary }]}>
+                  {formatCurrency(taxAmount)}
+                </Text>
               </View>
             )}
-            <View style={s.billDivider} />
+            <View
+              style={[s.billDivider, { borderTopColor: tokens.border.default }]}
+            />
             <View style={s.billRow}>
-              <Text style={s.billTotalLabel}>Total paid</Text>
-              <Text style={s.billTotalValue}>{formatCurrency(grandTotal)}</Text>
+              <Text
+                style={[s.billTotalLabel, { color: tokens.content.primary }]}
+              >
+                Total paid
+              </Text>
+              <Text style={[s.billTotalValue, { color: tokens.content.brand }]}>
+                {formatCurrency(grandTotal)}
+              </Text>
             </View>
           </View>
+        </FadeInSlideView>
 
-          {/* Delivered to (legacy object or new persisted order columns) */}
-          {(address || order.delivery_address) && (
-            <View style={[s.card, s.addressCard]}>
-              <Text style={{ fontSize: 22 }}>🏠</Text>
+        {(address || order.delivery_address) && (
+          <FadeInSlideView delay={190}>
+            <View
+              style={[
+                s.card,
+                s.addressCard,
+                {
+                  backgroundColor: tokens.surface.glassStrong,
+                  borderColor: tokens.surface.glassBorder,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  s.addrIcon,
+                  { backgroundColor: tokens.brand.primarySoft },
+                ]}
+              >
+                <SvkIcon name="mapPin" size={20} color={tokens.brand.primary} />
+              </View>
               <View style={{ flex: 1 }}>
-                <Text style={s.addressLabel}>
+                <Text
+                  style={[s.addressLabel, { color: tokens.content.primary }]}
+                >
                   {order.delivery_address
-                    ? `Delivered to: ${order.receiver_name || 'Customer'} (${(order.receiver_type || 'myself') === 'myself' ? 'Myself' : 'Someone else'})`
+                    ? `Delivered to: ${order.receiver_name || 'Customer'} (${
+                        (order.receiver_type || 'myself') === 'myself'
+                          ? 'Myself'
+                          : 'Someone else'
+                      })`
                     : `Delivered to ${address?.Label || 'Home'}`}
                 </Text>
-                <Text style={s.addressText}>
+                <Text
+                  style={[s.addressText, { color: tokens.content.secondary }]}
+                >
                   {order.delivery_address
-                    ? `${order.delivery_address}${order.pincode ? ', Pincode: ' + order.pincode : ''}`
-                    : [address?.Street, address?.City, address?.State, address?.Pincode].filter(Boolean).join(', ')}
+                    ? `${order.delivery_address}${
+                        order.pincode ? ', Pincode: ' + order.pincode : ''
+                      }`
+                    : [
+                        address?.Street,
+                        address?.City,
+                        address?.State,
+                        address?.Pincode,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
                 </Text>
                 {order.delivery_address && order.receiver_phone ? (
-                  <Text style={[s.addressText, { marginTop: 4, fontFamily: 'DMSans-Medium', color: '#141414' }]}>
-                    📞 Phone: {order.receiver_phone}
+                  <Text
+                    style={[
+                      s.addressText,
+                      {
+                        marginTop: 4,
+                        color: tokens.content.primary,
+                        fontWeight: '600',
+                      },
+                    ]}
+                  >
+                    Phone: {order.receiver_phone}
                   </Text>
                 ) : null}
               </View>
             </View>
-          )}
+          </FadeInSlideView>
+        )}
 
-          {/* Actions */}
-          <View style={s.actionRow}>
-            <TouchableOpacity
-              style={s.secondaryBtn}
-              activeOpacity={0.85}
-              onPress={() => Toast.show('Invoice download coming soon', { duration: Toast.durations.SHORT })}
-            >
-              <Text style={s.secondaryText}>⭳ Invoice</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={s.secondaryBtn}
-              activeOpacity={0.85}
-              onPress={() => navigation.navigate('ContactUs')}
-            >
-              <Text style={s.secondaryText}>Need help?</Text>
-            </TouchableOpacity>
-          </View>
-
-          <TouchableOpacity style={s.reorderBtn} activeOpacity={0.9} onPress={reorder}>
-            <Text style={s.reorderText}>↻ Reorder these items</Text>
+        <View style={s.actionRow}>
+          <TouchableOpacity
+            style={[
+              s.secondaryBtn,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.surface.glassBorder,
+              },
+            ]}
+            activeOpacity={0.85}
+            onPress={() =>
+              Toast.show('Invoice download coming soon', {
+                duration: Toast.durations.SHORT,
+              })
+            }
+          >
+            <Text style={[s.secondaryText, { color: tokens.content.primary }]}>
+              Invoice
+            </Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              s.secondaryBtn,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.surface.glassBorder,
+              },
+            ]}
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('ContactUs')}
+          >
+            <Text style={[s.secondaryText, { color: tokens.content.primary }]}>
+              Need help?
+            </Text>
+          </TouchableOpacity>
+        </View>
 
-          <View style={{ height: 24 }} />
-        </ScrollView>
-      </SafeAreaView>
-    </LinearGradient>
-  )
-}
+        <ShimmerButton
+          title="Reorder These Items"
+          variant={isDark ? 'champagne' : 'sapphire'}
+          onPress={reorder}
+          style={{ marginTop: 14 }}
+          leftIcon={
+            <SvkIcon
+              name="refreshCw"
+              size={16}
+              color={isDark ? '#0B1220' : '#FFFFFF'}
+            />
+          }
+        />
+      </ScrollView>
+    </MovingBackground>
+  );
+};
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  safe: { flex: 1 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 14 },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
-  },
-  backBtn: {
-    width: 42,
-    height: 42,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 13,
+  center: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
+    gap: 14,
+    padding: 24,
   },
-  backArrow: { fontSize: 18, color: '#141414' },
-  headerTitle: { fontFamily: 'DMSans-Bold', fontSize: 20, color: '#141414', letterSpacing: -0.3 },
-  headerSub: { fontFamily: 'DMSans-Medium', fontSize: 12.5, color: '#8a8a8a', marginTop: 1 },
-
-  scroll: { paddingHorizontal: 16, paddingTop: 4 },
-
+  scroll: { paddingTop: 10 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: '#141414',
-    borderRadius: 18,
+    borderRadius: 20,
+    borderWidth: 1,
     padding: 16,
   },
-  bannerTile: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  bannerTitle: { fontFamily: 'DMSans-Bold', fontSize: 18, color: '#fff', letterSpacing: -0.2 },
-  bannerSub: { fontFamily: 'DMSans-Medium', fontSize: 12.5, color: '#b4b4b4', marginTop: 3 },
-
-  sectionLabel: {
-    fontFamily: 'DMSans-Bold',
-    fontSize: 12,
-    letterSpacing: 0.7,
-    color: '#8a8a8a',
-    marginTop: 22,
-    marginBottom: 10,
-  },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: '#F0F0EC',
-  },
-
-  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
-  itemBorder: { borderBottomWidth: 1, borderBottomColor: '#F4F4F2' },
-  itemThumb: { width: 48, height: 48, borderRadius: 13, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  itemImg: { width: 48, height: 48 },
-  itemLetter: { fontFamily: 'DMSans-Bold', fontSize: 22, color: 'rgba(0,0,0,0.22)' },
-  itemName: { fontFamily: 'DMSans-Bold', fontSize: 14, color: '#141414', lineHeight: 18 },
-  itemQty: { fontFamily: 'DMSans-Medium', fontSize: 12, color: '#8a8a8a', marginTop: 2 },
-  itemPrice: { fontFamily: 'DMSans-Bold', fontSize: 15, color: '#141414' },
-
-  billRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
-  billLabel: { fontFamily: 'DMSans-Medium', fontSize: 14, color: '#555' },
-  billValue: { fontFamily: 'DMSans-Medium', fontSize: 14, color: '#333' },
-  free: { color: '#0C831F', fontFamily: 'DMSans-Bold' },
-  billDivider: { borderTopWidth: 1.5, borderStyle: 'dashed', borderTopColor: '#E4E4E2', marginVertical: 8 },
-  billTotalLabel: { fontFamily: 'DMSans-Bold', fontSize: 16, color: '#141414' },
-  billTotalValue: { fontFamily: 'DMSans-Bold', fontSize: 19, color: '#141414' },
-
-  addressCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 },
-  addressLabel: { fontFamily: 'DMSans-Bold', fontSize: 14.5, color: '#141414' },
-  addressText: { fontFamily: 'DMSans-Medium', fontSize: 13, color: '#8a8a8a', marginTop: 3, lineHeight: 18 },
-
-  actionRow: { flexDirection: 'row', gap: 12, marginTop: 18 },
-  secondaryBtn: {
-    flex: 1,
+  bannerTile: {
+    width: 52,
     height: 52,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderWidth: 1.5,
-    borderColor: '#ECECE8',
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryText: { fontFamily: 'DMSans-Bold', fontSize: 14.5, color: '#141414' },
-
-  reorderBtn: {
-    marginTop: 12,
-    height: 56,
-    backgroundColor: '#0C831F',
+  bannerTitle: { fontSize: 18, fontWeight: '800', color: '#FFFFFF' },
+  bannerSub: { fontSize: 12.5, color: '#B4C0D3', marginTop: 3 },
+  sectionLabel: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  card: {
+    borderRadius: 20,
+    padding: 15,
+    borderWidth: 1.2,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 11,
+  },
+  itemThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  itemImg: { width: 48, height: 48 },
+  itemLetter: { fontSize: 20, fontWeight: '800' },
+  itemName: { fontSize: 14, fontWeight: '700', lineHeight: 18 },
+  itemQty: { fontSize: 12, marginTop: 2 },
+  itemPrice: { fontSize: 15, fontWeight: '800' },
+  billRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  billLabel: { fontSize: 14, fontWeight: '500' },
+  billValue: { fontSize: 14, fontWeight: '700' },
+  billDivider: {
+    borderTopWidth: 1.5,
+    borderStyle: 'dashed',
+    marginVertical: 8,
+  },
+  billTotalLabel: { fontSize: 16, fontWeight: '800' },
+  billTotalValue: { fontSize: 19, fontWeight: '900' },
+  addressCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 14,
+  },
+  addrIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addressLabel: { fontSize: 14.5, fontWeight: '700' },
+  addressText: { fontSize: 13, marginTop: 3, lineHeight: 18 },
+  actionRow: { flexDirection: 'row', gap: 12, marginTop: 18 },
+  secondaryBtn: {
+    flex: 1,
+    height: 50,
+    borderWidth: 1.2,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#0C831F',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    elevation: 8,
   },
-  reorderText: { fontFamily: 'DMSans-Bold', fontSize: 16, color: '#fff' },
+  secondaryText: { fontSize: 14.5, fontWeight: '700' },
+  errorTitle: { fontSize: 17, fontWeight: '700' },
+  errorBtn: { borderRadius: 14, paddingHorizontal: 28, paddingVertical: 13 },
+  errorBtnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+});
 
-  errorTitle: { fontFamily: 'DMSans-Bold', fontSize: 17, color: '#141414' },
-  errorBtn: { backgroundColor: '#141414', borderRadius: 14, paddingHorizontal: 28, paddingVertical: 13 },
-  errorBtnText: { fontFamily: 'DMSans-Bold', fontSize: 14, color: '#fff' },
-})
-
-export default ViewOrderScreen
+export default ViewOrderScreen;

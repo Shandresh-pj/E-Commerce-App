@@ -1,4 +1,4 @@
-import React from 'react'
+import React from 'react';
 import {
   Modal,
   View,
@@ -7,9 +7,9 @@ import {
   StyleSheet,
   ScrollView,
   SafeAreaView,
-} from 'react-native'
-import { LocationIcon } from './LocationIcon'
-import { THEME } from '../assets/styles/theme'
+} from 'react-native';
+import { SvkIcon } from '../../design-system/icons/SvkIcon';
+import { useTheme } from '../../shared/context/ThemeContext';
 
 interface BackgroundLocationDisclosureModalProps {
   visible: boolean;
@@ -17,12 +17,11 @@ interface BackgroundLocationDisclosureModalProps {
   onDeny: () => void;
 }
 
-export const BackgroundLocationDisclosureModal: React.FC<BackgroundLocationDisclosureModalProps> = ({
-  visible,
-  onAgree,
-  onDeny,
-}) => {
-  if (!visible) return null
+export const BackgroundLocationDisclosureModal: React.FC<
+  BackgroundLocationDisclosureModalProps
+> = ({ visible, onAgree, onDeny }) => {
+  const { tokens, isDark } = useTheme();
+  if (!visible) return null;
 
   return (
     <Modal
@@ -33,65 +32,173 @@ export const BackgroundLocationDisclosureModal: React.FC<BackgroundLocationDiscl
     >
       <View style={styles.overlay}>
         <SafeAreaView style={styles.container}>
-          <View style={styles.dialogCard}>
-            {/* Header Icon */}
-            <View style={styles.iconContainer}>
-              <LocationIcon width={36} height={36} color="#0052CC" />
+          <View
+            style={[
+              styles.dialogCard,
+              {
+                backgroundColor: tokens.surface.card,
+                borderColor: tokens.border.default,
+                borderWidth: 1,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.iconContainer,
+                { backgroundColor: tokens.brand.primarySoft },
+              ]}
+            >
+              <SvkIcon name="mapPin" size={34} color={tokens.brand.primary} />
             </View>
 
-            {/* Title */}
-            <Text style={styles.title}>Location Access Disclosure</Text>
+            <Text style={[styles.title, { color: tokens.content.primary }]}>
+              Location Access Disclosure
+            </Text>
 
-            {/* Scrollable Content */}
             <ScrollView
               style={styles.scrollContent}
               contentContainerStyle={styles.scrollInner}
               showsVerticalScrollIndicator={false}
             >
-              <Text style={styles.description}>
-                This app collects <Text style={styles.boldText}>Location Data</Text> to enable features such as live employee tracking, field visit route calculation, and automated attendance logging <Text style={styles.highlightText}>even when the app is closed or not in use</Text>.
+              <Text
+                style={[
+                  styles.description,
+                  { color: tokens.content.secondary },
+                ]}
+              >
+                This app collects{' '}
+                <Text
+                  style={[styles.boldText, { color: tokens.content.primary }]}
+                >
+                  Location Data
+                </Text>{' '}
+                to enable features such as live delivery tracking, route
+                calculation, and instant local availability{' '}
+                <Text
+                  style={[
+                    styles.highlightText,
+                    { color: tokens.semantic.error },
+                  ]}
+                >
+                  even when the app is closed or not in use
+                </Text>
+                .
               </Text>
 
               <View style={styles.bulletList}>
                 <View style={styles.bulletPoint}>
-                  <Text style={styles.bulletDot}>•</Text>
-                  <Text style={styles.bulletText}>
-                    <Text style={styles.boldText}>Live Field Tracking:</Text> Tracks your position while on duty to calculate real-time distance and routes.
+                  <Text
+                    style={[styles.bulletDot, { color: tokens.brand.primary }]}
+                  >
+                    •
+                  </Text>
+                  <Text
+                    style={[
+                      styles.bulletText,
+                      { color: tokens.content.secondary },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.boldText,
+                        { color: tokens.content.primary },
+                      ]}
+                    >
+                      Live Delivery Tracking:
+                    </Text>{' '}
+                    Tracks position to calculate real-time distance and accurate
+                    ETAs.
                   </Text>
                 </View>
 
                 <View style={styles.bulletPoint}>
-                  <Text style={styles.bulletDot}>•</Text>
-                  <Text style={styles.bulletText}>
-                    <Text style={styles.boldText}>Background Updates:</Text> Collects location updates in the background during active work tracking.
+                  <Text
+                    style={[styles.bulletDot, { color: tokens.brand.primary }]}
+                  >
+                    •
+                  </Text>
+                  <Text
+                    style={[
+                      styles.bulletText,
+                      { color: tokens.content.secondary },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.boldText,
+                        { color: tokens.content.primary },
+                      ]}
+                    >
+                      Background Updates:
+                    </Text>{' '}
+                    Collects location updates in the background during active
+                    delivery tracking.
                   </Text>
                 </View>
 
                 <View style={styles.bulletPoint}>
-                  <Text style={styles.bulletDot}>•</Text>
-                  <Text style={styles.bulletText}>
-                    <Text style={styles.boldText}>Data Privacy:</Text> Your location data is securely transmitted to company servers and is never sold or shared with unauthorized third parties.
+                  <Text
+                    style={[styles.bulletDot, { color: tokens.brand.primary }]}
+                  >
+                    •
+                  </Text>
+                  <Text
+                    style={[
+                      styles.bulletText,
+                      { color: tokens.content.secondary },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.boldText,
+                        { color: tokens.content.primary },
+                      ]}
+                    >
+                      Data Privacy:
+                    </Text>{' '}
+                    Your location data is securely encrypted and never sold or
+                    shared with unauthorized third parties.
                   </Text>
                 </View>
               </View>
 
-              <Text style={styles.footnote}>
-                You can change location permissions at any time in your device settings. Select "Allow all the time" on the next screen to enable background tracking.
+              <Text
+                style={[styles.footnote, { color: tokens.content.tertiary }]}
+              >
+                You can change location permissions at any time in your device
+                settings.
               </Text>
             </ScrollView>
 
-            {/* Action Buttons */}
             <View style={styles.buttonContainer}>
               <TouchableOpacity
-                style={styles.denyButton}
+                style={[
+                  styles.denyButton,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(255,255,255,0.08)'
+                      : tokens.surface.secondary,
+                    borderColor: tokens.border.default,
+                  },
+                ]}
                 onPress={onDeny}
                 activeOpacity={0.8}
               >
-                <Text style={styles.denyButtonText}>No Thanks</Text>
+                <Text
+                  style={[
+                    styles.denyButtonText,
+                    { color: tokens.content.secondary },
+                  ]}
+                >
+                  No Thanks
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.agreeButton}
+                style={[
+                  styles.agreeButton,
+                  { backgroundColor: tokens.brand.primary },
+                ]}
                 onPress={onAgree}
                 activeOpacity={0.8}
               >
@@ -102,13 +209,13 @@ export const BackgroundLocationDisclosureModal: React.FC<BackgroundLocationDiscl
         </SafeAreaView>
       </View>
     </Modal>
-  )
-}
+  );
+};
 
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(5, 8, 22, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -118,16 +225,18 @@ const styles = StyleSheet.create({
     maxHeight: '85%',
   },
   dialogCard: {
-    backgroundColor: THEME.COLOR.surface,
-    borderRadius: THEME.RADIUS.large,
+    borderRadius: 24,
     padding: 24,
-    ...THEME.SHADOW.card,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 24,
+    elevation: 10,
   },
   iconContainer: {
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: '#E6F0FF',
     justifyContent: 'center',
     alignItems: 'center',
     alignSelf: 'center',
@@ -135,9 +244,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 20,
-    fontWeight: '700',
-    color: THEME.COLOR.textPrimary,
-    fontFamily: THEME.FONTWEIGHT.Bold,
+    fontWeight: '800',
     textAlign: 'center',
     marginBottom: 16,
   },
@@ -151,19 +258,13 @@ const styles = StyleSheet.create({
   description: {
     fontSize: 14,
     lineHeight: 20,
-    color: THEME.COLOR.textSecondary,
-    fontFamily: THEME.FONTWEIGHT.Regular,
     marginBottom: 14,
   },
   highlightText: {
     fontWeight: '700',
-    color: THEME.COLOR.danger,
-    fontFamily: THEME.FONTWEIGHT.Bold,
   },
   boldText: {
     fontWeight: '700',
-    color: THEME.COLOR.textPrimary,
-    fontFamily: THEME.FONTWEIGHT.Bold,
   },
   bulletList: {
     marginBottom: 14,
@@ -175,7 +276,6 @@ const styles = StyleSheet.create({
   },
   bulletDot: {
     fontSize: 16,
-    color: '#0052CC',
     marginRight: 8,
     marginTop: -2,
   },
@@ -183,14 +283,10 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     lineHeight: 18,
-    color: THEME.COLOR.textSecondary,
-    fontFamily: THEME.FONTWEIGHT.Medium,
   },
   footnote: {
     fontSize: 12,
     lineHeight: 16,
-    color: THEME.COLOR.textMuted,
-    fontFamily: THEME.FONTWEIGHT.Regular,
     fontStyle: 'italic',
     marginTop: 4,
   },
@@ -201,32 +297,26 @@ const styles = StyleSheet.create({
   },
   denyButton: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: 13,
     paddingHorizontal: 16,
-    borderRadius: THEME.RADIUS.xs,
+    borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: THEME.COLOR.border,
-    backgroundColor: THEME.COLOR.surfaceAlt,
     alignItems: 'center',
   },
   denyButtonText: {
     fontSize: 14,
     fontWeight: '600',
-    color: THEME.COLOR.textSecondary,
-    fontFamily: THEME.FONTWEIGHT.Medium,
   },
   agreeButton: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: 13,
     paddingHorizontal: 16,
-    borderRadius: THEME.RADIUS.xs,
-    backgroundColor: '#0052CC',
+    borderRadius: 14,
     alignItems: 'center',
   },
   agreeButtonText: {
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
-    fontFamily: THEME.FONTWEIGHT.Bold,
   },
-})
+});

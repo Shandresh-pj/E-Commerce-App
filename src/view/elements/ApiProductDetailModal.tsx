@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,25 +7,23 @@ import {
   Modal,
   Pressable,
   Image,
-  ActivityIndicator,
   StyleSheet,
-  Dimensions,
-  Alert,
+  useWindowDimensions,
   Share,
-  Animated,
-} from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Video from 'react-native-video'
-import LinearGradient from 'react-native-linear-gradient'
-import Defaults from '../../config/index'
-import { toggleWishlist } from '../../shared/services/main-service'
-import Toast from 'react-native-root-toast'
-import { buildImageUrl, getFallbackImage } from '../../shared/utils/imageHelper'
-import { SvkIcon } from '../../design-system/icons/SvkIcon'
-import { BlurhashImage } from '../../design-system/components/BlurhashImage'
-import { useTheme } from '../../hooks/useTheme'
-
-const { width: W } = Dimensions.get('window')
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { toggleWishlist } from '../../shared/services/main-service';
+import Toast from 'react-native-root-toast';
+import {
+  buildImageUrl,
+  getFallbackImage,
+} from '../../shared/utils/imageHelper';
+import { SvkIcon } from '../../design-system/icons/SvkIcon';
+import { BlurhashImage } from '../../design-system/components/BlurhashImage';
+import { useTheme } from '../../shared/context/ThemeContext';
+import { useResponsive } from '../../hooks/useResponsive';
+import { AnimatedCarousel } from '../../design-system/components/AnimatedCarousel';
+import { SvkLoader } from '../../design-system/components/SvkLoader';
 
 const stripHtml = (html: string): string =>
   (html ?? '')
@@ -37,103 +35,105 @@ const stripHtml = (html: string): string =>
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/\s+/g, ' ')
-    .trim()
-
-const TILE_COLORS = ['#F8FAFC', '#F1F5F9', '#EFF6FF', '#ECFDF5', '#F5F3FF', '#FFF7ED']
+    .trim();
 
 const DEFAULT_HIGHLIGHTS = [
   'Freshly sourced and quality checked by official SVK labs',
   'Stored and delivered under temperature controlled care',
   'Hassle-free easy 7-day returns & replacement guarantee',
   'Best value price match direct from authorized distributor',
-]
+];
 
 type DetailVariant = {
-  Id: number
-  CompanyId: number
-  ProductId: number
-  Barcode: string
-  Price: string
-  Stock: number
-  ProductAttributeId: number
-  ProductAttributeValueId: number
-  ProductAttribute?: { Id: number; Name: string; AttributeNameCode: string }
-  ProductAttributeValue?: { Id: number; Name: string; AttributeValueCode: string }
-  [key: string]: any
-}
+  Id: number;
+  CompanyId: number;
+  ProductId: number;
+  Barcode: string;
+  Price: string;
+  Stock: number;
+  ProductAttributeId: number;
+  ProductAttributeValueId: number;
+  ProductAttribute?: { Id: number; Name: string; AttributeNameCode: string };
+  ProductAttributeValue?: {
+    Id: number;
+    Name: string;
+    AttributeValueCode: string;
+  };
+  [key: string]: any;
+};
 
-type ProductAttribute = { Id: number; Name: string; AttributeNameCode: string }
+type ProductAttribute = { Id: number; Name: string; AttributeNameCode: string };
 type ProductAttributeValue = {
-  Id: number
-  ProductAttributeId: number
-  Name: string
-  AttributeValueCode: string
-}
+  Id: number;
+  ProductAttributeId: number;
+  Name: string;
+  AttributeValueCode: string;
+};
 
 type AttributeDetail = {
-  Id: number
-  ProductId: number
-  ProductAttributeId: number
-  ProductAttributeValueId: number
-  AttributeName: string
-  AttributeValue: string
-}
+  Id: number;
+  ProductId: number;
+  ProductAttributeId: number;
+  ProductAttributeValueId: number;
+  AttributeName: string;
+  AttributeValue: string;
+};
 
 type CreatorDetail = {
-  id: number
-  name: string
-  email: string
-  mobilenumber?: string
-  userType?: string
-  status?: string
-  [key: string]: any
-}
+  id: number;
+  name: string;
+  email: string;
+  mobilenumber?: string;
+  userType?: string;
+  status?: string;
+  [key: string]: any;
+};
 
 export type ApiProductDetail = {
-  id: number
-  name: string
-  description: string
-  price: string
-  barcode: string
-  image: string
-  images: string[] | null
-  video?: string | null
-  category: string
-  product_type: 'simple' | 'variant' | 'single'
-  stock_in_hand: number
-  status: 'active' | 'inactive'
-  variants: DetailVariant[]
-  ProductAttributes?: ProductAttribute[]
-  ProductAttributeValues?: ProductAttributeValue[]
-  Attributes?: AttributeDetail[]
-  creator?: CreatorDetail
-  manufacture_date?: string
-  expiry_date?: string
-  approval_status?: string
-  low_stock_threshold?: number
-  critical_stock_threshold?: number
-  stock?: number
-  [key: string]: any
-}
+  id: number;
+  name: string;
+  description: string;
+  price: string;
+  barcode: string;
+  image: string;
+  images: string[] | null;
+  video?: string | null;
+  category: string;
+  product_type: 'simple' | 'variant' | 'single';
+  stock_in_hand: number;
+  status: 'active' | 'inactive';
+  variants: DetailVariant[];
+  ProductAttributes?: ProductAttribute[];
+  ProductAttributeValues?: ProductAttributeValue[];
+  Attributes?: AttributeDetail[];
+  creator?: CreatorDetail;
+  manufacture_date?: string;
+  expiry_date?: string;
+  approval_status?: string;
+  low_stock_threshold?: number;
+  critical_stock_threshold?: number;
+  stock?: number;
+  [key: string]: any;
+};
 
 interface ApiProductDetailModalProps {
-  visible: boolean
-  onClose: () => void
-  productDetail: ApiProductDetail | null
-  loading: boolean
-  qty: number
-  onAdd: (id: number) => void
-  onIncrease: (id: number) => void
-  onDecrease: (id: number) => void
-  onViewCart?: () => void
-  related?: any[]
-  onSelectRelated?: (id: number) => void
+  visible: boolean;
+  onClose: () => void;
+  productDetail: ApiProductDetail | null;
+  loading: boolean;
+  qty: number;
+  onAdd: (id: number) => void;
+  onIncrease: (id: number) => void;
+  onDecrease: (id: number) => void;
+  onViewCart?: () => void;
+  related?: any[];
+  onSelectRelated?: (id: number) => void;
 }
 
 const num = (v: any) => {
-  const n = parseFloat(String(v ?? ''))
-  return isNaN(n) ? 0 : n
-}
+  const n = parseFloat(String(v ?? ''));
+  return isNaN(n) ? 0 : n;
+};
 
 const ApiProductDetailModal = ({
   visible,
@@ -148,112 +148,143 @@ const ApiProductDetailModal = ({
   related = [],
   onSelectRelated,
 }: ApiProductDetailModalProps) => {
-  const insets = useSafeAreaInsets()
-  const { tokens, isDark } = useTheme()
+  const insets = useSafeAreaInsets();
+  const { width: windowW } = useWindowDimensions();
+  const { isTablet } = useResponsive();
+  const { tokens, isDark } = useTheme();
+  const W = isTablet ? Math.min(windowW, 640) : windowW;
 
-  const mediaScrollRef = useRef<ScrollView>(null)
-  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null)
-  const [activeImageIndex, setActiveImageIndex] = useState(0)
-  const [videoPlaying, setVideoPlaying] = useState(false)
-  const [videoLoading, setVideoLoading] = useState(true)
-  const [wished, setWished] = useState(false)
-  const [wishLoading, setWishLoading] = useState(false)
-  const [failedImages, setFailedImages] = useState<Record<number, boolean>>({})
-  const [fullscreenImage, setFullscreenImage] = useState<string | null>(null)
+  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(
+    null,
+  );
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [_videoPlaying, setVideoPlaying] = useState(false);
+  const [_videoLoading, setVideoLoading] = useState(true);
+  const [wished, setWished] = useState(false);
+  const [wishLoading, setWishLoading] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
+  const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
 
   const handleShare = async () => {
-    if (!productDetail) return
+    if (!productDetail) return;
     try {
       await Share.share({
-        message: `Check out ${productDetail.name} for ₹${price.toFixed(2)} on SVK Store!`,
+        message: `Check out ${productDetail.name} for ₹${price.toFixed(
+          2,
+        )} on SVK Store!`,
         title: productDetail.name,
-      })
-    } catch (error) {
-      console.log('Share error:', error)
+      });
+    } catch {
+      // Share cancelled or unavailable
     }
-  }
+  };
 
   useEffect(() => {
     if (productDetail) {
       setSelectedVariantId(
-        productDetail.product_type === 'variant' && productDetail.variants?.length > 0
+        productDetail.product_type === 'variant' &&
+          productDetail.variants?.length > 0
           ? productDetail.variants[0].Id
           : null,
-      )
-      setActiveImageIndex(0)
-      setVideoPlaying(false)
-      setVideoLoading(true)
-      setWished(false)
-      setFailedImages({})
-      setFullscreenImage(null)
+      );
+      setActiveImageIndex(0);
+      setVideoPlaying(false);
+      setVideoLoading(true);
+      setWished(false);
+      setFailedImages({});
+      setFullscreenImage(null);
     }
-  }, [productDetail])
+  }, [productDetail]);
 
-  if (!visible) return null
+  if (!visible) return null;
 
   const images: string[] = (() => {
-    if (!productDetail) return []
-    const rawList: string[] = []
+    if (!productDetail) return [];
+    const rawList: string[] = [];
 
     if (productDetail.image && typeof productDetail.image === 'string') {
-      rawList.push(productDetail.image)
+      rawList.push(productDetail.image);
     }
-    if (productDetail.ImagePath && typeof productDetail.ImagePath === 'string') {
-      rawList.push(productDetail.ImagePath)
+    if (
+      productDetail.ImagePath &&
+      typeof productDetail.ImagePath === 'string'
+    ) {
+      rawList.push(productDetail.ImagePath);
     }
 
-    if (Array.isArray(productDetail.images) && productDetail.images.length > 0) {
+    if (
+      Array.isArray(productDetail.images) &&
+      productDetail.images.length > 0
+    ) {
       productDetail.images.forEach((img: any) => {
-        const u = typeof img === 'string' ? img : img?.ImagePath || img?.ImageName || img?.url
-        if (u) rawList.push(u)
-      })
+        const u =
+          typeof img === 'string'
+            ? img
+            : img?.ImagePath || img?.ImageName || img?.url;
+        if (u) rawList.push(u);
+      });
     }
 
-    const nameStr = productDetail.name || productDetail.Name || ''
-    const uniqueRaw = Array.from(new Set(rawList.filter(Boolean)))
-    const resolved = uniqueRaw.map(u => buildImageUrl(u, nameStr, 'product'))
-    const fallback = getFallbackImage(nameStr, 'product')
+    const nameStr = productDetail.name || productDetail.Name || '';
+    const uniqueRaw = Array.from(new Set(rawList.filter(Boolean)));
+    const resolved = uniqueRaw.map(u => buildImageUrl(u, nameStr, 'product'));
+    const fallback = getFallbackImage(nameStr, 'product');
 
     if (resolved.length === 0) {
-      return [fallback]
+      return [fallback];
     }
-    return resolved
-  })()
+    return resolved;
+  })();
 
-  const videoUri = productDetail?.video ? buildImageUrl(productDetail.video) : null
+  const videoUri = productDetail?.video
+    ? buildImageUrl(productDetail.video)
+    : null;
   const mediaItems: { type: 'image' | 'video'; uri: string }[] = [
     ...images.map(uri => ({ type: 'image' as const, uri })),
     ...(videoUri ? [{ type: 'video' as const, uri: videoUri }] : []),
-  ]
+  ];
 
-  const isVariantType = productDetail?.product_type === 'variant'
-  const selectedVariant = productDetail?.variants?.find(v => v.Id === selectedVariantId)
-  const description = stripHtml(productDetail?.description ?? '')
+  const isVariantType = productDetail?.product_type === 'variant';
+  const selectedVariant = productDetail?.variants?.find(
+    v => v.Id === selectedVariantId,
+  );
+  const description = stripHtml(productDetail?.description ?? '');
   const stock: number = isVariantType
     ? selectedVariant?.Stock ?? 0
-    : (productDetail?.stock_in_hand ?? productDetail?.stock ?? 0)
+    : productDetail?.stock_in_hand ?? productDetail?.stock ?? 0;
 
-  const price = selectedVariant ? num(selectedVariant.Price) : num(productDetail?.price)
+  const price = selectedVariant
+    ? num(selectedVariant.Price)
+    : num(productDetail?.price);
   const mrp = num(
     (selectedVariant as any)?.Mrp ??
-    (selectedVariant as any)?.compare_at_price ??
-    productDetail?.mrp ??
-    productDetail?.compare_at_price ??
-    (price * 1.2),
-  )
-  const discount = mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0
-  const total = qty > 0 ? price * qty : price
+      (selectedVariant as any)?.compare_at_price ??
+      productDetail?.mrp ??
+      productDetail?.compare_at_price ??
+      price * 1.2,
+  );
+  const discount =
+    mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
+  const total = qty > 0 ? price * qty : price;
 
-  const unit = productDetail?.base_unit || productDetail?.unit || productDetail?.weight || ''
-  const ratingRaw = productDetail?.rating ?? productDetail?.avg_rating
-  const rating = ratingRaw != null && num(ratingRaw) > 0 ? num(ratingRaw).toFixed(1) : '4.8'
+  const unit =
+    productDetail?.base_unit ||
+    productDetail?.unit ||
+    productDetail?.weight ||
+    '';
+  const ratingRaw = productDetail?.rating ?? productDetail?.avg_rating;
+  const rating =
+    ratingRaw != null && num(ratingRaw) > 0 ? num(ratingRaw).toFixed(1) : '4.8';
 
   const highlights: string[] = (() => {
-    if (Array.isArray(productDetail?.Attributes) && productDetail!.Attributes.length > 0) {
-      const attrLines = productDetail!.Attributes
-        .map((a: any) => a?.AttributeValue || a?.AttributeName)
-        .filter(Boolean)
-      if (attrLines.length > 0) return attrLines
+    if (
+      Array.isArray(productDetail?.Attributes) &&
+      productDetail!.Attributes.length > 0
+    ) {
+      const attrLines = productDetail!.Attributes.map(
+        (a: any) => a?.AttributeValue || a?.AttributeName,
+      ).filter(Boolean);
+      if (attrLines.length > 0) return attrLines;
     }
     if (description) {
       const parts = description
@@ -263,75 +294,138 @@ const ApiProductDetailModal = ({
           p =>
             p.length > 3 &&
             /[a-zA-Z]{3,}/.test(p) &&
-            !/[{}\[\]"<>]|::|ProductAttribute|AttributeValue/i.test(p),
-        )
-      if (parts.length) return parts.slice(0, 5)
+            !/[{}[\]"<>]|::|ProductAttribute|AttributeValue/i.test(p),
+        );
+      if (parts.length) return parts.slice(0, 5);
     }
-    return DEFAULT_HIGHLIGHTS
-  })()
+    return DEFAULT_HIGHLIGHTS;
+  })();
 
-  const relatedList = (related || []).filter(r => r && r.id !== productDetail?.id).slice(0, 8)
-  const letter = productDetail?.name ? productDetail.name[0].toUpperCase() : '📦'
+  const relatedList = (related || [])
+    .filter(r => r && r.id !== productDetail?.id)
+    .slice(0, 8);
+  const letter = productDetail?.name
+    ? productDetail.name[0].toUpperCase()
+    : 'S';
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
       <View style={s.overlay}>
         <Pressable style={s.backdrop} onPress={onClose} />
 
-        <View style={[s.sheet, { backgroundColor: isDark ? '#0B132B' : '#FFFFFF' }]}>
+        <View
+          style={[
+            s.sheet,
+            {
+              backgroundColor: isDark ? '#0B132B' : '#FFFFFF',
+              width: W,
+              alignSelf: 'center',
+            },
+          ]}
+        >
           {loading ? (
             <View style={s.loaderBox}>
-              <ActivityIndicator size="large" color={tokens.brand.primary} />
-              <Text style={[s.loaderText, { color: tokens.content.secondary }]}>Loading details…</Text>
+              <SvkLoader
+                variant="section"
+                size="lg"
+                label="Loading product details…"
+              />
             </View>
           ) : !productDetail ? (
             <View style={s.loaderBox}>
-              <Text style={s.loaderEmoji}>😕</Text>
-              <Text style={[s.loaderText, { color: tokens.content.secondary }]}>Failed to load product.</Text>
+              <SvkIcon
+                name="alertCircle"
+                size={38}
+                color={tokens.content.tertiary}
+              />
+              <Text
+                style={[
+                  s.loaderText,
+                  { color: tokens.content.secondary, marginTop: 8 },
+                ]}
+              >
+                Failed to load product.
+              </Text>
             </View>
           ) : (
             <React.Fragment>
-              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scrollContent}>
-                
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={s.scrollContent}
+              >
                 {/* Hero Media Container */}
-                <View style={[s.imageSection, { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' }]}>
-                  
+                <View
+                  style={[
+                    s.imageSection,
+                    { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' },
+                  ]}
+                >
                   {/* Floating Action Buttons */}
                   <View style={[s.topActions, { top: insets.top + 10 }]}>
                     <Pressable
                       style={({ pressed }) => [
                         s.roundBtn,
-                        { backgroundColor: isDark ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255, 255, 255, 0.9)' },
-                        pressed && { scale: 0.9 },
+                        {
+                          backgroundColor: isDark
+                            ? 'rgba(15, 23, 42, 0.75)'
+                            : 'rgba(255, 255, 255, 0.9)',
+                        },
+                        pressed && { transform: [{ scale: 0.9 }] },
                       ]}
                       onPress={onClose}
                     >
-                      <SvkIcon name="back" size={18} color={tokens.content.primary} />
+                      <SvkIcon
+                        name="back"
+                        size={18}
+                        color={tokens.content.primary}
+                      />
                     </Pressable>
 
                     <View style={s.topActionsRight}>
                       <Pressable
                         style={({ pressed }) => [
                           s.roundBtn,
-                          { backgroundColor: isDark ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255, 255, 255, 0.9)' },
-                          pressed && { scale: 0.9 },
+                          {
+                            backgroundColor: isDark
+                              ? 'rgba(15, 23, 42, 0.75)'
+                              : 'rgba(255, 255, 255, 0.9)',
+                          },
+                          pressed && { transform: [{ scale: 0.9 }] },
                         ]}
                         onPress={async () => {
-                          if (!productDetail || wishLoading) return
-                          setWishLoading(true)
+                          if (!productDetail || wishLoading) return;
+                          setWishLoading(true);
                           try {
-                            const success = await toggleWishlist(productDetail.id, wished)
+                            const success = await toggleWishlist(
+                              productDetail.id,
+                              wished,
+                            );
                             if (success) {
-                              setWished(w => !w)
-                              Toast.show(!wished ? 'Added to Wishlist ♥' : 'Removed from Wishlist', { duration: Toast.durations.SHORT })
+                              setWished(w => !w);
+                              Toast.show(
+                                !wished
+                                  ? 'Added to Wishlist ♥'
+                                  : 'Removed from Wishlist',
+                                { duration: Toast.durations.SHORT },
+                              );
                             }
                           } finally {
-                            setWishLoading(false)
+                            setWishLoading(false);
                           }
                         }}
                       >
                         {wishLoading ? (
-                          <ActivityIndicator size="small" color="#EF4444" />
+                          <SvkLoader
+                            variant="inline"
+                            size="sm"
+                            color="#EF4444"
+                          />
                         ) : (
                           <SvkIcon
                             name={wished ? 'heartFilled' : 'heart'}
@@ -344,80 +438,97 @@ const ApiProductDetailModal = ({
                       <Pressable
                         style={({ pressed }) => [
                           s.roundBtn,
-                          { backgroundColor: isDark ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255, 255, 255, 0.9)' },
-                          pressed && { scale: 0.9 },
+                          {
+                            backgroundColor: isDark
+                              ? 'rgba(15, 23, 42, 0.75)'
+                              : 'rgba(255, 255, 255, 0.9)',
+                          },
+                          pressed && { transform: [{ scale: 0.9 }] },
                         ]}
                         onPress={handleShare}
                       >
-                        <SvkIcon name="share" size={18} color={tokens.content.primary} />
+                        <SvkIcon
+                          name="share"
+                          size={18}
+                          color={tokens.content.primary}
+                        />
                       </Pressable>
                     </View>
                   </View>
 
                   {/* Main Media Carousel */}
                   {mediaItems.length > 0 ? (
-                    <>
-                      <ScrollView
-                        ref={mediaScrollRef}
-                        horizontal
-                        pagingEnabled
-                        showsHorizontalScrollIndicator={false}
-                        onMomentumScrollEnd={e => {
-                          const idx = Math.round(e.nativeEvent.contentOffset.x / W)
-                          setActiveImageIndex(idx)
-                          if (mediaItems[idx]?.type !== 'video') setVideoPlaying(false)
-                        }}
-                      >
-                        {mediaItems.map((mediaItem, idx) =>
-                          mediaItem.type === 'image' ? (
-                            <TouchableOpacity
-                              key={idx}
-                              activeOpacity={0.92}
-                              onPress={() =>
-                                setFullscreenImage(
-                                  failedImages[idx]
-                                    ? getFallbackImage(productDetail?.name, 'product')
-                                    : mediaItem.uri,
-                                )
+                    <AnimatedCarousel
+                      data={mediaItems}
+                      itemWidth={W}
+                      itemGap={0}
+                      enable3D={true}
+                      activeIndex={activeImageIndex}
+                      showIndicators={mediaItems.length > 1}
+                      indicatorColor={tokens.brand.accent}
+                      keyExtractor={(_, idx) => String(idx)}
+                      onIndexChange={idx => {
+                        setActiveImageIndex(idx);
+                        if (mediaItems[idx]?.type !== 'video')
+                          setVideoPlaying(false);
+                      }}
+                      renderItem={({ item: mediaItem, index: idx }) =>
+                        mediaItem.type === 'image' ? (
+                          <TouchableOpacity
+                            activeOpacity={0.92}
+                            onPress={() =>
+                              setFullscreenImage(
+                                failedImages[idx]
+                                  ? getFallbackImage(
+                                      productDetail?.name,
+                                      'product',
+                                    )
+                                  : mediaItem.uri,
+                              )
+                            }
+                            style={{
+                              width: W,
+                              height: 250,
+                              justifyContent: 'center',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <BlurhashImage
+                              category={productDetail?.name}
+                              source={{
+                                uri: failedImages[idx]
+                                  ? getFallbackImage(
+                                      productDetail?.name,
+                                      'product',
+                                    )
+                                  : mediaItem.uri,
+                              }}
+                              style={{ width: W * 0.85, height: 230 }}
+                              resizeMode="contain"
+                              onError={() =>
+                                setFailedImages(prev => ({
+                                  ...prev,
+                                  [idx]: true,
+                                }))
                               }
-                              style={{ width: W, height: 250, justifyContent: 'center', alignItems: 'center' }}
-                            >
-                              <BlurhashImage
-                                category={productDetail?.name}
-                                source={{
-                                  uri: failedImages[idx]
-                                    ? getFallbackImage(productDetail?.name, 'product')
-                                    : mediaItem.uri,
-                                }}
-                                style={{ width: W * 0.85, height: 230 }}
-                                resizeMode="contain"
-                                onError={() => setFailedImages(prev => ({ ...prev, [idx]: true }))}
-                              />
-                            </TouchableOpacity>
-                          ) : (
-                            <View key={idx} style={{ width: W, height: 250, justifyContent: 'center', alignItems: 'center' }}>
-                              <Text style={{ color: tokens.content.primary }}>Video Preview</Text>
-                            </View>
-                          )
-                        )}
-                      </ScrollView>
-
-                      {/* Pagination Dots */}
-                      {mediaItems.length > 1 && (
-                        <View style={s.dotsRow}>
-                          {mediaItems.map((_, idx) => (
-                            <View
-                              key={idx}
-                              style={[
-                                s.dot,
-                                { backgroundColor: idx === activeImageIndex ? tokens.brand.primary : 'rgba(148, 163, 184, 0.4)' },
-                                idx === activeImageIndex && { width: 16 },
-                              ]}
                             />
-                          ))}
-                        </View>
-                      )}
-                    </>
+                          </TouchableOpacity>
+                        ) : (
+                          <View
+                            style={{
+                              width: W,
+                              height: 250,
+                              justifyContent: 'center',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <Text style={{ color: tokens.content.primary }}>
+                              Video Preview
+                            </Text>
+                          </View>
+                        )
+                      }
+                    />
                   ) : (
                     <View style={s.noImageBox}>
                       <Text style={s.bigLetter}>{letter}</Text>
@@ -428,24 +539,35 @@ const ApiProductDetailModal = ({
                 {/* Thumbnail Strip (below hero section to prevent overlap) */}
                 {mediaItems.length > 1 && (
                   <View style={s.thumbBarWrapper}>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.thumbScroll}>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={s.thumbScroll}
+                    >
                       {mediaItems.map((item, idx) => (
                         <TouchableOpacity
                           key={idx}
                           activeOpacity={0.85}
                           onPress={() => {
-                            setActiveImageIndex(idx)
-                            mediaScrollRef.current?.scrollTo({ x: idx * W, animated: true })
+                            setActiveImageIndex(idx);
                           }}
                           style={[
                             s.thumbBox,
-                            { borderColor: idx === activeImageIndex ? tokens.brand.primary : 'transparent' },
+                            {
+                              borderColor:
+                                idx === activeImageIndex
+                                  ? tokens.brand.accent
+                                  : 'transparent',
+                            },
                           ]}
                         >
                           <Image
                             source={{
                               uri: failedImages[idx]
-                                ? getFallbackImage(productDetail?.name, 'product')
+                                ? getFallbackImage(
+                                    productDetail?.name,
+                                    'product',
+                                  )
                                 : item.uri,
                             }}
                             style={s.thumbImg}
@@ -459,47 +581,106 @@ const ApiProductDetailModal = ({
 
                 {/* Details Section */}
                 <View style={s.infoSection}>
-                  
                   {/* Category Pill & Express Delivery Tag */}
                   <View style={s.tagRow}>
-                    <View style={[s.catPill, { backgroundColor: tokens.brand.primarySoft }]}>
-                      <Text style={[s.catPillText, { color: tokens.brand.primary }]}>
+                    <View
+                      style={[
+                        s.catPill,
+                        { backgroundColor: tokens.brand.primarySoft },
+                      ]}
+                    >
+                      <Text
+                        style={[s.catPillText, { color: tokens.brand.primary }]}
+                      >
                         {productDetail.category || 'Standard'}
                       </Text>
                     </View>
                     {unit ? (
-                      <View style={[s.catPill, { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' }]}>
-                        <Text style={[s.catPillText, { color: tokens.content.secondary }]}>
+                      <View
+                        style={[
+                          s.catPill,
+                          { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.catPillText,
+                            { color: tokens.content.secondary },
+                          ]}
+                        >
                           {unit}
                         </Text>
                       </View>
                     ) : null}
-                    <View style={s.deliveryPill}>
-                      <Text style={s.deliveryPillText}>⚡ Express 10-Min Delivery</Text>
+                    <View
+                      style={[
+                        s.deliveryPill,
+                        { flexDirection: 'row', alignItems: 'center', gap: 4 },
+                      ]}
+                    >
+                      <SvkIcon
+                        name="navigationRider"
+                        size={12}
+                        color={tokens.semantic.success}
+                      />
+                      <Text style={s.deliveryPillText}>
+                        Express 10-Min Delivery
+                      </Text>
                     </View>
                   </View>
 
                   {/* Title & Rating */}
                   <View style={s.titleRow}>
-                    <Text style={[s.productTitle, { color: tokens.content.primary }]}>
+                    <Text
+                      style={[
+                        s.productTitle,
+                        { color: tokens.content.primary },
+                      ]}
+                    >
                       {productDetail.name}
                     </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        marginTop: 4,
+                      }}
+                    >
                       <SvkIcon name="star" size={14} color="#F59E0B" />
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#D97706', marginLeft: 4 }}>
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '700',
+                          color: '#D97706',
+                          marginLeft: 4,
+                        }}
+                      >
                         {rating}
                       </Text>
                     </View>
                   </View>
 
                   {/* Pricing Header Block */}
-                  <View style={[s.priceBlock, { backgroundColor: isDark ? 'rgba(30, 41, 59, 0.6)' : '#F8FAFC' }]}>
-                    <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                  <View
+                    style={[
+                      s.priceBlock,
+                      {
+                        backgroundColor: isDark
+                          ? 'rgba(30, 41, 59, 0.6)'
+                          : '#F8FAFC',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={{ flexDirection: 'row', alignItems: 'baseline' }}
+                    >
                       <Text style={[s.price, { color: tokens.brand.primary }]}>
                         ₹{price.toFixed(2)}
                       </Text>
                       {mrp > price && (
-                        <Text style={[s.mrp, { color: tokens.content.tertiary }]}>
+                        <Text
+                          style={[s.mrp, { color: tokens.content.tertiary }]}
+                        >
                           ₹{mrp.toFixed(2)}
                         </Text>
                       )}
@@ -510,7 +691,9 @@ const ApiProductDetailModal = ({
                       </View>
                     )}
                   </View>
-                  <Text style={[s.taxNote, { color: tokens.content.tertiary }]}>Inclusive of all taxes & free shipping options</Text>
+                  <Text style={[s.taxNote, { color: tokens.content.tertiary }]}>
+                    Inclusive of all taxes & free shipping options
+                  </Text>
 
                   {/* Feature Cards Grid */}
                   <View style={s.featureRow}>
@@ -524,34 +707,68 @@ const ApiProductDetailModal = ({
                         style={[
                           s.featureCard,
                           {
-                            backgroundColor: isDark ? 'rgba(30, 41, 59, 0.7)' : '#F8FAFC',
-                            borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(226, 232, 240, 0.8)',
+                            backgroundColor: isDark
+                              ? 'rgba(30, 41, 59, 0.7)'
+                              : '#F8FAFC',
+                            borderColor: isDark
+                              ? 'rgba(255, 255, 255, 0.08)'
+                              : 'rgba(226, 232, 240, 0.8)',
                           },
                         ]}
                       >
-                        <SvkIcon name={f.icon as any} size={20} color={tokens.brand.primary} />
-                        <Text style={[s.featureLabel, { color: tokens.content.primary }]}>{f.label}</Text>
+                        <SvkIcon
+                          name={f.icon as any}
+                          size={20}
+                          color={tokens.brand.primary}
+                        />
+                        <Text
+                          style={[
+                            s.featureLabel,
+                            { color: tokens.content.primary },
+                          ]}
+                        >
+                          {f.label}
+                        </Text>
                       </View>
                     ))}
                   </View>
 
                   {/* Highlights */}
-                  <Text style={[s.blockTitle, { color: tokens.content.primary }]}>Product Highlights</Text>
+                  <Text
+                    style={[s.blockTitle, { color: tokens.content.primary }]}
+                  >
+                    Product Highlights
+                  </Text>
                   <View
                     style={[
                       s.highlightCard,
                       {
-                        backgroundColor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#F8FAFC',
-                        borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(226, 232, 240, 0.8)',
+                        backgroundColor: isDark
+                          ? 'rgba(30, 41, 59, 0.5)'
+                          : '#F8FAFC',
+                        borderColor: isDark
+                          ? 'rgba(255, 255, 255, 0.08)'
+                          : 'rgba(226, 232, 240, 0.8)',
                       },
                     ]}
                   >
                     {highlights.map((h, i) => (
                       <View key={i} style={s.highlightRow}>
                         <View style={s.checkCircle}>
-                          <SvkIcon name="checkCircle" size={14} color="#10B981" />
+                          <SvkIcon
+                            name="checkCircle"
+                            size={14}
+                            color="#10B981"
+                          />
                         </View>
-                        <Text style={[s.highlightText, { color: tokens.content.primary }]}>{h}</Text>
+                        <Text
+                          style={[
+                            s.highlightText,
+                            { color: tokens.content.primary },
+                          ]}
+                        >
+                          {h}
+                        </Text>
                       </View>
                     ))}
                   </View>
@@ -559,17 +776,35 @@ const ApiProductDetailModal = ({
                   {/* Description */}
                   {!!description && (
                     <View style={s.section}>
-                      <Text style={[s.blockTitle, { color: tokens.content.primary }]}>Description</Text>
+                      <Text
+                        style={[
+                          s.blockTitle,
+                          { color: tokens.content.primary },
+                        ]}
+                      >
+                        Description
+                      </Text>
                       <View
                         style={[
                           s.descriptionCard,
                           {
-                            backgroundColor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#F8FAFC',
-                            borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(226, 232, 240, 0.8)',
+                            backgroundColor: isDark
+                              ? 'rgba(30, 41, 59, 0.5)'
+                              : '#F8FAFC',
+                            borderColor: isDark
+                              ? 'rgba(255, 255, 255, 0.08)'
+                              : 'rgba(226, 232, 240, 0.8)',
                           },
                         ]}
                       >
-                        <Text style={[s.descriptionText, { color: tokens.content.secondary }]}>{description}</Text>
+                        <Text
+                          style={[
+                            s.descriptionText,
+                            { color: tokens.content.secondary },
+                          ]}
+                        >
+                          {description}
+                        </Text>
                       </View>
                     </View>
                   )}
@@ -577,26 +812,57 @@ const ApiProductDetailModal = ({
                   {/* Related Items Strip */}
                   {relatedList.length > 0 && (
                     <View style={{ marginTop: 20 }}>
-                      <Text style={[s.blockTitle, { color: tokens.content.primary }]}>You Might Also Like</Text>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
+                      <Text
+                        style={[
+                          s.blockTitle,
+                          { color: tokens.content.primary },
+                        ]}
+                      >
+                        You Might Also Like
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        style={{ marginTop: 8 }}
+                      >
                         {relatedList.map((rel, idx) => (
                           <TouchableOpacity
                             key={rel.id || idx}
                             style={[
                               s.relatedCard,
-                              { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: tokens.border.default },
+                              {
+                                backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
+                                borderColor: tokens.border.default,
+                              },
                             ]}
                             onPress={() => onSelectRelated?.(rel.id)}
                           >
                             <Image
-                              source={{ uri: buildImageUrl(rel.image, rel.name, 'product') }}
+                              source={{
+                                uri: buildImageUrl(
+                                  rel.image,
+                                  rel.name,
+                                  'product',
+                                ),
+                              }}
                               style={s.relatedImg}
                               resizeMode="cover"
                             />
-                            <Text style={[s.relatedName, { color: tokens.content.primary }]} numberOfLines={1}>
+                            <Text
+                              style={[
+                                s.relatedName,
+                                { color: tokens.content.primary },
+                              ]}
+                              numberOfLines={1}
+                            >
                               {rel.name}
                             </Text>
-                            <Text style={[s.relatedPrice, { color: tokens.brand.primary }]}>
+                            <Text
+                              style={[
+                                s.relatedPrice,
+                                { color: tokens.brand.primary },
+                              ]}
+                            >
                               ₹{num(rel.price).toFixed(2)}
                             </Text>
                           </TouchableOpacity>
@@ -604,7 +870,6 @@ const ApiProductDetailModal = ({
                       </ScrollView>
                     </View>
                   )}
-
                 </View>
               </ScrollView>
 
@@ -613,21 +878,36 @@ const ApiProductDetailModal = ({
                 style={[
                   s.actionBar,
                   {
-                    backgroundColor: isDark ? 'rgba(15, 23, 42, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(226, 232, 240, 0.8)',
+                    backgroundColor: isDark
+                      ? 'rgba(15, 23, 42, 0.95)'
+                      : 'rgba(255, 255, 255, 0.95)',
+                    borderColor: isDark
+                      ? 'rgba(255, 255, 255, 0.1)'
+                      : 'rgba(226, 232, 240, 0.8)',
                     paddingBottom: 14 + insets.bottom,
                   },
                 ]}
               >
                 <View style={s.totalBox}>
-                  <Text style={[s.totalLabel, { color: tokens.content.tertiary }]}>Total Amount</Text>
-                  <Text style={[s.totalValue, { color: tokens.content.primary }]}>₹{total.toFixed(2)}</Text>
+                  <Text
+                    style={[s.totalLabel, { color: tokens.content.tertiary }]}
+                  >
+                    Total Amount
+                  </Text>
+                  <Text
+                    style={[s.totalValue, { color: tokens.content.primary }]}
+                  >
+                    ₹{total.toFixed(2)}
+                  </Text>
                 </View>
 
                 {stock > 0 ? (
                   qty === 0 ? (
                     <TouchableOpacity
-                      style={[s.mainAddBtn, { backgroundColor: tokens.brand.primary }]}
+                      style={[
+                        s.mainAddBtn,
+                        { backgroundColor: tokens.brand.primary },
+                      ]}
                       onPress={() => onAdd(productDetail.id)}
                       activeOpacity={0.88}
                     >
@@ -637,21 +917,41 @@ const ApiProductDetailModal = ({
                   ) : (
                     <View style={s.stepperActionRow}>
                       {/* Quantity Stepper */}
-                      <View style={[s.stepperBox, { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' }]}>
+                      <View
+                        style={[
+                          s.stepperBox,
+                          { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' },
+                        ]}
+                      >
                         <TouchableOpacity
                           style={s.stepBtn}
                           onPress={() => onDecrease(productDetail.id)}
                           hitSlop={6}
                         >
-                          <SvkIcon name="minus" size={14} color={tokens.content.primary} />
+                          <SvkIcon
+                            name="minus"
+                            size={14}
+                            color={tokens.content.primary}
+                          />
                         </TouchableOpacity>
-                        <Text style={[s.stepQtyText, { color: tokens.content.primary }]}>{qty}</Text>
+                        <Text
+                          style={[
+                            s.stepQtyText,
+                            { color: tokens.content.primary },
+                          ]}
+                        >
+                          {qty}
+                        </Text>
                         <TouchableOpacity
                           style={s.stepBtn}
                           onPress={() => onIncrease(productDetail.id)}
                           hitSlop={6}
                         >
-                          <SvkIcon name="plus" size={14} color={tokens.content.primary} />
+                          <SvkIcon
+                            name="plus"
+                            size={14}
+                            color={tokens.content.primary}
+                          />
                         </TouchableOpacity>
                       </View>
 
@@ -659,13 +959,17 @@ const ApiProductDetailModal = ({
                       <TouchableOpacity
                         style={[s.viewCartBtn, { backgroundColor: '#10B981' }]}
                         onPress={() => {
-                          onClose()
-                          onViewCart?.()
+                          onClose();
+                          onViewCart?.();
                         }}
                         activeOpacity={0.88}
                       >
                         <Text style={s.viewCartText}>View Cart</Text>
-                        <SvkIcon name="chevronRight" size={16} color="#FFFFFF" />
+                        <SvkIcon
+                          name="chevronRight"
+                          size={16}
+                          color="#FFFFFF"
+                        />
                       </TouchableOpacity>
                     </View>
                   )
@@ -675,7 +979,6 @@ const ApiProductDetailModal = ({
                   </View>
                 )}
               </View>
-
             </React.Fragment>
           )}
         </View>
@@ -698,17 +1001,17 @@ const ApiProductDetailModal = ({
             </TouchableOpacity>
             <Image
               source={{ uri: fullscreenImage }}
-              style={s.fullscreenImg}
+              style={{ width: windowW, height: windowW * 1.15 }}
               resizeMode="contain"
             />
           </View>
         </Modal>
       )}
     </Modal>
-  )
-}
+  );
+};
 
-export default ApiProductDetailModal
+export default ApiProductDetailModal;
 
 const s = StyleSheet.create({
   overlay: {
@@ -1098,8 +1401,4 @@ const s = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
-  fullscreenImg: {
-    width: W,
-    height: W * 1.2,
-  },
-})
+});

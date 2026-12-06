@@ -27,7 +27,9 @@ export const Chip: React.FC<ChipProps> = ({
       style={({ pressed }) => [
         styles.base,
         {
-          backgroundColor: selected ? tokens.brand.primary : tokens.surface.secondary,
+          backgroundColor: selected
+            ? tokens.brand.primary
+            : tokens.surface.secondary,
           borderColor: selected ? tokens.brand.primary : tokens.border.default,
           borderRadius: RADIUS.full,
           opacity: pressed ? 0.85 : 1,

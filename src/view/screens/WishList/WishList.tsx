@@ -1,152 +1,193 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   FlatList,
-  Image,
-  ActivityIndicator,
   StyleSheet,
   StatusBar,
-  Dimensions,
-  Pressable,
-} from 'react-native'
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useNavigation, useFocusEffect } from '@react-navigation/native'
-import LinearGradient from 'react-native-linear-gradient'
-import Defaults from '../../../config/index'
-import { fetchMyWishlist, toggleWishlist, addToApiCart } from '../../../shared/services/main-service'
-import Toast from 'react-native-root-toast'
-import { useTheme } from '../../../shared/context/ThemeContext'
-import { ArrowLeftIcon, HeartIcon, CartIcon } from '../../elements/SvgIcons'
-import { BlurhashImage } from '../../../design-system/components/BlurhashImage'
-import { MovingBackground } from '../../elements/MovingBackground'
-import { EmptyWishlistIllustration } from '../../elements/SvgIllustrations'
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import LinearGradient from 'react-native-linear-gradient';
+import { buildImageUrl } from '../../../shared/utils/imageHelper';
+import {
+  fetchMyWishlist,
+  toggleWishlist,
+  addToApiCart,
+} from '../../../shared/services/main-service';
+import Toast from 'react-native-root-toast';
+import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
+import { SvkIcon } from '../../../design-system/icons/SvkIcon';
+import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
+import { MovingBackground } from '../../elements/MovingBackground';
+import { EmptyWishlistIllustration } from '../../elements/SvgIllustrations';
+import {
+  FadeInSlideView,
+  ScalePressable,
+} from '../../../design-system/components/AnimatedPrimitives';
+import { SvkLoader } from '../../../design-system/components/SvkLoader';
 
-const { width: W } = Dimensions.get('window')
-const GUTTER = 12
-const CARD_WIDTH = (W - 32 - GUTTER) / 2
-
-const buildImageUrl = (img: string | undefined | null): string | null => {
-  if (!img) return null
-  const cleaned = img.replace(/\\/g, '/').replace(/^\/+/, '')
-  return cleaned.startsWith('http')
-    ? cleaned
-    : `${Defaults.apis.baseUrl}/${cleaned}`
-}
+const GUTTER = 12;
 
 const WishCard = ({
   product,
   index,
+  cardWidth,
   onRemove,
   onMove,
 }: {
-  product: any
-  index: number
-  onRemove: (id: number) => Promise<void>
-  onMove: (product: any) => Promise<void>
+  product: any;
+  index: number;
+  cardWidth: number;
+  onRemove: (id: number) => Promise<void>;
+  onMove: (product: any) => Promise<void>;
 }) => {
-  const { colors, isDark } = useTheme()
-  const [removing, setRemoving] = useState(false)
-  const [moving, setMoving] = useState(false)
-  const [imgError, setImgError] = useState(false)
+  const { tokens } = useTheme();
+  const [removing, setRemoving] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
-  const imageUrl = buildImageUrl(product.image || (product.images && product.images[0]))
-  const price = parseFloat(String(product.points ?? product.price ?? 0)) || 0
+  const imageUrl = buildImageUrl(
+    product.image || (product.images && product.images[0]),
+    product.name,
+    'product',
+  );
+  const price = parseFloat(String(product.points ?? product.price ?? 0)) || 0;
 
   const handleRemove = async () => {
-    if (removing) return
-    setRemoving(true)
-    try { await onRemove(product.id) } finally { setRemoving(false) }
-  }
+    if (removing) return;
+    setRemoving(true);
+    try {
+      await onRemove(product.id);
+    } finally {
+      setRemoving(false);
+    }
+  };
   const handleMove = async () => {
-    if (moving) return
-    setMoving(true)
-    try { await onMove(product) } finally { setMoving(false) }
-  }
-
-  const glassBg = isDark ? 'rgba(13, 23, 43, 0.88)' : 'rgba(255, 255, 255, 0.92)'
-  const glassBorder = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.08)'
+    if (moving) return;
+    setMoving(true);
+    try {
+      await onMove(product);
+    } finally {
+      setMoving(false);
+    }
+  };
 
   return (
-    <View style={[s.card, { width: CARD_WIDTH, backgroundColor: glassBg, borderColor: glassBorder }]}>
-      <View style={[s.imgBox, { backgroundColor: isDark ? '#081126' : '#EEF3FA' }]}>
-        {imageUrl && !imgError ? (
-          <BlurhashImage
-            category={product.name}
-            source={{ uri: imageUrl }}
-            style={s.img}
-            resizeMode="cover"
-            onError={() => setImgError(true)}
-          />
-        ) : (
-          <Text style={[s.fallback, { color: colors.textMuted }]}>{product.name ? product.name[0].toUpperCase() : '🛍️'}</Text>
-        )}
-        <TouchableOpacity
-          style={[s.heartBtn, { backgroundColor: isDark ? 'rgba(5, 8, 22, 0.82)' : 'rgba(255, 255, 255, 0.88)' }]}
-          onPress={handleRemove}
-          activeOpacity={0.8}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          {removing ? (
-            <ActivityIndicator size="small" color="#EF4444" />
-          ) : (
-            <HeartIcon size={16} color="#EF4444" filled={true} />
-          )}
-        </TouchableOpacity>
-      </View>
-
-      <Text style={[s.name, { color: colors.textPrimary }]} numberOfLines={2}>{product.name}</Text>
-      <Text style={[s.price, { color: isDark ? '#60A5FA' : '#2563EB' }]}>₹{price.toFixed(2)}</Text>
-
-      <Pressable
-        style={({ pressed }) => [
-          s.addBtn,
-          pressed && { opacity: 0.88, transform: [{ scale: 0.97 }] },
+    <FadeInSlideView delay={index * 45} style={{ width: cardWidth }}>
+      <View
+        style={[
+          s.card,
+          {
+            backgroundColor: tokens.surface.glassStrong,
+            borderColor: tokens.surface.glassBorder,
+          },
         ]}
-        onPress={handleMove}
-        disabled={moving}
       >
-        <LinearGradient
-          colors={['#F6C453', '#F59E0B']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={s.addBtnInner}
-        >
-          {moving ? (
-            <ActivityIndicator size="small" color="#050816" />
+        <View style={[s.imgBox, { backgroundColor: tokens.surface.secondary }]}>
+          {imageUrl && !imgError ? (
+            <BlurhashImage
+              category={product.name}
+              source={{ uri: imageUrl }}
+              style={s.img}
+              resizeMode="cover"
+              onError={() => setImgError(true)}
+            />
           ) : (
-            <>
-              <CartIcon size={14} color="#050816" />
-              <Text style={s.addBtnText}>Move to Cart</Text>
-            </>
+            <Text style={[s.fallback, { color: tokens.content.tertiary }]}>
+              {product.name ? product.name[0].toUpperCase() : '♥'}
+            </Text>
           )}
-        </LinearGradient>
-      </Pressable>
-    </View>
-  )
-}
+          <TouchableOpacity
+            style={[
+              s.heartBtn,
+              {
+                backgroundColor: tokens.surface.floating,
+              },
+            ]}
+            onPress={handleRemove}
+            activeOpacity={0.8}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            {removing ? (
+              <SvkLoader variant="inline" size="sm" color={tokens.brand.rose} />
+            ) : (
+              <SvkIcon name="heartFilled" size={16} color={tokens.brand.rose} />
+            )}
+          </TouchableOpacity>
+        </View>
+
+        <Text
+          style={[s.name, { color: tokens.content.primary }]}
+          numberOfLines={2}
+        >
+          {product.name}
+        </Text>
+        <Text style={[s.price, { color: tokens.content.brand }]}>
+          ₹{price.toFixed(2)}
+        </Text>
+
+        <ScalePressable onPress={handleMove} disabled={moving}>
+          <LinearGradient
+            colors={tokens.gradients.gold}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={s.addBtnInner}
+          >
+            {moving ? (
+              <SvkLoader
+                variant="inline"
+                size="sm"
+                color={tokens.brand.onGold}
+              />
+            ) : (
+              <>
+                <SvkIcon name="cart" size={14} color={tokens.brand.onGold} />
+                <Text style={[s.addBtnText, { color: tokens.brand.onGold }]}>
+                  Move to Bag
+                </Text>
+              </>
+            )}
+          </LinearGradient>
+        </ScalePressable>
+      </View>
+    </FadeInSlideView>
+  );
+};
 
 export default function WishListScreen() {
-  const insets = useSafeAreaInsets()
-  const navigation = useNavigation<any>()
-  const { colors, isDark } = useTheme()
-  const [loading, setLoading] = useState(true)
-  const [wishlistItems, setWishlistItems] = useState<any[]>([])
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<any>();
+  const { tokens, isDark } = useTheme();
+  const { width, gridColumns, contentPadding, maxContentWidth, cellWidth } =
+    useResponsive();
+
+  const [loading, setLoading] = useState(true);
+  const [wishlistItems, setWishlistItems] = useState<any[]>([]);
+
+  const effectiveWidth = Math.min(width, maxContentWidth);
+  const cardWidth = cellWidth(
+    effectiveWidth,
+    gridColumns,
+    contentPadding,
+    GUTTER,
+  );
 
   useFocusEffect(
     useCallback(() => {
-      fetchWishlist()
+      fetchWishlist();
     }, []),
-  )
+  );
 
   const fetchWishlist = async () => {
-    setLoading(true)
+    setLoading(true);
     try {
-      const dataList = await fetchMyWishlist()
+      const dataList = await fetchMyWishlist();
       if (dataList && dataList.length >= 0) {
         const mapped = dataList.map((item: any) => {
-          const product = item.product ?? item.Product ?? item
+          const product = item.product ?? item.Product ?? item;
           return {
             wishlistId: item.id ?? item.Id,
             id: product.id ?? product.Id ?? item.product_id ?? item.ProductId,
@@ -155,62 +196,85 @@ export default function WishListScreen() {
             image: product.image ?? item.image ?? null,
             images: product.images ?? item.images ?? [],
             unit: product.unit ?? product.weight ?? item.unit ?? '',
-          }
-        })
-        setWishlistItems(mapped)
+          };
+        });
+        setWishlistItems(mapped);
       }
-    } catch (error) {
-      console.log('fetchWishlist error:', error)
+    } catch {
+      if (__DEV__) {
+        console.warn('fetchWishlist error');
+      }
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const removeItem = async (productId: number) => {
     try {
-      const success = await toggleWishlist(productId, true)
+      const success = await toggleWishlist(productId, true);
       if (success) {
-        setWishlistItems(prev => prev.filter(item => item.id !== productId))
-        Toast.show('Removed from wishlist', { duration: Toast.durations.SHORT })
+        setWishlistItems(prev => prev.filter(item => item.id !== productId));
+        Toast.show('Removed from wishlist', {
+          duration: Toast.durations.SHORT,
+        });
       }
-    } catch (error) {
-      console.log('removeItem error:', error)
+    } catch {
+      if (__DEV__) {
+        console.warn('removeItem error');
+      }
     }
-  }
+  };
 
   const moveToCart = async (product: any) => {
     try {
-      const success = await addToApiCart(product.id, 1)
+      const success = await addToApiCart(product.id, 1);
       if (success) {
-        await removeItem(product.id)
-        Toast.show('Moved to cart 🛒', { duration: Toast.durations.SHORT })
+        await removeItem(product.id);
+        Toast.show('Moved to cart', { duration: Toast.durations.SHORT });
       } else {
-        Toast.show('Failed to add to cart', { duration: Toast.durations.SHORT })
+        Toast.show('Failed to add to cart', {
+          duration: Toast.durations.SHORT,
+        });
       }
-    } catch (error) {
-      console.log('moveToCart error:', error)
-      Toast.show('Failed to move to cart', { duration: Toast.durations.SHORT })
+    } catch {
+      if (__DEV__) {
+        console.warn('moveToCart error');
+      }
+      Toast.show('Failed to move to cart', { duration: Toast.durations.SHORT });
     }
-  }
-
-  const glassBg = isDark ? 'rgba(13, 23, 43, 0.88)' : 'rgba(255, 255, 255, 0.92)'
-  const glassBorder = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.08)'
+  };
 
   return (
-    <MovingBackground theme={isDark ? 'dark' : 'yellow'} style={{ flex: 1 }}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
+    <MovingBackground style={{ flex: 1 }}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        translucent
+        backgroundColor="transparent"
+      />
 
       {/* Header */}
-      <View style={[s.header, { paddingTop: Math.max(insets.top, 16), backgroundColor: glassBg, borderColor: glassBorder }]}>
-        <TouchableOpacity
-          style={s.backBtn}
-          onPress={() => navigation.goBack()}
-        >
-          <ArrowLeftIcon size={18} color={colors.textPrimary} />
+      <View
+        style={[
+          s.header,
+          {
+            marginTop: Math.max(insets.top + 6, 14),
+            marginHorizontal: contentPadding,
+            backgroundColor: tokens.surface.glassStrong,
+            borderColor: tokens.surface.glassBorder,
+            maxWidth: maxContentWidth,
+            alignSelf: 'center',
+            width: '92%',
+          },
+        ]}
+      >
+        <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
+          <SvkIcon name="back" size={18} color={tokens.content.primary} />
         </TouchableOpacity>
-        <Text style={[s.headerTitle, { color: colors.textPrimary }]}>Wishlist ♥</Text>
+        <Text style={[s.headerTitle, { color: tokens.content.primary }]}>
+          Saved Favorites
+        </Text>
         {wishlistItems.length > 0 ? (
-          <View style={s.countBadge}>
+          <View style={[s.countBadge, { backgroundColor: tokens.brand.gold }]}>
             <Text style={s.countText}>{wishlistItems.length}</Text>
           </View>
         ) : (
@@ -220,37 +284,71 @@ export default function WishListScreen() {
 
       {loading ? (
         <View style={s.center}>
-          <ActivityIndicator size="large" color="#2563EB" />
-          <Text style={[s.loadingText, { color: colors.textSecondary }]}>Loading wishlist…</Text>
+          <SvkLoader variant="section" size="lg" label="Loading favorites…" />
         </View>
       ) : (
         <FlatList
+          key={`wish-${gridColumns}`}
           data={wishlistItems}
-          keyExtractor={item => item.id.toString()}
-          numColumns={2}
-          columnWrapperStyle={wishlistItems.length > 0 ? { gap: GUTTER } : undefined}
-          contentContainerStyle={[s.listContent, { paddingBottom: insets.bottom + 110 }]}
+          keyExtractor={item => String(item.id)}
+          numColumns={gridColumns}
+          columnWrapperStyle={
+            wishlistItems.length > 0 ? { gap: GUTTER } : undefined
+          }
+          contentContainerStyle={[
+            s.listContent,
+            {
+              paddingHorizontal: contentPadding,
+              paddingBottom: insets.bottom + 115,
+              maxWidth: maxContentWidth,
+              alignSelf: 'center',
+              width: '100%',
+            },
+          ]}
           showsVerticalScrollIndicator={false}
           renderItem={({ item, index }) => (
-            <WishCard product={item} index={index} onRemove={removeItem} onMove={moveToCart} />
+            <WishCard
+              product={item}
+              index={index}
+              cardWidth={cardWidth}
+              onRemove={removeItem}
+              onMove={moveToCart}
+            />
           )}
           ListHeaderComponent={
             wishlistItems.length > 0 ? (
-              <Text style={[s.subHeading, { color: colors.textSecondary }]}>
-                {wishlistItems.length} saved item{wishlistItems.length > 1 ? 's' : ''}
+              <Text style={[s.subHeading, { color: tokens.content.secondary }]}>
+                {wishlistItems.length} saved piece
+                {wishlistItems.length > 1 ? 's' : ''}
               </Text>
             ) : null
           }
           ListEmptyComponent={
             <View style={s.emptyState}>
               <EmptyWishlistIllustration size={160} isDark={isDark} />
-              <Text style={[s.emptyTitle, { color: colors.textPrimary }]}>Your Wishlist is Empty</Text>
-              <Text style={[s.emptySub, { color: colors.textSecondary }]}>
-                Tap the heart icon on any product to save it here for later.
+              <Text style={[s.emptyTitle, { color: tokens.content.primary }]}>
+                Your Wishlist is Empty
+              </Text>
+              <Text style={[s.emptySub, { color: tokens.content.secondary }]}>
+                Tap the heart icon on any piece you love to save it here for
+                later.
               </Text>
               <TouchableOpacity
-                style={s.emptyCtaBtn}
-                onPress={() => navigation.navigate('Home')}
+                style={[
+                  s.emptyCtaBtn,
+                  { backgroundColor: tokens.brand.primary },
+                ]}
+                onPress={() => {
+                  const routeNames = navigation.getState?.()?.routeNames;
+                  if (
+                    Array.isArray(routeNames) &&
+                    routeNames.includes('HomeTab')
+                  ) {
+                    navigation.navigate('HomeTab');
+                  } else {
+                    navigation.navigate('Home', { screen: 'HomeTab' });
+                  }
+                }}
                 activeOpacity={0.85}
               >
                 <Text style={s.emptyCtaText}>Start Exploring →</Text>
@@ -260,7 +358,7 @@ export default function WishListScreen() {
         />
       )}
     </MovingBackground>
-  )
+  );
 }
 
 const s = StyleSheet.create({
@@ -268,15 +366,13 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 14,
-    marginHorizontal: 16,
-    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     borderRadius: 22,
-    borderWidth: 1.5,
-    shadowColor: '#2563EB',
+    borderWidth: 1.2,
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.14,
+    shadowOpacity: 0.12,
     shadowRadius: 12,
     elevation: 6,
   },
@@ -287,29 +383,37 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  headerTitle: { fontWeight: '800', fontSize: 18, letterSpacing: 0.3 },
+  headerTitle: { fontWeight: '800', fontSize: 18, letterSpacing: 0.2 },
   countBadge: {
     borderRadius: 12,
     minWidth: 26,
     height: 26,
-    backgroundColor: '#F6C453',
     paddingHorizontal: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
   countText: { fontWeight: '900', fontSize: 11.5, color: '#050816' },
-
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10, padding: 32 },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+    padding: 32,
+  },
   loadingText: { fontSize: 14, fontWeight: '700' },
-
-  listContent: { paddingHorizontal: 16, paddingTop: 14, gap: GUTTER },
-  subHeading: { fontWeight: '800', fontSize: 13, marginBottom: 12, textTransform: 'uppercase', letterSpacing: 0.5 },
-
+  listContent: { paddingTop: 14, gap: GUTTER },
+  subHeading: {
+    fontWeight: '800',
+    fontSize: 12.5,
+    marginBottom: 8,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
   card: {
-    borderWidth: 1.5,
+    borderWidth: 1.2,
     borderRadius: 22,
     padding: 10,
-    shadowColor: '#2563EB',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.12,
     shadowRadius: 10,
@@ -323,7 +427,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
   },
   img: { width: '100%', height: '100%' },
-  fallback: { fontSize: 40, fontWeight: '800' },
+  fallback: { fontSize: 38, fontWeight: '800' },
   heartBtn: {
     position: 'absolute',
     top: 8,
@@ -333,13 +437,8 @@ const s = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
     elevation: 3,
   },
-
   name: {
     fontWeight: '700',
     fontSize: 12.5,
@@ -347,42 +446,48 @@ const s = StyleSheet.create({
     lineHeight: 16,
     height: 32,
   },
-  price: { fontWeight: '900', fontSize: 15, marginTop: 4 },
-
-  addBtn: {
-    marginTop: 10,
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
+  price: { fontWeight: '900', fontSize: 15, marginTop: 4, marginBottom: 8 },
   addBtnInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 36,
     gap: 6,
+    paddingVertical: 9,
     borderRadius: 14,
   },
-  addBtnText: { fontWeight: '900', fontSize: 12, color: '#050816' },
-
-  emptyState: { alignItems: 'center', paddingTop: 40, paddingHorizontal: 32 },
-  emptyTitle: { fontSize: 19, fontWeight: '800', marginTop: 14, marginBottom: 6 },
-  emptySub: {
-    fontSize: 13,
+  addBtnText: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#050816',
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 50,
+    paddingHorizontal: 24,
+  },
+  emptyTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    marginTop: 14,
     textAlign: 'center',
-    lineHeight: 19,
-    marginBottom: 20,
+  },
+  emptySub: {
+    fontSize: 13.5,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 20,
     maxWidth: 280,
   },
   emptyCtaBtn: {
-    borderRadius: 20,
-    backgroundColor: '#2563EB',
+    marginTop: 20,
     paddingHorizontal: 24,
     paddingVertical: 12,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
+    borderRadius: 16,
   },
-  emptyCtaText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
-})
+  emptyCtaText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+});

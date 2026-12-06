@@ -35,7 +35,7 @@ export interface RolePermissionItem {
  */
 export const fetchUserRolePermissions = async (
   overrideRoleId?: number,
-  overrideUserId?: number
+  overrideUserId?: number,
 ): Promise<RolePermissionItem[]> => {
   try {
     const stored = await getAsyncData('user');
@@ -44,7 +44,11 @@ export const fetchUserRolePermissions = async (
       overrideRoleId ??
       userObj?.roleId ??
       userObj?.role_id ??
-      (userObj?.userType === 'Customer' || userObj?.role === 'Customer' || !userObj?.roleId ? 8 : userObj?.roleId);
+      (userObj?.userType === 'Customer' ||
+      userObj?.role === 'Customer' ||
+      !userObj?.roleId
+        ? 8
+        : userObj?.roleId);
 
     const userId = overrideUserId ?? userObj?.id ?? userObj?.Id ?? userObj?._id;
 
@@ -53,7 +57,9 @@ export const fetchUserRolePermissions = async (
     // 1. Try global with user_id
     if (userId) {
       try {
-        response = await getData(`/role-access?level=global&role_id=${roleId}&user_id=${userId}`);
+        response = await getData(
+          `/role-access?level=global&role_id=${roleId}&user_id=${userId}`,
+        );
       } catch {
         // Fallback to role_id only
       }
@@ -86,7 +92,11 @@ export const fetchUserRolePermissions = async (
       }
     }
 
-    const data = response?.data?.data || response?.data?.permissions || response?.data || [];
+    const data =
+      response?.data?.data ||
+      response?.data?.permissions ||
+      response?.data ||
+      [];
     if (Array.isArray(data) && data.length > 0) {
       await setAsyncData('role_permissions', data);
       return data;
@@ -94,8 +104,7 @@ export const fetchUserRolePermissions = async (
 
     const cached = await getAsyncData('role_permissions');
     return Array.isArray(cached) ? cached : [];
-  } catch (error) {
-    console.log('[PermissionHelper] fetchUserRolePermissions error:', error);
+  } catch {
     const cached = await getAsyncData('role_permissions');
     return Array.isArray(cached) ? cached : [];
   }
@@ -107,7 +116,7 @@ export const fetchUserRolePermissions = async (
 export const hasMenuPermission = (
   permissions: RolePermissionItem[] | null | undefined,
   menuNameOrPath: string,
-  action: string = 'READ'
+  action: string = 'READ',
 ): boolean => {
   if (!permissions || !Array.isArray(permissions) || permissions.length === 0) {
     // If no permissions loaded yet, default to allowing unless explicitly known
@@ -117,7 +126,7 @@ export const hasMenuPermission = (
   const target = menuNameOrPath.toLowerCase().trim().replace(/^\/+/, '');
   const actTarget = action.toUpperCase();
 
-  return permissions.some((item) => {
+  return permissions.some(item => {
     const menu = item.permission?.menu || item.menu;
     if (!menu) return false;
 
@@ -133,9 +142,17 @@ export const hasMenuPermission = (
     if (!isMenuMatch) return false;
 
     // Check action
-    const itemAction = (item.permission?.action || item.action || 'READ').toUpperCase();
-    if (itemAction === 'ALL' || itemAction === '*' || itemAction === 'FULL') return true;
+    const itemAction = (
+      item.permission?.action ||
+      item.action ||
+      'READ'
+    ).toUpperCase();
+    if (itemAction === 'ALL' || itemAction === '*' || itemAction === 'FULL')
+      return true;
 
-    return itemAction === actTarget || (actTarget === 'READ' && itemAction === 'READ');
+    return (
+      itemAction === actTarget ||
+      (actTarget === 'READ' && itemAction === 'READ')
+    );
   });
 };

@@ -7,11 +7,9 @@ import {
   StatusBar,
   StyleSheet,
   ScrollView,
-  Image,
-  Dimensions,
   Pressable,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   fetchProductsByCategory,
@@ -24,23 +22,29 @@ import {
   toggleWishlist,
 } from '../../../shared/services/main-service';
 import Toast from 'react-native-root-toast';
-import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
 import { useTabBar } from '../../../shared/context/TabBarContext';
-import ApiProductDetailModal, { ApiProductDetail } from '../../elements/ApiProductDetailModal';
+import ApiProductDetailModal, {
+  ApiProductDetail,
+} from '../../elements/ApiProductDetailModal';
 import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Path, Circle } from 'react-native-svg';
-import { useTheme } from '../../../hooks/useTheme';
+import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
-import { SvkIcon } from '../../../design-system/icons/SvkIcon';
+import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
 import { SkeletonState } from '../../../design-system/components/SkeletonState';
 import { EmptyState } from '../../../design-system/components/EmptyState';
+import { MovingBackground } from '../../elements/MovingBackground';
+import {
+  FadeInSlideView,
+  ScalePressable,
+  ThemeTogglePill,
+} from '../../../design-system/components/AnimatedPrimitives';
 import { TYPOGRAPHY } from '../../../design-system/tokens/typography';
 import { SPACING } from '../../../design-system/tokens/spacing';
-import { buildImageUrl, getFallbackImage } from '../../../shared/utils/imageHelper';
+import {
+  buildImageUrl,
+  getFallbackImage,
+} from '../../../shared/utils/imageHelper';
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
-
-const { width: W } = Dimensions.get('window');
-const SIDEBAR_WIDTH = 76;
 
 type ApiProduct = {
   id: number;
@@ -59,151 +63,210 @@ type ApiProduct = {
 type SortKey = 'default' | 'price_lh' | 'price_hl' | 'stock';
 
 const FILTER_CHIPS = [
-  { key: 'default', label: '↕ All' },
-  { key: 'stock', label: '⚡ In Stock' },
+  { key: 'default', label: 'All' },
+  { key: 'stock', label: 'In Stock' },
   { key: 'price_lh', label: 'Price: Low' },
   { key: 'price_hl', label: 'Price: High' },
 ];
 
-const CATEGORY_EMOJIS: Record<string, string> = {
-  Electronics: '⚡',
-  Fashion: '👗',
-  Home: '🏡',
-  Beauty: '🧴',
-  Sports: '⚽',
-  Automotive: '🚗',
-  Groceries: '🥦',
-  Beverages: '🥤',
+const CATEGORY_ICONS: Record<string, SvkIconName> = {
+  Electronics: 'navigationRider',
+  Fashion: 'crown',
+  Home: 'home',
+  Beauty: 'sparkles',
+  Sports: 'star',
+  Automotive: 'truck',
+  Groceries: 'bag',
+  Beverages: 'gift',
 };
 
-const ProductCard = React.memo(({
-  item,
-  qty,
-  isWished,
-  cardWidth,
-  onAdd,
-  onIncrease,
-  onDecrease,
-  onPress,
-  onToggleWishlist,
-}: {
-  item: ApiProduct;
-  qty: number;
-  isWished: boolean;
-  cardWidth: number;
-  onAdd: (id: number) => void;
-  onIncrease: (id: number) => void;
-  onDecrease: (id: number) => void;
-  onPress: (id: number) => void;
-  onToggleWishlist: (id: number) => void;
-}) => {
-  const { tokens, isDark } = useTheme();
-  const initialImg = buildImageUrl(item.image, item.name, 'product');
-  const [imgSrc, setImgSrc] = useState(initialImg);
+const ProductCard = React.memo(
+  ({
+    item,
+    qty,
+    isWished,
+    cardWidth,
+    onAdd,
+    onIncrease,
+    onDecrease,
+    onPress,
+    onToggleWishlist,
+  }: {
+    item: ApiProduct;
+    qty: number;
+    isWished: boolean;
+    cardWidth: number;
+    onAdd: (id: number) => void;
+    onIncrease: (id: number) => void;
+    onDecrease: (id: number) => void;
+    onPress: (id: number) => void;
+    onToggleWishlist: (id: number) => void;
+  }) => {
+    const { tokens, isDark } = useTheme();
+    const initialImg = buildImageUrl(item.image, item.name, 'product');
+    const [imgSrc, setImgSrc] = useState(initialImg);
 
-  useEffect(() => {
-    setImgSrc(buildImageUrl(item.image, item.name, 'product'));
-  }, [item.image, item.name]);
+    useEffect(() => {
+      setImgSrc(buildImageUrl(item.image, item.name, 'product'));
+    }, [item.image, item.name]);
 
-  const inStock = (item.stock_in_hand ?? 1) > 0;
-  const price = parseFloat(item.price) || 0;
-  const mrp = parseFloat(item.compare_at_price || item.mrp) || 0;
-  const discount = mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
+    const inStock = (item.stock_in_hand ?? 1) > 0;
+    const price = parseFloat(item.price) || 0;
+    const mrp = parseFloat(item.compare_at_price || item.mrp) || 0;
+    const discount =
+      mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
 
-  return (
-    <View
-      style={[
-        cardStyles.root,
-        {
-          width: cardWidth,
-          backgroundColor: tokens.surface.card,
-          borderColor: tokens.border.default,
-        },
-      ]}
-    >
-      <View style={{ position: 'relative' }}>
-        <TouchableOpacity activeOpacity={0.88} onPress={() => onPress(item.id)}>
-          <View style={[cardStyles.imgBox, { backgroundColor: isDark ? '#1E293B' : '#F8FAFC' }]}>
-            {discount > 0 && (
-              <View style={cardStyles.discountBadge}>
-                <Text style={cardStyles.discountText}>{discount}% OFF</Text>
-              </View>
-            )}
-            <BlurhashImage
-              category={item.name}
-              source={{ uri: imgSrc }}
-              style={cardStyles.img}
-              resizeMode="cover"
-              onError={() => {
-                const fallback = getFallbackImage(item.name, 'product');
-                if (imgSrc !== fallback) {
-                  setImgSrc(fallback);
-                }
-              }}
-            />
-            {!inStock && (
-              <View style={cardStyles.oosOverlay}>
-                <Text style={cardStyles.oosLabel}>Out of Stock</Text>
-              </View>
-            )}
-          </View>
-        </TouchableOpacity>
-
-        {/* Wishlist Toggle */}
-        <TouchableOpacity
-          style={[cardStyles.heartBtn, { backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.9)' }]}
-          onPress={() => onToggleWishlist(item.id)}
-          activeOpacity={0.7}
+    return (
+      <ScalePressable scaleTo={0.975} onPress={() => onPress(item.id)}>
+        <View
+          style={[
+            cardStyles.root,
+            {
+              width: cardWidth,
+              backgroundColor: tokens.surface.glassStrong,
+              borderColor: tokens.surface.glassBorder,
+            },
+          ]}
         >
-          <SvkIcon name={isWished ? 'heartFilled' : 'heart'} size={16} color={isWished ? '#EF4444' : tokens.content.tertiary} />
-        </TouchableOpacity>
-      </View>
+          <View style={{ position: 'relative' }}>
+            <View
+              style={[
+                cardStyles.imgBox,
+                { backgroundColor: isDark ? '#0A1229' : '#EEF2FA' },
+              ]}
+            >
+              {discount > 0 && (
+                <View
+                  style={[
+                    cardStyles.discountBadge,
+                    { backgroundColor: tokens.brand.gold },
+                  ]}
+                >
+                  <Text style={cardStyles.discountText}>{discount}% OFF</Text>
+                </View>
+              )}
+              <BlurhashImage
+                category={item.name}
+                source={{ uri: imgSrc }}
+                style={cardStyles.img}
+                resizeMode="cover"
+                onError={() => {
+                  const fallback = getFallbackImage(item.name, 'product');
+                  if (imgSrc !== fallback) {
+                    setImgSrc(fallback);
+                  }
+                }}
+              />
+              {!inStock && (
+                <View style={cardStyles.oosOverlay}>
+                  <Text style={cardStyles.oosLabel}>Out of Stock</Text>
+                </View>
+              )}
+            </View>
 
-      <View style={cardStyles.body}>
-        <Text style={[cardStyles.name, { color: tokens.content.primary }]} numberOfLines={2}>
-          {item.name}
-        </Text>
-        <Text style={[cardStyles.unit, { color: tokens.content.tertiary }]}>
-          {item.unit || item.weight || 'Official SVK Guarantee'}
-        </Text>
-
-        <View style={cardStyles.priceRow}>
-          <View>
-            <Text style={[cardStyles.price, { color: tokens.content.primary }]}>₹{price.toFixed(2)}</Text>
-            {mrp > price && <Text style={[cardStyles.mrp, { color: tokens.content.tertiary }]}>₹{mrp.toFixed(2)}</Text>}
+            <TouchableOpacity
+              style={[
+                cardStyles.heartBtn,
+                {
+                  backgroundColor: isDark
+                    ? 'rgba(5, 8, 22, 0.82)'
+                    : 'rgba(255, 255, 255, 0.92)',
+                  borderColor: tokens.surface.glassBorder,
+                },
+              ]}
+              onPress={() => onToggleWishlist(item.id)}
+              activeOpacity={0.7}
+            >
+              <SvkIcon
+                name={isWished ? 'heartFilled' : 'heart'}
+                size={15}
+                color={isWished ? tokens.brand.rose : tokens.content.tertiary}
+              />
+            </TouchableOpacity>
           </View>
 
-          {inStock && (
-            qty === 0 ? (
-              <TouchableOpacity
-                style={[cardStyles.addBtn, { backgroundColor: tokens.brand.primary }]}
-                onPress={() => onAdd(item.id)}
-                activeOpacity={0.85}
-              >
-                <Text style={cardStyles.addTxt}>ADD</Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={[cardStyles.stepper, { backgroundColor: tokens.brand.primary }]}>
-                <TouchableOpacity style={cardStyles.stepBtn} onPress={() => onDecrease(item.id)}>
-                  <Text style={cardStyles.stepTxt}>−</Text>
-                </TouchableOpacity>
-                <Text style={cardStyles.stepQty}>{qty}</Text>
-                <TouchableOpacity style={cardStyles.stepBtn} onPress={() => onIncrease(item.id)}>
-                  <Text style={cardStyles.stepTxt}>+</Text>
-                </TouchableOpacity>
-              </View>
-            )
-          )}
-        </View>
-      </View>
-    </View>
-  );
-});
+          <View style={cardStyles.body}>
+            <Text
+              style={[cardStyles.name, { color: tokens.content.primary }]}
+              numberOfLines={2}
+            >
+              {item.name}
+            </Text>
+            <Text
+              style={[cardStyles.unit, { color: tokens.content.tertiary }]}
+              numberOfLines={1}
+            >
+              {item.unit || item.weight || 'SVK Certified'}
+            </Text>
 
-export const CategoryScreen = () => {
+            <View style={cardStyles.priceRow}>
+              <View>
+                <Text
+                  style={[cardStyles.price, { color: tokens.content.brand }]}
+                >
+                  ₹{price.toFixed(2)}
+                </Text>
+                {mrp > price && (
+                  <Text
+                    style={[cardStyles.mrp, { color: tokens.content.tertiary }]}
+                  >
+                    ₹{mrp.toFixed(2)}
+                  </Text>
+                )}
+              </View>
+
+              {inStock &&
+                (qty === 0 ? (
+                  <TouchableOpacity
+                    style={[
+                      cardStyles.addBtn,
+                      { backgroundColor: tokens.brand.primary },
+                    ]}
+                    onPress={() => onAdd(item.id)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={cardStyles.addTxt}>ADD</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View
+                    style={[
+                      cardStyles.stepper,
+                      { backgroundColor: tokens.brand.primary },
+                    ]}
+                  >
+                    <TouchableOpacity
+                      style={cardStyles.stepBtn}
+                      onPress={() => onDecrease(item.id)}
+                    >
+                      <SvkIcon name="minus" size={12} color="#FFFFFF" />
+                    </TouchableOpacity>
+                    <Text style={cardStyles.stepQty}>{qty}</Text>
+                    <TouchableOpacity
+                      style={cardStyles.stepBtn}
+                      onPress={() => onIncrease(item.id)}
+                    >
+                      <SvkIcon name="plus" size={12} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+            </View>
+          </View>
+        </View>
+      </ScalePressable>
+    );
+  },
+);
+
+export const CategoryScreen = ({ route }: any) => {
   const insets = useSafeAreaInsets();
   const { tokens, isDark } = useTheme();
-  const { width: screenWidth, gridColumns } = useResponsive();
+  const {
+    width: screenWidth,
+    isTablet,
+    maxContentWidth,
+    cellWidth,
+    contentPadding,
+  } = useResponsive();
   const navigation = useNavigation<any>();
   const { showTabBar } = useTabBar();
 
@@ -213,25 +276,47 @@ export const CategoryScreen = () => {
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [sort, setSort] = useState<SortKey>('default');
   const [cartItems, setCartItems] = useState<any[]>([]);
-  const [wishlistProductIds, setWishlistProductIds] = useState<Set<number>>(new Set());
+  const [wishlistProductIds, setWishlistProductIds] = useState<Set<number>>(
+    new Set(),
+  );
 
   const [detailVisible, setDetailVisible] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailProduct, setDetailProduct] = useState<ApiProductDetail | null>(null);
+  const [detailProduct, setDetailProduct] = useState<ApiProductDetail | null>(
+    null,
+  );
 
-  const productAreaWidth = screenWidth - SIDEBAR_WIDTH;
-  const cardWidth = (productAreaWidth - SPACING.md * 2 - SPACING.xs) / Math.max(1, gridColumns - 1);
+  const sidebarWidth = isTablet ? 116 : 78;
+  const productAreaWidth = screenWidth - sidebarWidth;
+  const productCols =
+    productAreaWidth >= 680 ? 4 : productAreaWidth >= 430 ? 3 : 2;
+  const cardWidth = cellWidth(productAreaWidth, productCols, SPACING.sm, 8);
+  const floatingBarMaxWidth = Math.min(screenWidth - 32, maxContentWidth);
 
   const loadCategories = useCallback(async () => {
     try {
       const cats = await fetchCategories();
       const filtered = cats.filter((c: any) => c.status !== false);
       setAllCategories(filtered);
-      setActiveCategory((prev: any) => prev ?? filtered[0] ?? null);
-    } catch (e) {
-      console.log('loadCategories error:', e);
+
+      const paramCat = route?.params?.category;
+      const paramCatId = route?.params?.categoryId;
+      if (paramCat) {
+        setActiveCategory(paramCat);
+      } else if (paramCatId) {
+        const match = filtered.find(
+          (c: any) => Number(c.id) === Number(paramCatId),
+        );
+        setActiveCategory(match ?? filtered[0] ?? null);
+      } else {
+        setActiveCategory((prev: any) => prev ?? filtered[0] ?? null);
+      }
+    } catch {
+      if (__DEV__) {
+        console.warn('loadCategories error');
+      }
     }
-  }, []);
+  }, [route?.params?.category, route?.params?.categoryId]);
 
   const loadCart = useCallback(async () => {
     try {
@@ -239,7 +324,13 @@ export const CategoryScreen = () => {
       if (raw) {
         const mapped = raw.map((rawItem: any) => {
           const product = rawItem.product ?? rawItem.Product ?? rawItem;
-          const prodId = Number(product.id ?? product.Id ?? rawItem.product_id ?? rawItem.ProductId ?? rawItem.id);
+          const prodId = Number(
+            product.id ??
+              product.Id ??
+              rawItem.product_id ??
+              rawItem.ProductId ??
+              rawItem.id,
+          );
           return {
             cartItemId: rawItem.id ?? rawItem.Id,
             id: prodId,
@@ -250,8 +341,10 @@ export const CategoryScreen = () => {
         });
         setCartItems(mapped);
       }
-    } catch (e) {
-      console.log('loadCart error:', e);
+    } catch {
+      if (__DEV__) {
+        console.warn('loadCart error');
+      }
     }
   }, []);
 
@@ -261,12 +354,20 @@ export const CategoryScreen = () => {
       if (dataList) {
         const ids = dataList.map((item: any) => {
           const product = item.product ?? item.Product ?? item;
-          return Number(product.id ?? product.Id ?? item.product_id ?? item.ProductId ?? item.id);
+          return Number(
+            product.id ??
+              product.Id ??
+              item.product_id ??
+              item.ProductId ??
+              item.id,
+          );
         });
         setWishlistProductIds(new Set(ids));
       }
-    } catch (e) {
-      console.log('loadWishlist error:', e);
+    } catch {
+      if (__DEV__) {
+        console.warn('loadWishlist error');
+      }
     }
   }, []);
 
@@ -276,14 +377,17 @@ export const CategoryScreen = () => {
       loadCategories();
       loadCart();
       loadWishlist();
-    }, [showTabBar, loadCategories, loadCart, loadWishlist])
+    }, [showTabBar, loadCategories, loadCart, loadWishlist]),
   );
 
   const loadProducts = useCallback(async () => {
     if (!activeCategory) return;
     setLoadingProducts(true);
     try {
-      const data = await fetchProductsByCategory(activeCategory.id, activeCategory.name);
+      const data = await fetchProductsByCategory(
+        activeCategory.id,
+        activeCategory.name,
+      );
       setProducts(data);
     } finally {
       setLoadingProducts(false);
@@ -298,7 +402,7 @@ export const CategoryScreen = () => {
     async (id: number) => {
       const targetId = Number(id);
       const isWished = wishlistProductIds.has(targetId);
-      setWishlistProductIds((prev) => {
+      setWishlistProductIds(prev => {
         const next = new Set(prev);
         if (isWished) next.delete(targetId);
         else next.add(targetId);
@@ -307,10 +411,12 @@ export const CategoryScreen = () => {
 
       const success = await toggleWishlist(targetId, isWished);
       if (success) {
-        Toast.show(isWished ? 'Removed from Wishlist' : 'Added to Wishlist ♥', { duration: Toast.durations.SHORT });
+        Toast.show(isWished ? 'Removed from Wishlist' : 'Saved to Wishlist ♥', {
+          duration: Toast.durations.SHORT,
+        });
       }
     },
-    [wishlistProductIds]
+    [wishlistProductIds],
   );
 
   const handleAddToCart = async (id: number) => {
@@ -324,7 +430,7 @@ export const CategoryScreen = () => {
 
   const handleQuantityIncrease = async (id: number) => {
     const targetId = Number(id);
-    const existing = cartItems.find((c) => Number(c.id) === targetId);
+    const existing = cartItems.find(c => Number(c.id) === targetId);
     if (existing) {
       await addToApiCart(targetId, 1);
       loadCart();
@@ -333,7 +439,7 @@ export const CategoryScreen = () => {
 
   const handleQuantityDecrease = async (id: number) => {
     const targetId = Number(id);
-    const existing = cartItems.find((c) => Number(c.id) === targetId);
+    const existing = cartItems.find(c => Number(c.id) === targetId);
     if (existing) {
       if (existing.quantity === 1) {
         await removeFromApiCart(existing.cartItemId || targetId);
@@ -360,56 +466,120 @@ export const CategoryScreen = () => {
   const filteredProducts = useMemo(() => {
     let result = [...products];
     if (sort === 'stock') {
-      result = result.filter((p) => (p.stock_in_hand ?? 1) > 0);
+      result = result.filter(p => (p.stock_in_hand ?? 1) > 0);
     } else if (sort === 'price_lh') {
-      result.sort((a, b) => (parseFloat(a.price) || 0) - (parseFloat(b.price) || 0));
+      result.sort(
+        (a, b) => (parseFloat(a.price) || 0) - (parseFloat(b.price) || 0),
+      );
     } else if (sort === 'price_hl') {
-      result.sort((a, b) => (parseFloat(b.price) || 0) - (parseFloat(a.price) || 0));
+      result.sort(
+        (a, b) => (parseFloat(b.price) || 0) - (parseFloat(a.price) || 0),
+      );
     }
     return result;
   }, [products, sort]);
 
-  const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
-  const totalCartPrice = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const totalCartCount = cartItems.reduce(
+    (sum, item) => sum + item.quantity,
+    0,
+  );
+  const totalCartPrice = cartItems.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0,
+  );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: tokens.surface.base }]}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+    <MovingBackground style={styles.container}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        translucent
+        backgroundColor="transparent"
+      />
 
       {/* Header Bar */}
-      <View style={[styles.header, { backgroundColor: tokens.surface.base, borderBottomColor: tokens.border.subtle }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: Math.max(insets.top + 8, 14),
+            paddingHorizontal: contentPadding,
+            backgroundColor: tokens.surface.glassStrong,
+            borderBottomColor: tokens.surface.glassBorder,
+          },
+        ]}
+      >
         <View style={styles.headerTitleRow}>
-          <Text style={[styles.headerTitle, { color: tokens.content.primary }]}>Explore Categories</Text>
-          <Pressable onPress={() => navigation.navigate('Search')} style={styles.searchIconBtn}>
-            <SvkIcon name="search" size={20} color={tokens.content.primary} />
-          </Pressable>
+          <Text style={[styles.headerTitle, { color: tokens.content.primary }]}>
+            Explore Catalog
+          </Text>
+          <View style={styles.headerActions}>
+            <ThemeTogglePill compact />
+            <Pressable
+              onPress={() => navigation.navigate('Search')}
+              style={[
+                styles.searchIconBtn,
+                { backgroundColor: tokens.brand.primarySoft },
+              ]}
+            >
+              <SvkIcon name="search" size={18} color={tokens.brand.primary} />
+            </Pressable>
+          </View>
         </View>
       </View>
 
       {/* Main Dual-Column Body */}
       <View style={styles.mainBody}>
-        {/* Left Category Rail Sidebar */}
-        <View style={[styles.sidebar, { backgroundColor: tokens.surface.secondary, borderRightColor: tokens.border.subtle }]}>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sidebarContent}>
-            {allCategories.map((cat) => {
+        <View
+          style={[
+            styles.sidebar,
+            {
+              width: sidebarWidth,
+              backgroundColor: tokens.surface.glass,
+              borderRightColor: tokens.border.subtle,
+            },
+          ]}
+        >
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.sidebarContent}
+          >
+            {allCategories.map(cat => {
               const isActive = activeCategory?.id === cat.id;
-              const emoji = CATEGORY_EMOJIS[cat.name] || '📦';
+              const iconName: SvkIconName =
+                CATEGORY_ICONS[cat.name] || 'sparkles';
               return (
                 <TouchableOpacity
                   key={cat.id}
                   onPress={() => setActiveCategory(cat)}
                   style={[
                     styles.sidebarItem,
-                    isActive && { backgroundColor: tokens.brand.primarySoft, borderColor: tokens.brand.primary },
+                    isActive && {
+                      backgroundColor: tokens.brand.primarySoft,
+                      borderLeftColor: tokens.brand.primary,
+                    },
                   ]}
                   activeOpacity={0.8}
                 >
-                  <Text style={styles.sidebarEmoji}>{emoji}</Text>
+                  <View style={{ marginBottom: 4 }}>
+                    <SvkIcon
+                      name={iconName}
+                      size={20}
+                      color={
+                        isActive
+                          ? tokens.brand.primary
+                          : tokens.content.tertiary
+                      }
+                    />
+                  </View>
                   <Text
                     style={[
                       styles.sidebarLabel,
-                      { color: isActive ? tokens.brand.primary : tokens.content.primary },
-                      isActive && { fontWeight: '700' },
+                      {
+                        color: isActive
+                          ? tokens.content.brand
+                          : tokens.content.secondary,
+                      },
+                      isActive && { fontWeight: '800' },
                     ]}
                     numberOfLines={2}
                   >
@@ -421,35 +591,55 @@ export const CategoryScreen = () => {
           </ScrollView>
         </View>
 
-        {/* Right Category Product Panel */}
         <View style={styles.productPanel}>
-          {/* Active Category Header Banner */}
           {activeCategory && (
             <View style={styles.categoryBanner}>
-              <Text style={[styles.categoryBannerTitle, { color: tokens.content.primary }]}>
+              <Text
+                style={[
+                  styles.categoryBannerTitle,
+                  { color: tokens.content.primary },
+                ]}
+              >
                 {activeCategory.name}
               </Text>
-              <Text style={[styles.categoryBannerCount, { color: tokens.content.tertiary }]}>
-                {filteredProducts.length} Live Items Available
+              <Text
+                style={[
+                  styles.categoryBannerCount,
+                  { color: tokens.content.tertiary },
+                ]}
+              >
+                {filteredProducts.length} Curated Items Available
               </Text>
 
-              {/* Filter Sort Rail */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterRail}>
-                {FILTER_CHIPS.map((chip) => (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterRail}
+              >
+                {FILTER_CHIPS.map(chip => (
                   <TouchableOpacity
                     key={chip.key}
                     onPress={() => setSort(chip.key as SortKey)}
                     style={[
                       styles.filterChip,
-                      { backgroundColor: tokens.surface.secondary, borderColor: tokens.border.default },
-                      sort === chip.key && { backgroundColor: tokens.brand.primary, borderColor: tokens.brand.primary },
+                      {
+                        backgroundColor: tokens.surface.glassStrong,
+                        borderColor: tokens.surface.glassBorder,
+                      },
+                      sort === chip.key && {
+                        backgroundColor: tokens.brand.primary,
+                        borderColor: tokens.brand.primary,
+                      },
                     ]}
                   >
                     <Text
                       style={[
                         styles.filterChipText,
-                        { color: tokens.content.primary },
-                        sort === chip.key && { color: '#FFFFFF', fontWeight: '700' },
+                        { color: tokens.content.secondary },
+                        sort === chip.key && {
+                          color: tokens.brand.onPrimary,
+                          fontWeight: '800',
+                        },
                       ]}
                     >
                       {chip.label}
@@ -460,26 +650,30 @@ export const CategoryScreen = () => {
             </View>
           )}
 
-          {/* Product Grid / Loading / Empty */}
           {loadingProducts ? (
             <View style={styles.loadingGrid}>
-              {[1, 2, 3, 4].map((n) => (
-                <View key={n} style={{ width: cardWidth, marginBottom: 12 }}>
+              {[1, 2, 3, 4].map(n => (
+                <View key={n} style={{ width: cardWidth, marginBottom: 10 }}>
                   <SkeletonState width="100%" height={180} radius="lg" />
                 </View>
               ))}
             </View>
           ) : filteredProducts.length > 0 ? (
             <FlatList
+              key={`cat-cols-${productCols}`}
               data={filteredProducts}
-              numColumns={Math.max(1, gridColumns - 1)}
-              keyExtractor={(item) => String(item.id)}
-              contentContainerStyle={styles.gridContent}
-              renderItem={({ item }) => {
-                const cartMatch = cartItems.find((c) => c.id === item.id);
+              numColumns={productCols}
+              columnWrapperStyle={{ gap: 8 }}
+              keyExtractor={item => String(item.id)}
+              contentContainerStyle={[
+                styles.gridContent,
+                { paddingBottom: insets.bottom + 150 },
+              ]}
+              renderItem={({ item, index }) => {
+                const cartMatch = cartItems.find(c => c.id === item.id);
                 const qty = cartMatch ? cartMatch.quantity : 0;
                 const isWished = wishlistProductIds.has(item.id);
-                return (
+                const cardNode = (
                   <ProductCard
                     item={item}
                     qty={qty}
@@ -492,41 +686,70 @@ export const CategoryScreen = () => {
                     onToggleWishlist={toggleWish}
                   />
                 );
+                return index < 8 ? (
+                  <FadeInSlideView
+                    delay={index * 32}
+                    direction="up"
+                    distance={14}
+                    duration={300}
+                  >
+                    {cardNode}
+                  </FadeInSlideView>
+                ) : (
+                  cardNode
+                );
               }}
             />
           ) : (
             <EmptyState
               icon="bag"
               title="Category Currently Empty"
-              subtitle="Pull down or select another category to explore our collection."
+              subtitle="Select another category to explore our curated collection."
             />
           )}
         </View>
       </View>
 
-      {/* Floating Glassmorphic Cart Bar */}
       {totalCartCount > 0 && (
-        <View style={[styles.floatingCartBar, { bottom: Math.max(insets.bottom + 76, 86) }]}>
-          <LinearGradient colors={['#2563EB', '#1D4ED8']} style={styles.floatingCartGradient}>
-            <View>
-              <Text style={styles.floatingCartQty}>{totalCartCount} Items in Cart</Text>
-              <Text style={styles.floatingCartPrice}>₹{totalCartPrice.toFixed(2)}</Text>
-            </View>
-            <TouchableOpacity onPress={() => navigation.navigate('Cart')} style={styles.floatingCartBtn}>
-              <Text style={styles.floatingCartBtnText}>View Cart →</Text>
-            </TouchableOpacity>
-          </LinearGradient>
+        <View
+          style={[
+            styles.floatingCartBarWrap,
+            { bottom: Math.max(insets.bottom + 76, 86) },
+          ]}
+        >
+          <View
+            style={[styles.floatingCartBar, { width: floatingBarMaxWidth }]}
+          >
+            <LinearGradient
+              colors={tokens.gradients.primary}
+              style={styles.floatingCartGradient}
+            >
+              <View>
+                <Text style={styles.floatingCartQty}>
+                  {totalCartCount} Items in Cart
+                </Text>
+                <Text style={styles.floatingCartPrice}>
+                  ₹{totalCartPrice.toFixed(2)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Cart')}
+                style={styles.floatingCartBtn}
+              >
+                <Text style={styles.floatingCartBtnText}>View Cart →</Text>
+              </TouchableOpacity>
+            </LinearGradient>
+          </View>
         </View>
       )}
 
-      {/* Product Detail Modal */}
       {detailProduct && (
         <ApiProductDetailModal
           visible={detailVisible}
           onClose={() => setDetailVisible(false)}
           productDetail={detailProduct}
           loading={detailLoading}
-          qty={cartItems.find((c) => c.id === detailProduct.id)?.quantity || 0}
+          qty={cartItems.find(c => c.id === detailProduct.id)?.quantity || 0}
           onAdd={() => handleAddToCart(detailProduct.id)}
           onIncrease={() => handleQuantityIncrease(detailProduct.id)}
           onDecrease={() => handleQuantityDecrease(detailProduct.id)}
@@ -536,19 +759,16 @@ export const CategoryScreen = () => {
           }}
         />
       )}
-    </SafeAreaView>
+    </MovingBackground>
   );
 };
 
 export default CategoryScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
   header: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    paddingBottom: SPACING.sm,
     borderBottomWidth: 1,
   },
   headerTitleRow: {
@@ -558,32 +778,41 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     ...TYPOGRAPHY.headingM,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   searchIconBtn: {
-    padding: SPACING.xs,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   mainBody: {
     flex: 1,
     flexDirection: 'row',
   },
   sidebar: {
-    width: SIDEBAR_WIDTH,
     borderRightWidth: 1,
   },
   sidebarContent: {
     paddingVertical: SPACING.xs,
+    paddingBottom: 120,
   },
   sidebarItem: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: SPACING.sm,
+    paddingVertical: SPACING.sm + 2,
     paddingHorizontal: 4,
     borderLeftWidth: 3,
     borderLeftColor: 'transparent',
   },
   sidebarEmoji: {
-    fontSize: 22,
+    fontSize: 20,
     marginBottom: 4,
   },
   sidebarLabel: {
@@ -591,25 +820,19 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 10.5,
   },
-  productPanel: {
-    flex: 1,
-  },
-  categoryBanner: {
-    padding: SPACING.sm,
-  },
+  productPanel: { flex: 1 },
+  categoryBanner: { padding: SPACING.sm },
   categoryBannerTitle: {
     ...TYPOGRAPHY.headingS,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   categoryBannerCount: {
     ...TYPOGRAPHY.caption,
     marginTop: 2,
   },
-  filterRail: {
-    marginTop: SPACING.xs,
-  },
+  filterRail: { marginTop: SPACING.xs },
   filterChip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 6,
     borderRadius: 14,
     borderWidth: 1,
@@ -617,6 +840,7 @@ const styles = StyleSheet.create({
   },
   filterChipText: {
     ...TYPOGRAPHY.caption,
+    fontWeight: '600',
   },
   loadingGrid: {
     flexDirection: 'row',
@@ -626,13 +850,15 @@ const styles = StyleSheet.create({
   },
   gridContent: {
     padding: SPACING.sm,
-    paddingBottom: 150,
+    gap: 8,
+  },
+  floatingCartBarWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
   },
   floatingCartBar: {
-    position: 'absolute',
-    bottom: 20,
-    left: 16,
-    right: 16,
     borderRadius: 20,
     overflow: 'hidden',
     shadowColor: '#2563EB',
@@ -658,14 +884,14 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   floatingCartBtn: {
-    backgroundColor: '#FBBF24',
+    backgroundColor: '#F6C453',
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs + 2,
+    paddingVertical: SPACING.xs + 3,
     borderRadius: 14,
   },
   floatingCartBtnText: {
     ...TYPOGRAPHY.caption,
-    color: '#0F172A',
+    color: '#0B1220',
     fontWeight: '800',
   },
 });
@@ -673,17 +899,17 @@ const styles = StyleSheet.create({
 const cardStyles = StyleSheet.create({
   root: {
     borderRadius: 20,
-    borderWidth: 1.5,
+    borderWidth: 1.2,
     overflow: 'hidden',
-    marginBottom: SPACING.xs,
-    shadowColor: '#2563EB',
+    marginBottom: 4,
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.1,
     shadowRadius: 10,
     elevation: 4,
   },
   imgBox: {
-    height: 124,
+    height: 118,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -691,22 +917,14 @@ const cardStyles = StyleSheet.create({
     borderTopRightRadius: 18,
     overflow: 'hidden',
   },
-  img: {
-    width: '100%',
-    height: '100%',
-  },
+  img: { width: '100%', height: '100%' },
   discountBadge: {
     position: 'absolute',
     top: 6,
     left: 6,
-    backgroundColor: '#F6C453',
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 8,
-    shadowColor: '#F6C453',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
     elevation: 3,
   },
   discountText: {
@@ -717,7 +935,7 @@ const cardStyles = StyleSheet.create({
   },
   oosOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(5, 8, 22, 0.82)',
+    backgroundColor: 'rgba(5, 8, 22, 0.80)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -734,18 +952,11 @@ const cardStyles = StyleSheet.create({
     height: 28,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
     elevation: 2,
   },
-  body: {
-    padding: 10,
-  },
+  body: { padding: 10 },
   name: {
     ...TYPOGRAPHY.caption,
     fontWeight: '700',
@@ -777,10 +988,6 @@ const cardStyles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 12,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
     elevation: 3,
   },
   addTxt: {
@@ -795,14 +1002,8 @@ const cardStyles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 3,
   },
-  stepBtn: {
-    paddingHorizontal: 4,
-  },
-  stepTxt: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '900',
-  },
+  stepBtn: { paddingHorizontal: 4 },
+  stepTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
   stepQty: {
     color: '#FFFFFF',
     fontSize: 12,

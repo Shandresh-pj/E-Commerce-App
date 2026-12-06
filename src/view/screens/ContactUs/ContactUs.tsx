@@ -1,60 +1,97 @@
-import React, { useState } from 'react'
+import React, { useState } from 'react';
 import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
   Alert,
-  ActivityIndicator,
   StatusBar,
   StyleSheet,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { useForm, Controller } from 'react-hook-form'
-import { useNavigation } from '@react-navigation/native'
-import { postData } from '../../../shared/services/main-service'
-import LinearGradient from 'react-native-linear-gradient'
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useForm, Controller } from 'react-hook-form';
+import { postData } from '../../../shared/services/main-service';
+import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
+import { MovingBackground } from '../../elements/MovingBackground';
+import AppHeader from '../../elements/AppHeader';
+import { SvkIcon } from '../../../design-system/icons/SvkIcon';
+import {
+  FadeInSlideView,
+  ShimmerButton,
+} from '../../../design-system/components/AnimatedPrimitives';
 
 interface ContactFormInputs {
-  name: string
-  email: string
-  mobile: string
-  city: string
-  pincode: string
-  message: string
+  name: string;
+  email: string;
+  mobile: string;
+  city: string;
+  pincode: string;
+  message: string;
 }
 
-const GlassField = ({ label, name, control, errors, rules, placeholder, keyboardType, autoCapitalize, maxLength }: any) => (
-  <View style={s.fieldWrap}>
-    <Text style={s.label}>{label}</Text>
-    <Controller
-      control={control}
-      name={name}
-      rules={rules}
-      render={({ field: { onChange, onBlur, value } }) => (
-        <TextInput
-          style={[s.input, errors[name] && s.inputError]}
-          placeholder={placeholder}
-          placeholderTextColor="#9a9a9a"
-          onBlur={onBlur}
-          onChangeText={onChange}
-          value={value}
-          keyboardType={keyboardType}
-          autoCapitalize={autoCapitalize}
-          maxLength={maxLength}
-        />
+const GlassField = ({
+  label,
+  name,
+  control,
+  errors,
+  rules,
+  placeholder,
+  keyboardType,
+  autoCapitalize,
+  maxLength,
+}: any) => {
+  const { isDark, tokens } = useTheme();
+  const inputBg = isDark ? 'rgba(10, 18, 41, 0.85)' : '#F1F5FC';
+
+  return (
+    <View style={s.fieldWrap}>
+      <Text style={[s.label, { color: tokens.content.secondary }]}>
+        {label}
+      </Text>
+      <Controller
+        control={control}
+        name={name}
+        rules={rules}
+        render={({ field: { onChange, onBlur, value } }) => (
+          <TextInput
+            style={[
+              s.input,
+              {
+                backgroundColor: inputBg,
+                borderColor: errors[name]
+                  ? tokens.semantic.error
+                  : tokens.border.default,
+                color: tokens.content.primary,
+              },
+            ]}
+            placeholder={placeholder}
+            placeholderTextColor={tokens.content.tertiary}
+            onBlur={onBlur}
+            onChangeText={onChange}
+            value={value}
+            keyboardType={keyboardType}
+            autoCapitalize={autoCapitalize}
+            maxLength={maxLength}
+          />
+        )}
+      />
+      {errors[name] && (
+        <Text style={[s.errorText, { color: tokens.semantic.error }]}>
+          {errors[name].message}
+        </Text>
       )}
-    />
-    {errors[name] && <Text style={s.errorText}>{errors[name].message}</Text>}
-  </View>
-)
+    </View>
+  );
+};
 
 export default function ContactUs() {
-  const [isLoading, setIsLoading] = useState(false)
-  const navigation = useNavigation()
+  const insets = useSafeAreaInsets();
+  const { isDark, tokens } = useTheme();
+  const { formMaxWidth, contentPadding } = useResponsive();
+  const [isLoading, setIsLoading] = useState(false);
 
   const {
     control,
@@ -62,76 +99,105 @@ export default function ContactUs() {
     formState: { errors },
     reset,
   } = useForm<ContactFormInputs>({
-    defaultValues: { name: '', email: '', mobile: '', city: '', pincode: '', message: '' },
-  })
+    defaultValues: {
+      name: '',
+      email: '',
+      mobile: '',
+      city: '',
+      pincode: '',
+      message: '',
+    },
+  });
 
   const onSubmit = async (data: ContactFormInputs) => {
-    setIsLoading(true)
+    setIsLoading(true);
     const payload = {
       Name: data.name,
       Email: data.email,
       Phone: data.mobile,
       Subject: `${data.city} - ${data.pincode}`,
       Message: data.message,
-    }
+    };
     try {
-      const response: any = await postData('/ContactUs/Add', payload)
-      if (response.status == 200) {
-        Alert.alert('Success', 'Your message has been sent successfully!')
-        reset()
+      const response: any = await postData('/ContactUs/Add', payload);
+      if (response?.status === 200) {
+        Alert.alert('Success', 'Your message has been sent successfully!');
+        reset();
       } else {
-        Alert.alert('Error', response.message || 'Something went wrong.')
+        Alert.alert('Error', response.message || 'Something went wrong.');
       }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to connect. Please check your internet.')
+    } catch {
+      Alert.alert('Error', 'Failed to connect. Please check your internet.');
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
+
+  const inputBg = isDark ? 'rgba(10, 18, 41, 0.85)' : '#F1F5FC';
 
   return (
-    <LinearGradient
-      colors={['#F4F5F0', '#FFFCE8', '#E9EDEE']}
-      locations={[0, 0.4, 1]}
-      style={s.root}
-    >
-      <StatusBar barStyle="dark-content" backgroundColor="rgba(255,255,255,0.55)" />
-      <SafeAreaView style={s.safe} edges={[]}>
-        {/* Glass Header */}
-        <View style={s.header}>
-          <TouchableOpacity
-            style={s.backBtn}
-            onPress={() => (navigation as any).goBack()}
-          >
-            <Text style={s.backArrow}>←</Text>
-          </TouchableOpacity>
-          <Text style={s.headerTitle}>Contact Us</Text>
-        </View>
+    <MovingBackground style={s.root}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent
+      />
 
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+      <AppHeader
+        title="Concierge Support"
+        subtitle="We're here whenever you need us"
+      />
+
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+      >
+        <ScrollView
+          contentContainerStyle={[
+            s.scrollContent,
+            {
+              paddingHorizontal: contentPadding,
+              paddingBottom: insets.bottom + 36,
+              maxWidth: formMaxWidth,
+              alignSelf: 'center',
+              width: '100%',
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          <ScrollView
-            contentContainerStyle={s.scrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
-            {/* Hero */}
-            <View style={s.hero}>
-              <View style={s.heroIconBox}>
-                <Text style={{ fontSize: 36 }}>💬</Text>
-              </View>
-              <Text style={s.heroTitle}>Get in Touch</Text>
-              <Text style={s.heroSub}>
-                Contact us about anything related to our services.{'\n'}
-                We'll get back to you as soon as possible.
-              </Text>
+          <FadeInSlideView delay={50} style={s.hero}>
+            <View
+              style={[
+                s.heroIconBox,
+                {
+                  backgroundColor: tokens.brand.goldSoft,
+                  borderColor: tokens.border.gold,
+                },
+              ]}
+            >
+              <SvkIcon name="phone" size={30} color={tokens.content.gold} />
             </View>
+            <Text style={[s.heroTitle, { color: tokens.content.primary }]}>
+              Get in Touch
+            </Text>
+            <Text style={[s.heroSub, { color: tokens.content.secondary }]}>
+              Reach out about anything related to your orders or experiences. We
+              respond promptly with care.
+            </Text>
+          </FadeInSlideView>
 
-            {/* Form Card */}
-            <View style={s.formCard}>
+          <FadeInSlideView delay={110}>
+            <View
+              style={[
+                s.formCard,
+                {
+                  backgroundColor: tokens.surface.glassStrong,
+                  borderColor: tokens.surface.glassBorder,
+                },
+              ]}
+            >
               <GlassField
                 label="Name"
                 name="name"
@@ -204,18 +270,29 @@ export default function ContactUs() {
                 </View>
               </View>
 
-              {/* Message */}
               <View style={s.fieldWrap}>
-                <Text style={s.label}>Message</Text>
+                <Text style={[s.label, { color: tokens.content.secondary }]}>
+                  Message
+                </Text>
                 <Controller
                   control={control}
                   name="message"
                   rules={{ required: 'Message is required' }}
                   render={({ field: { onChange, onBlur, value } }) => (
                     <TextInput
-                      style={[s.input, s.textArea, errors.message && s.inputError]}
+                      style={[
+                        s.input,
+                        s.textArea,
+                        {
+                          backgroundColor: inputBg,
+                          borderColor: errors.message
+                            ? tokens.semantic.error
+                            : tokens.border.default,
+                          color: tokens.content.primary,
+                        },
+                      ]}
                       placeholder="Enter your message"
-                      placeholderTextColor="#9a9a9a"
+                      placeholderTextColor={tokens.content.tertiary}
                       onBlur={onBlur}
                       onChangeText={onChange}
                       value={value}
@@ -226,157 +303,72 @@ export default function ContactUs() {
                   )}
                 />
                 {errors.message && (
-                  <Text style={s.errorText}>{errors.message.message}</Text>
+                  <Text style={[s.errorText, { color: tokens.semantic.error }]}>
+                    {errors.message.message}
+                  </Text>
                 )}
               </View>
 
-              <TouchableOpacity
-                style={[s.sendBtn, isLoading && s.sendBtnLoading]}
+              <ShimmerButton
+                title="Send Message"
+                variant={isDark ? 'champagne' : 'sapphire'}
+                loading={isLoading}
                 onPress={handleSubmit(onSubmit)}
-                activeOpacity={0.85}
-                disabled={isLoading}
-              >
-                {isLoading ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={s.sendBtnText}>Send Message</Text>
-                )}
-              </TouchableOpacity>
+                style={{ marginTop: 6 }}
+              />
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </LinearGradient>
-  )
+          </FadeInSlideView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </MovingBackground>
+  );
 }
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  safe: { flex: 1 },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.55)',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#ECECEA',
-    gap: 10,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    backgroundColor: 'rgba(255,255,255,0.34)',
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  backArrow: { fontSize: 17, color: '#141414' },
-  headerTitle: {
-    flex: 1,
-    fontSize: 19,
-    fontFamily: 'DMSans-Bold',
-    color: '#141414',
-  },
-
-  scrollContent: { paddingBottom: 40 },
-
+  scrollContent: { paddingTop: 6 },
   hero: {
     alignItems: 'center',
-    paddingVertical: 28,
-    paddingHorizontal: 24,
+    paddingVertical: 20,
+    paddingHorizontal: 16,
   },
   heroIconBox: {
-    width: 80,
-    height: 80,
-    backgroundColor: 'rgba(255,255,255,0.5)',
-    borderRadius: 26,
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    borderWidth: 1.2,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 14,
-    shadowColor: '#1F1C14',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.09,
-    shadowRadius: 22,
-    elevation: 4,
   },
-  heroTitle: {
-    fontSize: 22,
-    fontFamily: 'DMSans-Bold',
-    color: '#141414',
-    marginBottom: 8,
-  },
-  heroSub: {
-    fontSize: 13,
-    fontFamily: 'DMSans-Regular',
-    color: '#8a8a8a',
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-
+  heroTitle: { fontSize: 22, fontWeight: '800', marginBottom: 6 },
+  heroSub: { fontSize: 13, textAlign: 'center', lineHeight: 19, maxWidth: 320 },
   formCard: {
-    marginHorizontal: 14,
-    backgroundColor: 'rgba(255,255,255,0.5)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.65)',
-    borderRadius: 18,
+    borderWidth: 1.2,
+    borderRadius: 24,
     padding: 18,
-    shadowColor: '#1F1C14',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.09,
-    shadowRadius: 22,
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
     elevation: 4,
-    marginBottom: 24,
   },
-
   rowFields: { flexDirection: 'row', gap: 12 },
-
   fieldWrap: { marginBottom: 14 },
   label: {
-    fontSize: 12,
-    fontFamily: 'DMSans-Bold',
-    color: '#9a9a9a',
+    fontSize: 11.5,
+    fontWeight: '800',
     marginBottom: 6,
     textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
   input: {
-    backgroundColor: 'rgba(255,255,255,0.4)',
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.6)',
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 14,
-    fontFamily: 'DMSans-Regular',
-    color: '#141414',
   },
-  inputError: { borderColor: '#C0392B' },
   textArea: { height: 110, paddingTop: 12 },
-  errorText: {
-    fontSize: 11.5,
-    color: '#C0392B',
-    fontFamily: 'DMSans-Regular',
-    marginTop: 4,
-  },
-
-  sendBtn: {
-    backgroundColor: '#0C831F',
-    borderRadius: 16,
-    paddingVertical: 15,
-    alignItems: 'center',
-    marginTop: 6,
-    shadowColor: '#0C831F',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  sendBtnLoading: { opacity: 0.7 },
-  sendBtnText: {
-    fontSize: 15,
-    fontFamily: 'DMSans-Bold',
-    color: '#FFFFFF',
-  },
-})
+  errorText: { fontSize: 11.5, marginTop: 4 },
+});

@@ -1,189 +1,421 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  TouchableOpacity,
+  AccessibilityInfo,
+  Platform,
+  Pressable,
   StyleSheet,
-  Dimensions,
-  useWindowDimensions,
-} from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { BottomTabBarProps } from '@react-navigation/bottom-tabs'
-import LinearGradient from 'react-native-linear-gradient'
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import LinearGradient from 'react-native-linear-gradient';
 import Animated, {
-  useSharedValue,
+  Easing,
   useAnimatedStyle,
+  useSharedValue,
+  withSequence,
   withSpring,
-} from 'react-native-reanimated'
-import { useTheme } from '../shared/context/ThemeContext'
-import {
-  HomeIcon,
-  CategoryIcon,
-  HeartIcon,
-  CartIcon,
-  UserIcon,
-} from '../view/elements/SvgIcons'
+  withTiming,
+} from 'react-native-reanimated';
+import { useTheme } from '../shared/context/ThemeContext';
+import { useResponsive } from '../hooks/useResponsive';
+import { BRAND_COLORS } from '../design-system/tokens/colors';
+import { SvkIcon, SvkIconName } from '../design-system/icons/SvkIcon';
+import { getAsyncData } from '../shared/utils/storage';
 
-const TAB_CONFIG: Record<string, { label: string; icon: React.FC<{ color: string; size?: number }> }> = {
-  HomeTab: { label: 'Home', icon: HomeIcon },
-  ProductList: { label: 'Categories', icon: CategoryIcon },
-  WishList: { label: 'Wishlist', icon: HeartIcon },
-  Cart: { label: 'Cart', icon: CartIcon },
-  AccountTab: { label: 'Profile', icon: UserIcon },
+interface TabMeta {
+  label: string;
+  icon: SvkIconName;
 }
 
-const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity)
+const TAB_CONFIG: Record<string, TabMeta> = {
+  HomeTab: { label: 'Home', icon: 'home' },
+  ProductList: { label: 'Catalog', icon: 'categories' },
+  WishList: { label: 'Wishlist', icon: 'wishlist' },
+  Cart: { label: 'Cart', icon: 'cart' },
+  AccountTab: { label: 'Profile', icon: 'profile' },
+};
 
 export const PremiumTabBar: React.FC<BottomTabBarProps> = ({
   state,
   navigation,
 }) => {
-  const insets = useSafeAreaInsets()
-  const { width: screenWidth } = useWindowDimensions()
-  const { isDark } = useTheme()
-  const activeIndex = state.index
-  const totalTabs = state.routes.filter(r => TAB_CONFIG[r.name]).length
+  const insets = useSafeAreaInsets();
+  const { width, isSmallPhone, isTablet, isLandscape } = useResponsive();
+  const { isDark, tokens } = useTheme();
 
-  // Calculate inner tab width based on floating bar width (maxWidth 560 for tablets)
-  const barWidth = Math.min(screenWidth - 32, 560)
-  const tabWidth = barWidth / (totalTabs || 1)
-  const activeSlideX = useSharedValue(activeIndex * tabWidth)
+  const [cartCount, setCartCount] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    activeSlideX.value = withSpring(activeIndex * tabWidth, {
-      damping: 20,
+    isMountedRef.current = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(reduced => {
+        if (isMountedRef.current) setReduceMotion(Boolean(reduced));
+      })
+      .catch(() => {});
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    getAsyncData('cart')
+      .then(items => {
+        if (!isMountedRef.current) return;
+        if (Array.isArray(items)) {
+          const total = items.reduce(
+            (sum, item) => sum + Math.max(1, Number(item?.quantity || 1)),
+            0,
+          );
+          setCartCount(total);
+        } else {
+          setCartCount(0);
+        }
+      })
+      .catch(() => {});
+  }, [state.index]);
+
+  const visibleRoutes = state.routes.filter(r => TAB_CONFIG[r.name]);
+  const activeRouteKey = state.routes[state.index]?.key;
+  const resolvedActiveIndex = Math.max(
+    0,
+    visibleRoutes.findIndex(r => r.key === activeRouteKey),
+  );
+
+  const isWideDock = isTablet || isLandscape;
+  const barWidth = isWideDock
+    ? Math.min(width - 48, 600)
+    : isSmallPhone
+    ? Math.max(264, width - 20)
+    : Math.min(width - 24, 440);
+  const dockHeight = isWideDock ? 66 : isSmallPhone ? 58 : 64;
+  const horizontalInset = 6;
+  const trackWidth = Math.max(200, barWidth - horizontalInset * 2);
+  const tabWidth = trackWidth / Math.max(1, visibleRoutes.length);
+
+  const activeSlideX = useSharedValue(resolvedActiveIndex * tabWidth);
+  const capsuleBounce = useSharedValue(1);
+
+  useEffect(() => {
+    const targetX = resolvedActiveIndex * tabWidth;
+    if (reduceMotion) {
+      activeSlideX.value = targetX;
+      capsuleBounce.value = 1;
+      return;
+    }
+    activeSlideX.value = withSpring(targetX, {
+      damping: 19,
       stiffness: 240,
-    })
-  }, [activeIndex, tabWidth, activeSlideX])
+      mass: 0.85,
+    });
+    capsuleBounce.value = withSequence(
+      withTiming(0.95, { duration: 110, easing: Easing.out(Easing.quad) }),
+      withSpring(1, { damping: 14, stiffness: 260 }),
+    );
+  }, [
+    resolvedActiveIndex,
+    tabWidth,
+    activeSlideX,
+    capsuleBounce,
+    reduceMotion,
+  ]);
 
-  const animatedPillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: activeSlideX.value }],
-    width: tabWidth - 8,
-    marginHorizontal: 4,
-  }))
+  const animatedCapsuleStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: activeSlideX.value },
+      { scaleX: capsuleBounce.value },
+    ],
+    width: Math.max(44, tabWidth - 4),
+  }));
 
-  const containerBgColors = isDark
-    ? ['rgba(17, 29, 52, 0.92)', 'rgba(8, 17, 38, 0.95)']
-    : ['rgba(255, 255, 255, 0.94)', 'rgba(238, 243, 250, 0.94)']
+  const beaconWidth = isWideDock ? 32 : 24;
+  const topBeaconStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: activeSlideX.value + (tabWidth - beaconWidth) / 2,
+      },
+    ],
+    width: beaconWidth,
+  }));
 
-  const borderColor = isDark
-    ? 'rgba(255, 255, 255, 0.12)'
-    : 'rgba(255, 255, 255, 0.70)'
+  const dockGradientColors = isDark
+    ? ['rgba(12, 22, 46, 0.96)', 'rgba(6, 12, 28, 0.98)']
+    : ['rgba(255, 255, 255, 0.98)', 'rgba(241, 245, 253, 0.96)'];
+
+  const activeGradientColors = isDark
+    ? tokens.gradients.accent
+    : tokens.gradients.primary;
 
   return (
-    <View style={[styles.outerWrapper, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+    <View
+      style={[
+        styles.outerWrapper,
+        { paddingBottom: Math.max(insets.bottom, 12) },
+      ]}
+      accessibilityLabel="Bottom Menu Bar"
+    >
       <LinearGradient
-        colors={containerBgColors}
+        colors={dockGradientColors}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[
-          styles.floatingContainer,
-          { width: barWidth, borderColor },
+          styles.floatingDock,
+          {
+            width: barWidth,
+            height: dockHeight,
+            borderRadius: isWideDock ? 30 : 26,
+            paddingHorizontal: horizontalInset,
+            borderColor: isDark
+              ? 'rgba(245, 196, 81, 0.24)'
+              : 'rgba(15, 23, 42, 0.08)',
+            shadowColor: isDark ? BRAND_COLORS.navy : BRAND_COLORS.primaryDeep,
+          },
         ]}
       >
-        {/* Animated Active Floating Illuminated Pill */}
-        <Animated.View style={[styles.activePillContainer, animatedPillStyle]}>
+        {/* Top Specular Edge Trim */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.specularRim,
+            {
+              backgroundColor: isDark
+                ? 'rgba(255, 255, 255, 0.08)'
+                : 'rgba(255, 255, 255, 0.9)',
+            },
+          ]}
+        />
+
+        {/* Animated Gliding Top Accent Beacon */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.topBeacon,
+            {
+              left: horizontalInset,
+              backgroundColor: isDark
+                ? BRAND_COLORS.gold
+                : BRAND_COLORS.primary,
+            },
+            topBeaconStyle,
+          ]}
+        />
+
+        {/* Kinetic Sliding Active Capsule */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.activePillContainer,
+            {
+              left: horizontalInset + 2,
+              borderRadius: isWideDock ? 23 : 20,
+            },
+            animatedCapsuleStyle,
+          ]}
+        >
           <LinearGradient
-            colors={isDark ? ['#2563EB', '#1D4ED8'] : ['#3B82F6', '#2563EB']}
+            colors={activeGradientColors}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={styles.activePillGradient}
+            style={[
+              styles.activePillGradient,
+              {
+                borderRadius: isWideDock ? 23 : 20,
+                borderColor: isDark
+                  ? 'rgba(253, 230, 138, 0.55)'
+                  : 'rgba(255, 255, 255, 0.35)',
+              },
+            ]}
           />
         </Animated.View>
 
+        {/* Tab Action Items */}
         <View style={styles.tabRow}>
-          {state.routes.map((route, index) => {
-            const isFocused = state.index === index
-            const config = TAB_CONFIG[route.name]
-            if (!config) return null
+          {visibleRoutes.map((route, idx) => {
+            const isFocused = idx === resolvedActiveIndex;
+            const config = TAB_CONFIG[route.name];
 
             const onPress = () => {
               const event = navigation.emit({
                 type: 'tabPress',
                 target: route.key,
                 canPreventDefault: true,
-              })
+              });
               if (!isFocused && !event.defaultPrevented) {
-                navigation.navigate(route.name)
+                navigation.navigate(route.name);
               }
-            }
+            };
 
             return (
               <TabButton
                 key={route.key}
                 config={config}
+                routeName={route.name}
                 isFocused={isFocused}
                 isDark={isDark}
+                isWideDock={isWideDock}
+                isSmallPhone={isSmallPhone}
+                badgeCount={route.name === 'Cart' ? cartCount : 0}
+                reduceMotion={reduceMotion}
                 onPress={onPress}
                 onLongPress={() =>
                   navigation.emit({ type: 'tabLongPress', target: route.key })
                 }
                 tabWidth={tabWidth}
               />
-            )
+            );
           })}
         </View>
       </LinearGradient>
     </View>
-  )
-}
+  );
+};
 
 function TabButton({
   config,
+  routeName,
   isFocused,
   isDark,
+  isWideDock,
+  isSmallPhone,
+  badgeCount,
+  reduceMotion,
   onPress,
   onLongPress,
   tabWidth,
 }: {
-  config: { label: string; icon: React.FC<{ color: string; size?: number }> }
-  isFocused: boolean
-  isDark: boolean
-  onPress: () => void
-  onLongPress: () => void
-  tabWidth: number
+  config: TabMeta;
+  routeName: string;
+  isFocused: boolean;
+  isDark: boolean;
+  isWideDock: boolean;
+  isSmallPhone: boolean;
+  badgeCount: number;
+  reduceMotion: boolean;
+  onPress: () => void;
+  onLongPress: () => void;
+  tabWidth: number;
 }) {
-  const scale = useSharedValue(isFocused ? 1.08 : 1)
+  const { tokens } = useTheme();
+  const pressScale = useSharedValue(1);
+  const liftY = useSharedValue(isFocused ? -1.5 : 0);
+  const iconScale = useSharedValue(isFocused ? 1.1 : 1);
 
   useEffect(() => {
-    scale.value = withSpring(isFocused ? 1.12 : 1, {
+    if (reduceMotion) {
+      liftY.value = isFocused ? -1 : 0;
+      iconScale.value = isFocused ? 1.06 : 1;
+      return;
+    }
+    liftY.value = withSpring(isFocused ? -1.5 : 0, {
       damping: 16,
-      stiffness: 260,
-    })
-  }, [isFocused, scale])
+      stiffness: 240,
+    });
+    iconScale.value = withSpring(isFocused ? 1.1 : 1, {
+      damping: 15,
+      stiffness: 250,
+    });
+  }, [isFocused, liftY, iconScale, reduceMotion]);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }))
+  const motionStyle = useAnimatedStyle(() => ({
+    transform: [
+      { scale: pressScale.value * iconScale.value },
+      { translateY: liftY.value },
+    ],
+  }));
 
-  const IconComponent = config.icon
-  const activeColor = isFocused ? '#FFFFFF' : (isDark ? '#CBD5E1' : '#475569')
+  const activeColor = isFocused
+    ? isDark
+      ? BRAND_COLORS.navy
+      : BRAND_COLORS.white
+    : isDark
+    ? '#A9B8D0'
+    : BRAND_COLORS.slate600;
+
+  const iconSize = isWideDock ? 20 : isSmallPhone ? 18 : 19.5;
 
   return (
-    <AnimatedTouchable
-      activeOpacity={0.8}
+    <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
-      style={[styles.tabItem, { width: tabWidth }, animatedStyle]}
-      accessibilityRole="button"
-      accessibilityState={isFocused ? { selected: true } : {}}
+      onPressIn={() => {
+        if (!reduceMotion) {
+          pressScale.value = withSpring(0.92, { damping: 16, stiffness: 320 });
+        }
+      }}
+      onPressOut={() => {
+        if (!reduceMotion) {
+          pressScale.value = withSpring(1, { damping: 14, stiffness: 240 });
+        }
+      }}
+      style={[
+        styles.tabItem,
+        {
+          width: tabWidth,
+          flexDirection: isWideDock ? 'row' : 'column',
+          gap: isWideDock ? 7 : 2,
+        },
+      ]}
+      accessibilityRole="tab"
+      accessibilityLabel={`${config.label} Tab`}
+      accessibilityState={{ selected: isFocused }}
+      testID={`tab-${routeName}`}
     >
-      <IconComponent color={activeColor} size={21} />
-      <Text
+      <Animated.View
         style={[
-          styles.label,
-          {
-            color: activeColor,
-            fontWeight: isFocused ? '800' : '600',
-            opacity: isFocused ? 1 : 0.75,
-          },
+          styles.tabInnerMotion,
+          isWideDock && styles.tabInnerWide,
+          motionStyle,
         ]}
-        numberOfLines={1}
       >
-        {config.label}
-      </Text>
-    </AnimatedTouchable>
-  )
+        <View style={styles.iconWrap}>
+          <SvkIcon
+            name={config.icon}
+            size={iconSize}
+            color={activeColor}
+            focused={isFocused}
+          />
+          {badgeCount > 0 && (
+            <View
+              style={[
+                styles.badgeBubble,
+                {
+                  backgroundColor: isFocused
+                    ? tokens.brand.rose
+                    : tokens.brand.rose,
+                  borderColor: isDark
+                    ? BRAND_COLORS.navySurface
+                    : BRAND_COLORS.white,
+                },
+              ]}
+            >
+              <Text style={styles.badgeText}>
+                {badgeCount > 99 ? '99+' : badgeCount}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        <Text
+          style={[
+            styles.label,
+            {
+              color: activeColor,
+              fontSize: isWideDock ? 12 : isSmallPhone ? 9.5 : 10.5,
+              fontWeight: isFocused ? '800' : '600',
+              opacity: isFocused ? 1 : 0.85,
+              marginTop: isWideDock ? 0 : 2,
+            },
+          ]}
+          numberOfLines={1}
+        >
+          {config.label}
+        </Text>
+      </Animated.View>
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -197,52 +429,87 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     pointerEvents: 'box-none',
   },
-  floatingContainer: {
-    height: 64,
-    borderRadius: 26,
-    borderWidth: 1.5,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.28,
-    shadowRadius: 20,
-    elevation: 16,
+  floatingDock: {
+    borderWidth: 1.2,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.24,
+    shadowRadius: 24,
+    elevation: 18,
     position: 'relative',
     overflow: 'hidden',
     justifyContent: 'center',
   },
+  specularRim: {
+    position: 'absolute',
+    top: 0,
+    left: 16,
+    right: 16,
+    height: 1,
+    opacity: 0.7,
+  },
+  topBeacon: {
+    position: 'absolute',
+    top: 0,
+    height: 3,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+    zIndex: 5,
+  },
   activePillContainer: {
     position: 'absolute',
-    top: 5,
-    bottom: 5,
-    borderRadius: 22,
+    top: 6,
+    bottom: 6,
     overflow: 'hidden',
   },
   activePillGradient: {
     flex: 1,
-    borderRadius: 22,
     borderWidth: 1,
-    borderColor: 'rgba(246, 196, 83, 0.45)',
-    shadowColor: '#F6C453',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
   },
   tabRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
+    zIndex: 3,
   },
   tabItem: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 2,
+    height: '100%',
+  },
+  tabInnerMotion: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabInnerWide: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  iconWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeBubble: {
+    position: 'absolute',
+    top: -5,
+    right: -9,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 8.5,
+    fontWeight: '900',
+    lineHeight: Platform.select({ ios: 10, android: 11 }),
   },
   label: {
-    fontSize: 10.5,
-    letterSpacing: 0.3,
-    marginTop: 3,
+    letterSpacing: 0.2,
   },
-})
+});
 
-export default PremiumTabBar
+export default PremiumTabBar;

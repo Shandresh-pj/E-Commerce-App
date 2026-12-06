@@ -23,10 +23,17 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
 
   return (
     <View style={[styles.container, style]}>
-      <View style={[styles.iconCircle, { backgroundColor: tokens.semantic.errorSoft }]}>
+      <View
+        style={[
+          styles.iconCircle,
+          { backgroundColor: tokens.semantic.errorSoft },
+        ]}
+      >
         <SvkIcon name="alertCircle" size={48} color={tokens.semantic.error} />
       </View>
-      <Text style={[styles.title, { color: tokens.content.primary }]}>{title}</Text>
+      <Text style={[styles.title, { color: tokens.content.primary }]}>
+        {title}
+      </Text>
       <Text style={[styles.message, { color: tokens.content.secondary }]}>
         {message}
       </Text>

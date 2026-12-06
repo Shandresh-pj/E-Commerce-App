@@ -18,15 +18,11 @@ export const AppLogo: React.FC<AppLogoProps> = ({
   style,
 }) => {
   const { isDark } = useTheme();
-  const logoMode = theme === 'dark' || (theme === 'auto' && isDark) ? 'dark' : 'light';
+  const logoMode =
+    theme === 'dark' || (theme === 'auto' && isDark) ? 'dark' : 'light';
 
   return (
-    <SvkLogo
-      size={size}
-      showTagline={showText}
-      mode={logoMode}
-      style={style}
-    />
+    <SvkLogo size={size} showTagline={showText} mode={logoMode} style={style} />
   );
 };
 

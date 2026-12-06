@@ -5,13 +5,15 @@ import Component from './Profile';
 const mapStateToProps = (state: any) => {
   // console.log('state',state)
   const { isLoggedIn } = state.auth;
-  const { messages,otherData } = state;
+  const { messages, otherData } = state;
   return {
-    isLoggedIn, messages,otherData
-  }
+    isLoggedIn,
+    messages,
+    otherData,
+  };
 };
-const mapDispatchToProps = (dispatch:any) => ({
-  dispatch
+const mapDispatchToProps = (dispatch: any) => ({
+  dispatch,
 });
 
 const ProfileContainer = connect(

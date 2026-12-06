@@ -1,7 +1,22 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import { StyleSheet, View, ActivityIndicator, TouchableOpacity, Text } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, Text } from 'react-native';
+import { SvkLoader } from '../../design-system/components/SvkLoader';
 import { WebView } from 'react-native-webview';
-import { THEME } from '../assets/styles/theme';
+import { useTheme } from '../../shared/context/ThemeContext';
+import { SvkIcon } from '../../design-system/icons/SvkIcon';
+
+const sanitizeFiniteNumber = (val: unknown, fallback = 0): number => {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+const isValidLatLng = (lat: number, lng: number): boolean =>
+  Number.isFinite(lat) &&
+  Number.isFinite(lng) &&
+  lat >= -90 &&
+  lat <= 90 &&
+  lng >= -180 &&
+  lng <= 180;
 
 export interface RoutePoint {
   RouteId: any;
@@ -43,13 +58,17 @@ export const MapView: React.FC<MapViewProps> = ({
   onRegionChangeComplete,
   onRecenter,
 }) => {
+  const { tokens, isDark } = useTheme();
   const webViewRef = useRef<WebView>(null);
   const [isWebViewReady, setIsWebViewReady] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [localMapType, setLocalMapType] = useState<'roadmap' | 'satellite'>('roadmap');
+  const [localMapType, setLocalMapType] = useState<'roadmap' | 'satellite'>(
+    'roadmap',
+  );
 
   // HTML for Leaflet Map
-  const mapHtml = useMemo(() => `
+  const mapHtml = useMemo(
+    () => `
     <!DOCTYPE html>
     <html>
     <head>
@@ -334,33 +353,66 @@ export const MapView: React.FC<MapViewProps> = ({
       </script>
     </body>
     </html>
-  `, []);
+  `,
+    [],
+  );
 
-  // Inject route and location updates
+  // Inject validated route and location updates
   useEffect(() => {
     if (isWebViewReady) {
-      const liveLat = userLatitude !== undefined ? userLatitude : latitude;
-      const liveLng = userLongitude !== undefined ? userLongitude : longitude;
+      const liveLat = sanitizeFiniteNumber(
+        userLatitude !== undefined ? userLatitude : latitude,
+        0,
+      );
+      const liveLng = sanitizeFiniteNumber(
+        userLongitude !== undefined ? userLongitude : longitude,
+        0,
+      );
+      const safePoints = Array.isArray(routePoints)
+        ? routePoints
+            .map(p => ({
+              latitude: sanitizeFiniteNumber(p?.latitude, 0),
+              longitude: sanitizeFiniteNumber(p?.longitude, 0),
+              accuracy: sanitizeFiniteNumber(p?.accuracy, 0),
+            }))
+            .filter(p => isValidLatLng(p.latitude, p.longitude))
+        : [];
       const injectCode = `
         if (typeof drawRoute === 'function') {
-          drawRoute(${JSON.stringify(routePoints)}, ${liveLat}, ${liveLng});
+          drawRoute(${JSON.stringify(safePoints)}, ${liveLat}, ${liveLng});
         }
         true;
       `;
       webViewRef.current?.injectJavaScript(injectCode);
     }
-  }, [routePoints, latitude, longitude, userLatitude, userLongitude, isWebViewReady]);
+  }, [
+    routePoints,
+    latitude,
+    longitude,
+    userLatitude,
+    userLongitude,
+    isWebViewReady,
+  ]);
 
   // Update camera position
   const lastWebviewCenter = useRef({ latitude: 0, longitude: 0 });
   useEffect(() => {
-    const hasCoordsChanged = Math.abs(latitude - lastWebviewCenter.current.latitude) > 0.00001 ||
-                             Math.abs(longitude - lastWebviewCenter.current.longitude) > 0.00001;
-    if (isWebViewReady && hasCoordsChanged && latitude !== 0 && longitude !== 0) {
-      lastWebviewCenter.current = { latitude, longitude };
+    const safeLat = sanitizeFiniteNumber(latitude, 0);
+    const safeLng = sanitizeFiniteNumber(longitude, 0);
+    const hasCoordsChanged =
+      Math.abs(safeLat - lastWebviewCenter.current.latitude) > 0.00001 ||
+      Math.abs(safeLng - lastWebviewCenter.current.longitude) > 0.00001;
+    if (
+      isWebViewReady &&
+      hasCoordsChanged &&
+      safeLat !== 0 &&
+      safeLng !== 0 &&
+      isValidLatLng(safeLat, safeLng)
+    ) {
+      lastWebviewCenter.current = { latitude: safeLat, longitude: safeLng };
       const injectCode = `
         if (typeof setCamera === 'function') {
-          setCamera(${latitude}, ${longitude});
+          setCamera(${safeLat}, ${safeLng});
         }
         true;
       `;
@@ -370,25 +422,30 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const handleMessage = (event: any) => {
     try {
-      const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'MAP_READY') {
+      const raw = event?.nativeEvent?.data;
+      if (typeof raw !== 'string' || raw.length > 4096) return;
+      const data = JSON.parse(raw);
+      if (data?.type === 'MAP_READY') {
         setIsWebViewReady(true);
         setIsLoading(false);
         if (onMapLoaded) {
           onMapLoaded();
         }
-      } else if (data.type === 'MAP_MOVE_START') {
+      } else if (data?.type === 'MAP_MOVE_START') {
         if (onRegionChangeStart) {
           onRegionChangeStart();
         }
-      } else if (data.type === 'MAP_MOVE_END') {
-        lastWebviewCenter.current = { latitude: data.latitude, longitude: data.longitude };
+      } else if (data?.type === 'MAP_MOVE_END') {
+        const msgLat = sanitizeFiniteNumber(data?.latitude, NaN);
+        const msgLng = sanitizeFiniteNumber(data?.longitude, NaN);
+        if (!isValidLatLng(msgLat, msgLng)) return;
+        lastWebviewCenter.current = { latitude: msgLat, longitude: msgLng };
         if (onRegionChangeComplete) {
-          onRegionChangeComplete(data.latitude, data.longitude);
+          onRegionChangeComplete(msgLat, msgLng);
         }
       }
-    } catch (e) {
-      console.warn('Failed to parse WebView message:', e);
+    } catch {
+      // Ignore malformed WebView bridge payloads
     }
   };
 
@@ -421,28 +478,55 @@ export const MapView: React.FC<MapViewProps> = ({
     }
   };
 
-  const hasValidPosition = latitude !== 0 || longitude !== 0 || (userLatitude !== undefined && userLatitude !== 0);
+  const hasValidPosition =
+    latitude !== 0 ||
+    longitude !== 0 ||
+    (userLatitude !== undefined && userLatitude !== 0);
 
   const Web: any = WebView;
 
+  const overlayPillBg = isDark
+    ? 'rgba(13, 21, 38, 0.92)'
+    : 'rgba(255, 255, 255, 0.96)';
+  const accentColor = isDark ? tokens.brand.gold : tokens.brand.primary;
+
   return (
-    <View style={styles.container}>
+    <View
+      style={[styles.container, { backgroundColor: tokens.surface.secondary }]}
+    >
       <Web
         ref={webViewRef}
-        originWhitelist={['*']}
+        originWhitelist={['about:blank', 'https://*']}
         source={{ html: mapHtml }}
         javaScriptEnabled={true}
-        domStorageEnabled={true}
+        domStorageEnabled={false}
+        allowFileAccess={false}
+        allowFileAccessFromFileURLs={false}
+        allowUniversalAccessFromFileURLs={false}
+        mixedContentMode="never"
+        onShouldStartLoadWithRequest={(req: any) => {
+          const url = String(req?.url || '');
+          return (
+            url === 'about:blank' ||
+            url.startsWith('https://unpkg.com/') ||
+            url.startsWith('https://mt1.google.com/')
+          );
+        }}
         onMessage={handleMessage}
         style={styles.webView}
         onLoadEnd={() => {
           if (!isWebViewReady) {
+            const safeLat = sanitizeFiniteNumber(latitude, 0);
+            const safeLng = sanitizeFiniteNumber(longitude, 0);
             const injectInit = `
               if (typeof initMap === 'function') {
                 initMap();
               }
-              if (typeof setCamera === 'function' && ${latitude} !== 0) {
-                setCamera(${latitude}, ${longitude});
+              if (typeof setCamera === 'function' && ${safeLat} !== 0 && ${isValidLatLng(
+              safeLat,
+              safeLng,
+            )}) {
+                setCamera(${safeLat}, ${safeLng});
               }
               true;
             `;
@@ -451,29 +535,66 @@ export const MapView: React.FC<MapViewProps> = ({
         }}
       />
       {isLoading && (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={THEME.COLOR.primary} />
-          <Text style={styles.loadingText}>Loading Map Tiles...</Text>
+        <View
+          style={[
+            styles.loadingContainer,
+            {
+              backgroundColor: isDark
+                ? 'rgba(7, 13, 25, 0.90)'
+                : 'rgba(247, 245, 240, 0.92)',
+            },
+          ]}
+        >
+          <SvkLoader
+            variant="section"
+            size="md"
+            color={accentColor}
+            label="Loading Map Tiles..."
+          />
         </View>
       )}
       {showRecenter && isWebViewReady && hasValidPosition && (
         <TouchableOpacity
-          style={[styles.recenterButton, recenterBottom !== undefined ? { bottom: recenterBottom } : {}]}
+          style={[
+            styles.recenterButton,
+            {
+              backgroundColor: overlayPillBg,
+              borderWidth: 1,
+              borderColor: tokens.surface.glassBorder,
+            },
+            recenterBottom !== undefined ? { bottom: recenterBottom } : {},
+          ]}
           onPress={handleRecenter}
           activeOpacity={0.8}
         >
-          <Text style={styles.recenterButtonText}>📍 Recenter</Text>
+          <View style={styles.pillContent}>
+            <SvkIcon name="mapPin" size={14} color={accentColor} />
+            <Text style={[styles.recenterButtonText, { color: accentColor }]}>
+              Recenter
+            </Text>
+          </View>
         </TouchableOpacity>
       )}
       {showMapType && isWebViewReady && (
         <TouchableOpacity
-          style={[styles.mapTypeButton, mapTypeBottom !== undefined ? { bottom: mapTypeBottom } : {}]}
+          style={[
+            styles.mapTypeButton,
+            {
+              backgroundColor: overlayPillBg,
+              borderWidth: 1,
+              borderColor: tokens.surface.glassBorder,
+            },
+            mapTypeBottom !== undefined ? { bottom: mapTypeBottom } : {},
+          ]}
           onPress={handleToggleMapType}
           activeOpacity={0.8}
         >
-          <Text style={styles.mapTypeButtonText}>
-            {localMapType === 'roadmap' ? '🛰️ Satellite' : '🗺️ Map'}
-          </Text>
+          <View style={styles.pillContent}>
+            <SvkIcon name="globe" size={14} color={accentColor} />
+            <Text style={[styles.mapTypeButtonText, { color: accentColor }]}>
+              {localMapType === 'roadmap' ? 'Satellite' : 'Map'}
+            </Text>
+          </View>
         </TouchableOpacity>
       )}
     </View>
@@ -499,16 +620,20 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 10,
     fontSize: 14,
-    color: THEME.COLOR.textSecondary,
-    fontFamily: THEME.FONTWEIGHT.Medium,
+    fontFamily: 'DMSans-Medium',
+  },
+  pillContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   recenterButton: {
     position: 'absolute',
     bottom: 20,
     right: 20,
-    backgroundColor: THEME.COLOR.surface,
+    backgroundColor: '#FFFFFF',
     paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     borderRadius: 24,
     elevation: 4,
     shadowColor: '#000',
@@ -520,16 +645,15 @@ const styles = StyleSheet.create({
   recenterButtonText: {
     fontSize: 13,
     fontWeight: '700',
-    color: THEME.COLOR.primaryDark,
-    fontFamily: THEME.FONTWEIGHT.Bold,
+    fontFamily: 'DMSans-Bold',
   },
   mapTypeButton: {
     position: 'absolute',
     bottom: 70,
     right: 20,
-    backgroundColor: THEME.COLOR.surface,
+    backgroundColor: '#FFFFFF',
     paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     borderRadius: 24,
     elevation: 4,
     shadowColor: '#000',
@@ -541,7 +665,6 @@ const styles = StyleSheet.create({
   mapTypeButtonText: {
     fontSize: 13,
     fontWeight: '700',
-    color: THEME.COLOR.primaryDark,
-    fontFamily: THEME.FONTWEIGHT.Bold,
+    fontFamily: 'DMSans-Bold',
   },
 });

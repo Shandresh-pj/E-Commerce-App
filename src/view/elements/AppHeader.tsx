@@ -1,4 +1,4 @@
-import React from 'react'
+import React from 'react';
 import {
   View,
   Text,
@@ -7,25 +7,28 @@ import {
   StyleSheet,
   StyleProp,
   ViewStyle,
-} from 'react-native'
-import { useNavigation } from '@react-navigation/native'
-import LinearGradient from 'react-native-linear-gradient'
+} from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import LinearGradient from 'react-native-linear-gradient';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
-} from 'react-native-reanimated'
-import { scaleFont } from '../../constants/theme'
-import { useTheme } from '../../shared/context/ThemeContext'
-import { ArrowLeftIcon } from './SvgIcons'
+} from 'react-native-reanimated';
+import { useTheme } from '../../shared/context/ThemeContext';
+import { useResponsive } from '../../hooks/useResponsive';
+import { SvkIcon } from '../../design-system/icons/SvkIcon';
+import { BRAND_COLORS } from '../../design-system/tokens/colors';
 
-const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity)
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
 interface HeaderIconButtonProps {
-  onPress: () => void
-  badge?: number
-  children: React.ReactNode
-  style?: StyleProp<ViewStyle>
+  onPress: () => void;
+  badge?: number;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
 }
 
 export const HeaderIconButton = ({
@@ -33,67 +36,88 @@ export const HeaderIconButton = ({
   badge,
   children,
   style,
+  accessibilityLabel,
 }: HeaderIconButtonProps) => {
-  const { colors, isDark } = useTheme()
-  const scale = useSharedValue(1)
+  const { colors, tokens } = useTheme();
+  const scale = useSharedValue(1);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
-  }))
-
-  const handlePressIn = () => {
-    scale.value = withSpring(0.92, { damping: 14, stiffness: 240 })
-  }
-
-  const handlePressOut = () => {
-    scale.value = withSpring(1, { damping: 14, stiffness: 200 })
-  }
+  }));
 
   return (
     <AnimatedTouchable
       style={[animatedStyle]}
       onPress={onPress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
+      onPressIn={() => {
+        scale.value = withSpring(0.92, { damping: 14, stiffness: 260 });
+      }}
+      onPressOut={() => {
+        scale.value = withSpring(1, { damping: 14, stiffness: 200 });
+      }}
       activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
     >
       <LinearGradient
-        colors={isDark ? ['rgba(17, 29, 52, 0.90)', 'rgba(8, 17, 38, 0.95)'] : ['rgba(255, 255, 255, 0.95)', 'rgba(238, 243, 250, 0.95)']}
+        colors={tokens.gradients.cardGlass}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={[s.iconBtn, { borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.70)' }, style]}
+        style={[
+          s.iconBtn,
+          {
+            borderColor: tokens.surface.glassBorder,
+          },
+          style,
+        ]}
       >
         {children}
         {badge !== undefined && badge > 0 && (
-          <View style={[s.badge, { backgroundColor: colors.accent }]}>
-            <Text style={s.badgeText}>{badge > 99 ? '99+' : badge}</Text>
+          <View
+            style={[
+              s.badge,
+              {
+                backgroundColor: colors.accent,
+                borderColor: tokens.brand.onPrimary,
+              },
+            ]}
+          >
+            <Text style={[s.badgeText, { color: tokens.brand.onGold }]}>
+              {badge > 99 ? '99+' : badge}
+            </Text>
           </View>
         )}
       </LinearGradient>
     </AnimatedTouchable>
-  )
-}
+  );
+};
 
 interface AppHeaderProps {
-  title: string
-  leftIcon?: 'back' | 'menu'
-  onLeftPress?: () => void
-  right?: React.ReactNode
+  title: string;
+  subtitle?: string;
+  leftIcon?: 'back' | 'menu';
+  onLeftPress?: () => void;
+  right?: React.ReactNode;
+  respectSafeTop?: boolean;
 }
 
 export const AppHeader = ({
   title,
+  subtitle,
   leftIcon = 'back',
   onLeftPress,
   right,
+  respectSafeTop = true,
 }: AppHeaderProps) => {
-  const navigation = useNavigation<any>()
-  const { colors, isDark } = useTheme()
+  const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
+  const { colors, isDark, tokens } = useTheme();
+  const { fs, contentPadding } = useResponsive();
 
   const handleLeft = () => {
-    if (onLeftPress) return onLeftPress()
-    navigation.goBack()
-  }
+    if (onLeftPress) return onLeftPress();
+    navigation.goBack();
+  };
 
   return (
     <>
@@ -102,62 +126,92 @@ export const AppHeader = ({
         backgroundColor="transparent"
         translucent={true}
       />
-      <View style={[s.headerWrapper, { borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(255, 255, 255, 0.65)' }]}>
+      <View
+        style={[
+          s.headerWrapper,
+          {
+            marginTop: respectSafeTop ? Math.max(insets.top + 6, 12) : 8,
+            marginHorizontal: contentPadding,
+            borderColor: tokens.surface.glassBorder,
+          },
+        ]}
+      >
         <LinearGradient
-          colors={isDark ? ['rgba(17, 29, 52, 0.88)', 'rgba(8, 17, 38, 0.92)'] : ['rgba(255, 255, 255, 0.90)', 'rgba(238, 243, 250, 0.90)']}
+          colors={tokens.gradients.cardGlass}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={s.header}
         >
           <View style={s.left}>
-            <HeaderIconButton onPress={handleLeft}>
-              {leftIcon === 'menu' ? (
-                <Text style={{ fontSize: 18, color: colors.textPrimary }}>☰</Text>
-              ) : (
-                <ArrowLeftIcon size={20} color={colors.textPrimary} />
-              )}
+            <HeaderIconButton
+              onPress={handleLeft}
+              accessibilityLabel={leftIcon === 'menu' ? 'Open menu' : 'Go back'}
+            >
+              <SvkIcon
+                name={leftIcon === 'menu' ? 'menu' : 'back'}
+                size={19}
+                color={colors.textPrimary}
+              />
             </HeaderIconButton>
-            <Text style={[s.title, { color: colors.textPrimary }]} numberOfLines={1}>
-              {title}
-            </Text>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text
+                style={[
+                  s.title,
+                  { color: colors.textPrimary, fontSize: fs(17) },
+                ]}
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+              {subtitle ? (
+                <Text
+                  style={[
+                    s.subtitle,
+                    { color: colors.textSecondary, fontSize: fs(11.5) },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
           </View>
           {right ? <View style={s.right}>{right}</View> : null}
         </LinearGradient>
       </View>
     </>
-  )
-}
+  );
+};
 
 const s = StyleSheet.create({
   headerWrapper: {
     borderRadius: 22,
-    marginHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 4,
+    marginBottom: 6,
     overflow: 'hidden',
-    borderWidth: 1.5,
+    borderWidth: 1.2,
     elevation: 8,
-    shadowColor: '#2563EB',
+    shadowColor: BRAND_COLORS.primaryDeep,
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
+    shadowOpacity: 0.14,
     shadowRadius: 16,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 10,
   },
   left: { flexDirection: 'row', alignItems: 'center', flex: 1 },
   title: {
-    flex: 1,
-    fontSize: scaleFont(17),
     fontWeight: '800',
-    marginLeft: 12,
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
   },
-  right: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  subtitle: {
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 8 },
   iconBtn: {
     width: 40,
     height: 40,
@@ -180,6 +234,6 @@ const s = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   badgeText: { color: '#050816', fontSize: 9, fontWeight: '800' },
-})
+});
 
-export default AppHeader
+export default AppHeader;

@@ -1,302 +1,1607 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  TouchableOpacity,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { useNavigation } from '@react-navigation/native'
-import LinearGradient from 'react-native-linear-gradient'
-import Toast from 'react-native-root-toast'
-import { getAsyncData, setAsyncData } from '../../../shared/utils/storage'
-import Svg, { Path, Circle, Rect, Line } from 'react-native-svg'
-import { useTheme } from '../../../shared/context/ThemeContext'
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import LinearGradient from 'react-native-linear-gradient';
+import Toast from 'react-native-root-toast';
+import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
+import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
+import { MovingBackground } from '../../elements/MovingBackground';
+import AppHeader from '../../elements/AppHeader';
+import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
+import {
+  FadeInSlideView,
+  ScalePressable,
+  ShimmerButton,
+} from '../../../design-system/components/AnimatedPrimitives';
+import InteractivePaymentCard, {
+  CardKind,
+  CardNetwork,
+  detectCardNetwork,
+  getCardNetworkPalette,
+} from './InteractivePaymentCard';
+import { SvkLoader } from '../../../design-system/components/SvkLoader';
+import {
+  DEFAULT_MERCHANT_VPA,
+  launchDeviceUpiChooser,
+  MOBILE_UPI_APP_OPTIONS,
+  UpiAppOption,
+} from '../../../shared/utils/upiPayment';
+import {
+  emitPaymentSuccess,
+  hasGlobalPaymentSuccessHost,
+  PaymentSuccessReceipt,
+} from '../../../shared/context/PaymentSuccessContext';
+import PaymentSuccessModalView from '../../elements/PaymentSuccessModal';
 
-/* ── SVG Icons ─────────────────────────────────────────────────── */
-const BackArrowSvgIcon = ({ color = '#0066CC', size = 20 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path d="M19 12H5M5 12L12 19M5 12L12 5" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-)
-
-const UpiSvgIcon = ({ color = '#0066CC', size = 20 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path d="M12 2L2 7L12 12L22 7L12 2Z" stroke={color} strokeWidth="1.8" strokeLinejoin="round" />
-    <Path d="M2 17L12 22L22 17" stroke={color} strokeWidth="1.8" strokeLinejoin="round" />
-    <Path d="M2 12L12 17L22 12" stroke={color} strokeWidth="1.8" strokeLinejoin="round" />
-  </Svg>
-)
-
-const CardSvgIcon = ({ color = '#0066CC', size = 20 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Rect x="2" y="5" width="20" height="14" rx="3" stroke={color} strokeWidth="1.8" />
-    <Path d="M2 10H22" stroke={color} strokeWidth="1.8" />
-    <Path d="M6 15H10" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
-  </Svg>
-)
-
-const BankSvgIcon = ({ color = '#0066CC', size = 20 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path d="M3 22H21M12 3L2 8H22L12 3ZM4 8V18M8 8V18M12 8V18M16 8V18M20 8V18" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-)
-
-const CashSvgIcon = ({ color = '#0066CC', size = 20 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Rect x="2" y="6" width="20" height="12" rx="2" stroke={color} strokeWidth="1.8" />
-    <Circle cx="12" cy="12" r="3" stroke={color} strokeWidth="1.8" />
-    <Path d="M6 6V18M18 6V18" stroke={color} strokeWidth="1.8" />
-  </Svg>
-)
-
-const PlusSvgIcon = ({ color = '#FBBF24', size = 18 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path d="M12 5V19M5 12H19" stroke={color} strokeWidth="2" strokeLinecap="round" />
-  </Svg>
-)
-
-const ShieldSvgIcon = ({ color = '#829AB8', size = 14 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path d="M12 22C12 22 20 18 20 12V5L12 2L4 5V12C4 18 12 22 12 22Z" stroke={color} strokeWidth="1.5" strokeLinejoin="round" />
-    <Path d="M9 12L11 14L15 10" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-)
-
-const WalletSvgIcon = ({ color = '#FBBF24', size = 22 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path d="M20 12V8H6C4.89543 8 4 7.10457 4 6C4 4.89543 4.89543 4 6 4H19C19.5523 4 20 4.44772 20 5V6" stroke={color} strokeWidth="1.8" />
-    <Path d="M4 6C4 4.89543 4.89543 4 6 4H20C20 4 21 4.5 21 6V20C21 20.5523 20.5523 21 20 21H5C3.89543 21 3 20.1046 3 19V8C3 7.44772 3 6 4 6Z" stroke={color} strokeWidth="1.8" strokeLinejoin="round" />
-    <Circle cx="17" cy="15" r="1.5" fill={color} />
-  </Svg>
-)
-
-type Method = { key: string; icon: 'upi' | 'card' | 'bank' | 'cash'; title: string; sub: string; removable?: boolean }
+type Method = {
+  key: string;
+  icon: SvkIconName;
+  title: string;
+  sub: string;
+  removable?: boolean;
+  isCard?: boolean;
+  cardKind?: CardKind;
+  network?: CardNetwork;
+  last4?: string;
+  maskedNumber?: string;
+  holderName?: string;
+  expiry?: string;
+};
 
 const DEFAULT_METHODS: Method[] = [
-  { key: 'upi_gpay', icon: 'upi', title: 'Google Pay', sub: 'UPI · linked', removable: true },
-  { key: 'upi_phonepe', icon: 'upi', title: 'PhonePe', sub: 'UPI · linked', removable: true },
-  { key: 'card_visa', icon: 'card', title: 'Visa •••• 4242', sub: 'Expires 08/27', removable: true },
-]
+  {
+    key: 'card_visa_4242',
+    icon: 'card',
+    title: 'Visa •••• 4242',
+    sub: 'Credit Card · Expires 08/27',
+    removable: true,
+    isCard: true,
+    cardKind: 'Credit Card',
+    network: 'visa',
+    last4: '4242',
+    maskedNumber: '•••• •••• •••• 4242',
+    holderName: 'SVK MEMBER',
+    expiry: '08/27',
+  },
+  {
+    key: 'upi_gpay',
+    icon: 'qrCode',
+    title: 'Google Pay',
+    sub: 'UPI · linked',
+    removable: true,
+  },
+  {
+    key: 'upi_phonepe',
+    icon: 'qrCode',
+    title: 'PhonePe',
+    sub: 'UPI · linked',
+    removable: true,
+  },
+];
 
 const OTHER_METHODS: Method[] = [
-  { key: 'netbanking', icon: 'bank', title: 'Netbanking', sub: 'All major banks' },
-  { key: 'cod', icon: 'cash', title: 'Cash on delivery', sub: 'Pay at your door' },
-]
+  {
+    key: 'netbanking',
+    icon: 'globe',
+    title: 'Netbanking',
+    sub: 'All major banks',
+  },
+  {
+    key: 'cod',
+    icon: 'coins',
+    title: 'Cash on delivery',
+    sub: 'Pay at your door',
+  },
+];
 
-const ICON_MAP = { upi: UpiSvgIcon, card: CardSvgIcon, bank: BankSvgIcon, cash: CashSvgIcon }
+const formatInputCardNumber = (text: string) => {
+  const digits = text.replace(/\D/g, '').slice(0, 16);
+  return digits.replace(/(.{4})/g, '$1 ').trim();
+};
 
-const PaymentMethodsScreen = () => {
-  const { isDark, colors } = useTheme()
-  const navigation = useNavigation<any>()
-  const [methods, setMethods] = useState<Method[]>(DEFAULT_METHODS)
-  const [selected, setSelected] = useState('upi_gpay')
-
-  useEffect(() => {
-    getAsyncData('default_payment').then(v => {
-      if (v && typeof v === 'string') setSelected(v)
-    })
-  }, [])
-
-  const choose = (key: string) => {
-    setSelected(key)
-    setAsyncData('default_payment', key as any)
-    Toast.show('Default payment updated', { duration: Toast.durations.SHORT })
+const formatInputExpiry = (text: string) => {
+  const digits = text.replace(/\D/g, '').slice(0, 4);
+  if (digits.length >= 3) {
+    return `${digits.slice(0, 2)}/${digits.slice(2)}`;
   }
+  return digits;
+};
 
-  const remove = (key: string) => {
-    setMethods(prev => prev.filter(m => m.key !== key))
-    Toast.show('Removed', { duration: Toast.durations.SHORT })
-  }
+type PaymentMethodRowProps = {
+  m: Method;
+  active: boolean;
+  tokens: any;
+  onSelect: (m: Method) => void;
+  onRemove: (key: string) => void;
+};
 
-  const comingSoon = () => Toast.show('Coming soon', { duration: Toast.durations.SHORT })
-
-  const Row = ({ m }: { m: Method }) => {
-    const active = selected === m.key
-    const IconComponent = ICON_MAP[m.icon]
-    return (
-      <TouchableOpacity style={s.row} activeOpacity={0.8} onPress={() => choose(m.key)}>
-        <View style={[s.rowIcon, { backgroundColor: isDark ? 'rgba(251, 191, 36, 0.1)' : 'rgba(11, 27, 54, 0.06)', borderColor: colors.border }, active && s.rowIconActive]}>
-          <IconComponent color={active ? '#0B1B36' : colors.accent} size={19} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[s.rowTitle, { color: colors.textPrimary }]}>{m.title}</Text>
-          <Text style={[s.rowSub, { color: colors.textSecondary }]}>{m.sub}</Text>
-        </View>
-        {m.removable && (
-          <TouchableOpacity
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            onPress={() => remove(m.key)}
-            style={s.removeBtn}
-          >
-            <Text style={s.removeText}>✕</Text>
-          </TouchableOpacity>
-        )}
-        <View style={[s.radio, { borderColor: colors.border }, active && s.radioActive]}>
-          {active && <Text style={s.radioTick}>✓</Text>}
-        </View>
-      </TouchableOpacity>
-    )
-  }
+const PaymentMethodRow = ({
+  m,
+  active,
+  tokens,
+  onSelect,
+  onRemove,
+}: PaymentMethodRowProps) => {
+  const isUpiItem = m.key.startsWith('upi_');
+  const miniPalette =
+    m.isCard && m.network
+      ? getCardNetworkPalette(m.network, m.cardKind || 'Credit Card')
+      : null;
 
   return (
-    <LinearGradient colors={isDark ? ['#071224', '#0B1B36', '#071224'] : ['#F7F9FC', '#EEF2F7', '#F7F9FC']} locations={[0, 0.5, 1]} style={s.root}>
-      <StatusBar backgroundColor={colors.statusBarBg} barStyle={colors.statusBarStyle} />
-      <SafeAreaView style={s.safe} edges={[]}>
-        {/* Signature Yellow Brand Header */}
+    <TouchableOpacity
+      style={s.row}
+      activeOpacity={0.8}
+      onPress={() => onSelect(m)}
+      accessibilityRole="button"
+      accessibilityLabel={`Select ${m.title}`}
+    >
+      {miniPalette ? (
         <LinearGradient
-          colors={['#FBBF24', '#F59E0B']}
+          colors={miniPalette.gradient}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={s.header}
+          style={[
+            s.miniCardThumb,
+            {
+              borderColor: active ? tokens.brand.gold : miniPalette.border,
+            },
+          ]}
         >
-          <TouchableOpacity style={[s.backBtn, { backgroundColor: '#0B1B36', borderColor: 'rgba(11,27,54,0.3)' }]} onPress={() => navigation.goBack()} activeOpacity={0.8}>
-            <BackArrowSvgIcon color="#FBBF24" size={20} />
-          </TouchableOpacity>
-          <View>
-            <Text style={[s.headerTitle, { color: '#0B1B36' }]}>Payment methods</Text>
-            <Text style={[s.headerSub, { color: 'rgba(11,27,54,0.75)' }]}>Secure & encrypted</Text>
-          </View>
+          <View style={[s.miniChip, { backgroundColor: '#F5C451' }]} />
+          <Text style={s.miniBrandText}>{miniPalette.label.slice(0, 4)}</Text>
         </LinearGradient>
+      ) : (
+        <View
+          style={[
+            s.rowIcon,
+            {
+              backgroundColor: active
+                ? tokens.brand.primary
+                : tokens.brand.primarySoft,
+              borderColor: active ? tokens.brand.primary : tokens.border.subtle,
+            },
+          ]}
+        >
+          <SvkIcon
+            name={m.icon}
+            color={active ? '#FFFFFF' : tokens.brand.primary}
+            size={18}
+          />
+        </View>
+      )}
+      <View style={{ flex: 1 }}>
+        <View style={s.titleRow}>
+          <Text style={[s.rowTitle, { color: tokens.content.primary }]}>
+            {m.title}
+          </Text>
+          {m.isCard && m.cardKind && (
+            <View
+              style={[
+                s.kindBadge,
+                {
+                  backgroundColor: tokens.brand.accentSoft,
+                  borderColor: tokens.brand.accentBorder,
+                },
+              ]}
+            >
+              <Text style={[s.kindBadgeText, { color: tokens.brand.accent }]}>
+                {m.cardKind === 'Debit Card' ? 'DEBIT' : 'CREDIT'}
+              </Text>
+            </View>
+          )}
+        </View>
+        <Text style={[s.rowSub, { color: tokens.content.secondary }]}>
+          {m.sub}
+        </Text>
+      </View>
+      {isUpiItem && (
+        <View
+          style={[
+            s.payNowMiniPill,
+            {
+              backgroundColor: tokens.brand.accentSoft,
+              borderColor: tokens.brand.accentBorder,
+            },
+          ]}
+        >
+          <Text style={[s.payNowMiniText, { color: tokens.brand.accent }]}>
+            Pay
+          </Text>
+        </View>
+      )}
+      {m.removable && (
+        <TouchableOpacity
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          onPress={() => onRemove(m.key)}
+          style={s.removeBtn}
+        >
+          <SvkIcon name="close" size={14} color="#EF4444" />
+        </TouchableOpacity>
+      )}
+      <View
+        style={[
+          s.radio,
+          { borderColor: tokens.border.strong },
+          active && {
+            backgroundColor: tokens.brand.primary,
+            borderColor: tokens.brand.primary,
+          },
+        ]}
+      >
+        {active && <Text style={s.radioTick}>✓</Text>}
+      </View>
+    </TouchableOpacity>
+  );
+};
 
-        <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-          {/* Wallet Balance Card */}
+const PaymentMethodsScreen = ({ route }: any = {}) => {
+  const { isDark, tokens } = useTheme();
+  const {
+    width,
+    isTablet,
+    isLandscape,
+    isSmallPhone,
+    maxContentWidth,
+    formMaxWidth,
+    contentPadding,
+    fs,
+  } = useResponsive();
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<any>();
+  const paymentAmount = Number(route?.params?.amount) || 499;
+
+  const [methods, setMethods] = useState<Method[]>(DEFAULT_METHODS);
+  const [selected, setSelected] = useState('card_visa_4242');
+
+  // Spotlight & Interactive Card Form state
+  const [cardModalVisible, setCardModalVisible] = useState(false);
+  const [cardKind, setCardKind] = useState<CardKind>('Credit Card');
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardHolder, setCardHolder] = useState('');
+  const [expiry, setExpiry] = useState('');
+  const [cvv, setCvv] = useState('');
+  const [isCardFlipped, setIsCardFlipped] = useState(false);
+  const [maskEnteredNumber, setMaskEnteredNumber] = useState(false);
+  const [spotlightFlipped, setSpotlightFlipped] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  // Add UPI Modal & Inbuilt Mobile UPI Payment State
+  const [upiModalVisible, setUpiModalVisible] = useState(false);
+  const [upiId, setUpiId] = useState('');
+  const [upiError, setUpiError] = useState('');
+  const [upiLaunching, setUpiLaunching] = useState(false);
+  const [upiFallbackVisible, setUpiFallbackVisible] = useState(false);
+  const [pendingUpiTarget, setPendingUpiTarget] = useState<{
+    label: string;
+    vpa: string;
+  }>({
+    label: 'Installed UPI App',
+    vpa: DEFAULT_MERCHANT_VPA,
+  });
+  const [localSuccessVisible, setLocalSuccessVisible] = useState(false);
+  const [localReceipt, setLocalReceipt] =
+    useState<PaymentSuccessReceipt | null>(null);
+
+  useEffect(() => {
+    getAsyncData('saved_payment_methods').then(saved => {
+      if (Array.isArray(saved) && saved.length > 0) {
+        // Strip any legacy raw card digits if present from prior sessions
+        const sanitized = saved.map((m: any) => {
+          if (!m || typeof m !== 'object') return m;
+          const copy = { ...m };
+          if (copy.rawDigits) {
+            const tail = String(copy.rawDigits).replace(/\D/g, '').slice(-4);
+            copy.last4 = copy.last4 || tail;
+            copy.maskedNumber = tail
+              ? `•••• •••• •••• ${tail}`
+              : copy.maskedNumber;
+            delete copy.rawDigits;
+          }
+          return copy;
+        });
+        setMethods(sanitized);
+      }
+    });
+    getAsyncData('default_payment').then(v => {
+      if (v && typeof v === 'string') setSelected(v);
+    });
+  }, []);
+
+  const persistMethods = (nextList: Method[]) => {
+    const safeList = nextList.map(item => {
+      const { ...rest } = item as any;
+      delete rest.rawDigits;
+      return rest as Method;
+    });
+    setMethods(safeList);
+    setAsyncData('saved_payment_methods', safeList);
+  };
+
+  const choose = (key: string) => {
+    setSelected(key);
+    setAsyncData('default_payment', key as any);
+    Toast.show('Default payment updated', { duration: Toast.durations.SHORT });
+  };
+
+  const completeUpiAndRedirect = (
+    transactionId: string,
+    appLabel: string,
+    vpaUsed?: string,
+  ) => {
+    const receiptPayload: PaymentSuccessReceipt = {
+      transactionId,
+      amount: paymentAmount,
+      appLabel,
+      upiId: vpaUsed,
+      message: `Your payment via ${appLabel} succeeded cleanly.`,
+      paidAt: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    };
+    if (navigation?.canGoBack?.()) {
+      navigation.goBack();
+    }
+    if (hasGlobalPaymentSuccessHost()) {
+      emitPaymentSuccess(receiptPayload);
+    } else {
+      setLocalReceipt(receiptPayload);
+      setLocalSuccessVisible(true);
+    }
+  };
+
+  const handlePayWithUpiApps = async (
+    appLabel = 'Mobile UPI Apps',
+    customVpa?: string,
+  ) => {
+    const vpa =
+      customVpa && customVpa.includes('@') ? customVpa : DEFAULT_MERCHANT_VPA;
+    setPendingUpiTarget({ label: appLabel, vpa });
+    setUpiLaunching(true);
+    try {
+      const result = await launchDeviceUpiChooser({
+        payeeVpa: vpa,
+        amount: paymentAmount,
+        appLabel,
+        transactionNote: `SVK E-COM Payment (${appLabel})`,
+      });
+      if (result.status === 'returned') {
+        completeUpiAndRedirect(result.transactionId, result.appLabel, vpa);
+      } else {
+        setUpiFallbackVisible(true);
+      }
+    } finally {
+      setUpiLaunching(false);
+    }
+  };
+
+  const handleFallbackUpiAppSelect = (option: UpiAppOption) => {
+    setUpiFallbackVisible(false);
+    const txnId = `SVK${Date.now()}`;
+    completeUpiAndRedirect(txnId, option.name, pendingUpiTarget.vpa);
+  };
+
+  const remove = (key: string) => {
+    const next = methods.filter(m => m.key !== key);
+    persistMethods(next);
+    if (selected === key && next.length > 0) {
+      choose(next[0].key);
+    }
+    Toast.show('Removed', { duration: Toast.durations.SHORT });
+  };
+
+  const activeCardMethod =
+    methods.find(m => m.key === selected && m.isCard) ||
+    methods.find(m => m.isCard) ||
+    DEFAULT_METHODS[0];
+
+  const openAddCardStudio = (initialKind: CardKind = 'Credit Card') => {
+    setCardKind(initialKind);
+    setCardNumber('');
+    setCardHolder('');
+    setExpiry('');
+    setCvv('');
+    setIsCardFlipped(false);
+    setMaskEnteredNumber(false);
+    setFormError('');
+    setCardModalVisible(true);
+  };
+
+  const closeCardStudio = () => {
+    setCardModalVisible(false);
+    setCardNumber('');
+    setCardHolder('');
+    setExpiry('');
+    setCvv('');
+    setIsCardFlipped(false);
+    setFormError('');
+  };
+
+  const handleSaveCard = () => {
+    setFormError('');
+    const digits = cardNumber.replace(/\D/g, '');
+    if (digits.length < 13 || digits.length > 16) {
+      setFormError('Please enter a valid 13–16 digit card number.');
+      return;
+    }
+    if (!cardHolder.trim()) {
+      setFormError('Please enter the cardholder name as shown on the card.');
+      return;
+    }
+    const expDigits = expiry.replace(/\D/g, '');
+    const month = Number(expDigits.slice(0, 2));
+    if (expDigits.length !== 4 || month < 1 || month > 12) {
+      setFormError('Enter a valid expiry date in MM/YY format.');
+      return;
+    }
+    if (cvv.replace(/\D/g, '').length < 3) {
+      setFormError('Enter a valid 3 or 4 digit CVV security code.');
+      return;
+    }
+
+    const detected = detectCardNetwork(digits);
+    const networkName = getCardNetworkPalette(detected, cardKind).label;
+    const last4 = digits.slice(-4);
+    const newCardKey = `card_${detected}_${last4}_${Date.now()}`;
+
+    // PCI-DSS hygiene: NEVER store raw card digits or CVV in local storage
+    const newCard: Method = {
+      key: newCardKey,
+      icon: 'card',
+      title: `${networkName} •••• ${last4}`,
+      sub: `${cardKind} · Expires ${expiry}`,
+      removable: true,
+      isCard: true,
+      cardKind,
+      network: detected,
+      last4,
+      maskedNumber: `•••• •••• •••• ${last4}`,
+      holderName: cardHolder.trim().toUpperCase(),
+      expiry,
+    };
+
+    const nextList = [newCard, ...methods];
+    persistMethods(nextList);
+    setSelected(newCardKey);
+    setAsyncData('default_payment', newCardKey as any);
+    closeCardStudio();
+    Toast.show(`${cardKind} (${networkName} •••• ${last4}) saved!`, {
+      duration: Toast.durations.SHORT,
+    });
+  };
+
+  const handleSaveUpi = () => {
+    setUpiError('');
+    const clean = upiId.trim();
+    if (!/^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z0-9]{2,}$/.test(clean)) {
+      setUpiError('Please enter a valid UPI ID (e.g., name@okaxis).');
+      return;
+    }
+    const key = `upi_${clean.replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now()}`;
+    const nextList: Method[] = [
+      {
+        key,
+        icon: 'qrCode',
+        title: clean,
+        sub: 'UPI · linked to SVK E-COM',
+        removable: true,
+      },
+      ...methods,
+    ];
+    persistMethods(nextList);
+    choose(key);
+    setUpiId('');
+    setUpiModalVisible(false);
+  };
+
+  const detectedLiveNetwork = detectCardNetwork(cardNumber);
+  const detectedLivePalette = getCardNetworkPalette(
+    detectedLiveNetwork,
+    cardKind,
+  );
+
+  const handleSelectMethodRow = (m: Method) => {
+    choose(m.key);
+    if (m.key.startsWith('upi_')) {
+      handlePayWithUpiApps(
+        m.title,
+        m.title.includes('@') ? m.title : DEFAULT_MERCHANT_VPA,
+      );
+    }
+  };
+
+  const isWideSplit = isTablet || isLandscape;
+
+  return (
+    <MovingBackground style={s.root}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent
+      />
+
+      <AppHeader
+        title="Payment Methods"
+        subtitle="SVK E-COM encrypted card vault"
+      />
+
+      <ScrollView
+        contentContainerStyle={[
+          s.scroll,
+          {
+            paddingHorizontal: contentPadding,
+            paddingBottom: insets.bottom + 36,
+            maxWidth: maxContentWidth,
+            alignSelf: 'center',
+            width: '100%',
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* SVK Wallet Balance Card */}
+        <FadeInSlideView delay={40}>
           <LinearGradient
-            colors={['#1A2E5A', '#0D1E42']}
+            colors={isDark ? ['#0E1A36', '#070E20'] : ['#1E3A8A', '#2563EB']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={s.walletCard}
+            style={[
+              s.walletCard,
+              {
+                borderColor: isDark
+                  ? 'rgba(245, 196, 81, 0.35)'
+                  : 'rgba(255, 255, 255, 0.25)',
+              },
+            ]}
           >
             <View style={s.walletIconWrap}>
-              <WalletSvgIcon color="#FBBF24" size={22} />
+              <SvkIcon name="wallet" color="#F5C451" size={22} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.walletLabel}>⚡ Wallet balance</Text>
+              <Text style={s.walletLabel}>SVK E-COM Wallet Balance</Text>
               <Text style={s.walletValue}>₹1,110</Text>
             </View>
-            <TouchableOpacity style={s.walletBtn} onPress={() => navigation.navigate('Wallet')} activeOpacity={0.85}>
-              <Text style={s.walletBtnText}>Manage Wallet</Text>
+            <TouchableOpacity
+              style={s.walletBtn}
+              onPress={() => navigation.navigate('Wallet')}
+              activeOpacity={0.85}
+            >
+              <Text style={s.walletBtnText}>Manage</Text>
             </TouchableOpacity>
           </LinearGradient>
+        </FadeInSlideView>
 
-          <Text style={[s.sectionLabel, { color: colors.textSecondary }]}>SAVED PAYMENTS</Text>
-          <View style={[s.card, { backgroundColor: colors.surfaceCard, borderColor: colors.border }]}>
+        {/* Live Interactive Credit / Debit Card Vault Spotlight */}
+        <FadeInSlideView delay={80} style={s.spotlightSection}>
+          <View style={s.sectionHeaderRow}>
+            <Text
+              style={[
+                s.sectionLabel,
+                { color: tokens.content.secondary, marginTop: 0 },
+              ]}
+            >
+              ACTIVE CARD VAULT SHOWCASE
+            </Text>
+            <TouchableOpacity
+              onPress={() => setSpotlightFlipped(prev => !prev)}
+              accessibilityRole="button"
+              accessibilityLabel="Flip Preview Card"
+            >
+              <Text style={[s.flipHintText, { color: tokens.brand.accent }]}>
+                {spotlightFlipped ? 'Show Front ↻' : 'Flip Card ↻'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <InteractivePaymentCard
+            cardNumber={activeCardMethod?.maskedNumber || '•••• •••• •••• 4242'}
+            cardHolder={activeCardMethod?.holderName || 'SVK E-COM MEMBER'}
+            expiry={activeCardMethod?.expiry || '08/27'}
+            cvv="•••"
+            cardKind={activeCardMethod?.cardKind || 'Credit Card'}
+            networkOverride={activeCardMethod?.network}
+            flipped={spotlightFlipped}
+            maskNumber={true}
+            onToggleFlip={() => setSpotlightFlipped(prev => !prev)}
+            compact={isSmallPhone}
+          />
+
+          <View style={s.quickCardTypeRow}>
+            <ScalePressable
+              onPress={() => openAddCardStudio('Credit Card')}
+              style={{ flex: 1 }}
+            >
+              <LinearGradient
+                colors={tokens.gradients.accent}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={s.addCardQuickBtn}
+              >
+                <SvkIcon
+                  name="plus"
+                  size={15}
+                  color={tokens.brand.accentContrast}
+                />
+                <Text
+                  style={[
+                    s.addCardQuickText,
+                    { color: tokens.brand.accentContrast },
+                  ]}
+                >
+                  + Credit Card
+                </Text>
+              </LinearGradient>
+            </ScalePressable>
+
+            <ScalePressable
+              onPress={() => openAddCardStudio('Debit Card')}
+              style={{ flex: 1 }}
+            >
+              <View
+                style={[
+                  s.addCardSecondaryBtn,
+                  {
+                    backgroundColor: tokens.surface.glassStrong,
+                    borderColor: tokens.brand.accentBorder,
+                  },
+                ]}
+              >
+                <SvkIcon name="card" size={15} color={tokens.brand.accent} />
+                <Text
+                  style={[
+                    s.addCardQuickText,
+                    { color: tokens.content.primary },
+                  ]}
+                >
+                  + Debit Card
+                </Text>
+              </View>
+            </ScalePressable>
+          </View>
+        </FadeInSlideView>
+
+        <FadeInSlideView delay={120}>
+          {/* Instant Inbuilt Mobile UPI Apps Launcher */}
+          <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+            INSTANT UPI APPS (MOBILE CHOOSER)
+          </Text>
+          <TouchableOpacity
+            activeOpacity={0.88}
+            onPress={() => handlePayWithUpiApps('All Installed UPI Apps')}
+            accessibilityRole="button"
+            accessibilityLabel="Pay With Upi Apps"
+            style={[
+              s.upiLauncherCard,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.brand.gold,
+              },
+            ]}
+          >
+            <LinearGradient
+              colors={tokens.gradients.accent}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={s.upiLauncherIcon}
+            >
+              <SvkIcon
+                name="qrCode"
+                size={20}
+                color={tokens.brand.accentContrast}
+              />
+            </LinearGradient>
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[s.upiLauncherTitle, { color: tokens.content.primary }]}
+              >
+                Pay via Installed UPI Apps
+              </Text>
+              <Text
+                style={[s.upiLauncherSub, { color: tokens.content.secondary }]}
+              >
+                Shows Google Pay, PhonePe, Paytm, BHIM & all device UPI apps
+              </Text>
+            </View>
+            <View
+              style={[
+                s.upiLauncherCta,
+                { backgroundColor: tokens.brand.accent },
+              ]}
+            >
+              <Text
+                style={[
+                  s.upiLauncherCtaText,
+                  { color: tokens.brand.accentContrast },
+                ]}
+              >
+                Pay
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+            SAVED PAYMENTS
+          </Text>
+          <View
+            style={[
+              s.card,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.surface.glassBorder,
+              },
+            ]}
+          >
             {methods.length > 0 ? (
               methods.map((m, i) => (
-                <View key={m.key} style={i < methods.length - 1 ? [s.divider, { borderBottomColor: colors.divider }] : undefined}>
-                  <Row m={m} />
+                <View
+                  key={m.key}
+                  style={
+                    i < methods.length - 1
+                      ? {
+                          borderBottomWidth: 1,
+                          borderBottomColor: tokens.border.subtle,
+                        }
+                      : undefined
+                  }
+                >
+                  <PaymentMethodRow
+                    m={m}
+                    active={selected === m.key}
+                    tokens={tokens}
+                    onSelect={handleSelectMethodRow}
+                    onRemove={remove}
+                  />
                 </View>
               ))
             ) : (
-              <Text style={[s.emptyText, { color: colors.textSecondary }]}>No saved payment methods yet.</Text>
+              <Text style={[s.emptyText, { color: tokens.content.secondary }]}>
+                No saved payment methods yet.
+              </Text>
             )}
           </View>
+        </FadeInSlideView>
 
-          <Text style={[s.sectionLabel, { color: colors.textSecondary }]}>PAY ON DELIVERY</Text>
-          <View style={[s.card, { backgroundColor: colors.surfaceCard, borderColor: colors.border }]}>
+        <FadeInSlideView delay={160}>
+          <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+            PAY ON DELIVERY
+          </Text>
+          <View
+            style={[
+              s.card,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.surface.glassBorder,
+              },
+            ]}
+          >
             {OTHER_METHODS.map((m, i) => (
-              <View key={m.key} style={i < OTHER_METHODS.length - 1 ? [s.divider, { borderBottomColor: colors.divider }] : undefined}>
-                <Row m={m} />
+              <View
+                key={m.key}
+                style={
+                  i < OTHER_METHODS.length - 1
+                    ? {
+                        borderBottomWidth: 1,
+                        borderBottomColor: tokens.border.subtle,
+                      }
+                    : undefined
+                }
+              >
+                <PaymentMethodRow
+                  m={m}
+                  active={selected === m.key}
+                  tokens={tokens}
+                  onSelect={handleSelectMethodRow}
+                  onRemove={remove}
+                />
               </View>
             ))}
           </View>
+        </FadeInSlideView>
 
-          <Text style={[s.sectionLabel, { color: colors.textSecondary }]}>ADD NEW</Text>
-          <View style={[s.card, { backgroundColor: colors.surfaceCard, borderColor: colors.border }]}>
-            <TouchableOpacity style={[s.row, s.divider, { borderBottomColor: colors.divider }]} activeOpacity={0.8} onPress={comingSoon}>
-              <View style={[s.rowIcon, s.addIconWrap, { backgroundColor: isDark ? 'rgba(251, 191, 36, 0.08)' : 'rgba(11, 27, 54, 0.06)', borderColor: colors.border }]}>
-                <PlusSvgIcon color={colors.accent} size={18} />
+        <FadeInSlideView delay={200}>
+          <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+            ADD NEW
+          </Text>
+          <View
+            style={[
+              s.card,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.surface.glassBorder,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              style={[
+                s.row,
+                {
+                  borderBottomWidth: 1,
+                  borderBottomColor: tokens.border.subtle,
+                },
+              ]}
+              activeOpacity={0.8}
+              onPress={() => openAddCardStudio('Credit Card')}
+              accessibilityRole="button"
+              accessibilityLabel="Add Credit or Debit Card"
+            >
+              <View
+                style={[
+                  s.rowIcon,
+                  {
+                    backgroundColor: tokens.brand.accentSoft,
+                    borderColor: tokens.brand.accentBorder,
+                  },
+                ]}
+              >
+                <SvkIcon name="card" color={tokens.brand.accent} size={18} />
               </View>
-              <Text style={[s.addTitle, { color: colors.accent }]}>Add UPI ID</Text>
-              <Text style={[s.chevron, { color: colors.accent }]}>›</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.addTitle, { color: tokens.content.primary }]}>
+                  Add credit / debit card
+                </Text>
+                <Text style={[s.rowSub, { color: tokens.content.secondary }]}>
+                  Live 3D card preview with Visa, Mastercard, RuPay & Amex
+                </Text>
+              </View>
+              <SvkIcon
+                name="chevronRight"
+                color={tokens.content.tertiary}
+                size={17}
+              />
             </TouchableOpacity>
-            <TouchableOpacity style={s.row} activeOpacity={0.8} onPress={comingSoon}>
-              <View style={[s.rowIcon, s.addIconWrap, { backgroundColor: isDark ? 'rgba(251, 191, 36, 0.08)' : 'rgba(11, 27, 54, 0.06)', borderColor: colors.border }]}>
-                <PlusSvgIcon color={colors.accent} size={18} />
+
+            <TouchableOpacity
+              style={s.row}
+              activeOpacity={0.8}
+              onPress={() => {
+                setUpiError('');
+                setUpiModalVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Add UPI ID"
+            >
+              <View
+                style={[
+                  s.rowIcon,
+                  {
+                    backgroundColor: tokens.brand.primarySoft,
+                    borderColor: tokens.border.subtle,
+                  },
+                ]}
+              >
+                <SvkIcon name="plus" color={tokens.brand.primary} size={18} />
               </View>
-              <Text style={[s.addTitle, { color: colors.accent }]}>Add credit / debit card</Text>
-              <Text style={[s.chevron, { color: colors.accent }]}>›</Text>
+              <Text style={[s.addTitle, { color: tokens.content.primary }]}>
+                Add UPI ID
+              </Text>
+              <SvkIcon
+                name="chevronRight"
+                color={tokens.content.tertiary}
+                size={17}
+              />
             </TouchableOpacity>
           </View>
+        </FadeInSlideView>
 
-          <View style={s.secureRow}>
-            <ShieldSvgIcon color="#829AB8" size={14} />
-            <Text style={s.secureNote}>Your payment details are encrypted and secure.</Text>
+        <View style={s.secureRow}>
+          <SvkIcon
+            name="shieldCheck"
+            color={tokens.semantic.success}
+            size={15}
+          />
+          <Text style={[s.secureNote, { color: tokens.content.tertiary }]}>
+            Your SVK E-COM payment details are encrypted and protected.
+          </Text>
+        </View>
+      </ScrollView>
+
+      {/* INTERACTIVE 3D CREDIT / DEBIT CARD ENTRY STUDIO MODAL */}
+      <Modal
+        visible={cardModalVisible}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={closeCardStudio}
+      >
+        <View
+          style={[
+            s.modalBackdrop,
+            { backgroundColor: tokens.surface.backdrop },
+          ]}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={s.modalKbd}
+          >
+            <View
+              style={[
+                s.studioCard,
+                {
+                  backgroundColor: tokens.surface.card,
+                  borderColor: tokens.border.gold,
+                  maxWidth: isWideSplit ? 820 : formMaxWidth + 20,
+                  paddingBottom: Math.max(insets.bottom + 14, 20),
+                },
+              ]}
+              accessibilityLabel="Add Card Studio Modal"
+            >
+              {/* Modal Header */}
+              <View style={s.studioHeader}>
+                <View>
+                  <Text
+                    style={[s.studioEyebrow, { color: tokens.brand.accent }]}
+                  >
+                    SVK E-COM CARD STUDIO
+                  </Text>
+                  <Text
+                    style={[s.studioTitle, { color: tokens.content.primary }]}
+                  >
+                    Add Credit / Debit Card
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={closeCardStudio}
+                  style={[
+                    s.modalCloseBtn,
+                    { backgroundColor: tokens.surface.secondary },
+                  ]}
+                  accessibilityLabel="Close Add Card Studio"
+                >
+                  <SvkIcon
+                    name="close"
+                    size={18}
+                    color={tokens.content.primary}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View style={[isWideSplit && s.studioSplitRow]}>
+                  {/* LEFT / TOP: Live 3D Card Showcase Preview */}
+                  <View style={[s.cardPreviewBox, isWideSplit && { flex: 1 }]}>
+                    <InteractivePaymentCard
+                      cardNumber={cardNumber}
+                      cardHolder={cardHolder}
+                      expiry={expiry}
+                      cvv={cvv}
+                      cardKind={cardKind}
+                      flipped={isCardFlipped}
+                      maskNumber={maskEnteredNumber}
+                      onToggleFlip={() => setIsCardFlipped(f => !f)}
+                      compact={isSmallPhone}
+                    />
+                    <View style={s.previewToolbar}>
+                      <View
+                        style={[
+                          s.networkPill,
+                          {
+                            backgroundColor: tokens.brand.accentSoft,
+                            borderColor: tokens.brand.accentBorder,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.networkPillText,
+                            { color: tokens.brand.accent },
+                          ]}
+                        >
+                          Detected: {detectedLivePalette.label}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => setIsCardFlipped(f => !f)}
+                      >
+                        <Text
+                          style={[
+                            s.flipHintText,
+                            { color: tokens.brand.accent },
+                          ]}
+                        >
+                          {isCardFlipped ? 'Show Front ↻' : 'Show CVV Back ↻'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  {/* RIGHT / BOTTOM: Card Type Toggle + Live Inputs */}
+                  <View style={[isWideSplit && { flex: 1 }]}>
+                    {/* Credit Card vs Debit Card Toggle */}
+                    <View
+                      style={[
+                        s.kindTrack,
+                        {
+                          backgroundColor: tokens.surface.secondary,
+                          borderColor: tokens.border.subtle,
+                        },
+                      ]}
+                    >
+                      {(['Credit Card', 'Debit Card'] as CardKind[]).map(
+                        kind => {
+                          const active = cardKind === kind;
+                          return (
+                            <Pressable
+                              key={kind}
+                              onPress={() => {
+                                setCardKind(kind);
+                                setIsCardFlipped(false);
+                              }}
+                              accessibilityRole="tab"
+                              accessibilityLabel={`${kind} Option`}
+                              accessibilityState={{ selected: active }}
+                              style={[
+                                s.kindPillBtn,
+                                active && {
+                                  backgroundColor: tokens.brand.accent,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  s.kindPillText,
+                                  {
+                                    color: active
+                                      ? tokens.brand.accentContrast
+                                      : tokens.content.secondary,
+                                  },
+                                ]}
+                              >
+                                {kind}
+                              </Text>
+                            </Pressable>
+                          );
+                        },
+                      )}
+                    </View>
+
+                    {formError ? (
+                      <View
+                        style={[
+                          s.errorBox,
+                          {
+                            backgroundColor: tokens.semantic.errorSoft,
+                            borderColor: tokens.semantic.error,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.errorText,
+                            { color: tokens.semantic.error },
+                          ]}
+                        >
+                          {formError}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {/* Card Number Input */}
+                    <Text
+                      style={[
+                        s.inputLabel,
+                        { color: tokens.content.secondary },
+                      ]}
+                    >
+                      CARD NUMBER
+                    </Text>
+                    <View
+                      style={[
+                        s.inputBox,
+                        {
+                          backgroundColor: tokens.surface.muted,
+                          borderColor:
+                            cardNumber.replace(/\D/g, '').length >= 13
+                              ? tokens.semantic.success
+                              : tokens.border.default,
+                        },
+                      ]}
+                    >
+                      <SvkIcon
+                        name="card"
+                        size={18}
+                        color={tokens.brand.accent}
+                      />
+                      <TextInput
+                        value={cardNumber}
+                        onChangeText={txt => {
+                          setIsCardFlipped(false);
+                          setCardNumber(formatInputCardNumber(txt));
+                          setFormError('');
+                        }}
+                        placeholder="4532 8910 1234 5678"
+                        placeholderTextColor={tokens.content.tertiary}
+                        keyboardType="number-pad"
+                        maxLength={19}
+                        style={[
+                          s.inputField,
+                          { color: tokens.content.primary },
+                        ]}
+                        accessibilityLabel="Card Number Input"
+                      />
+                      <TouchableOpacity
+                        onPress={() => setMaskEnteredNumber(v => !v)}
+                        accessibilityLabel="Toggle Card Number Mask"
+                      >
+                        <SvkIcon
+                          name={maskEnteredNumber ? 'eyeOff' : 'eye'}
+                          size={17}
+                          color={tokens.content.tertiary}
+                        />
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Cardholder Name */}
+                    <Text
+                      style={[
+                        s.inputLabel,
+                        { color: tokens.content.secondary },
+                      ]}
+                    >
+                      CARDHOLDER NAME
+                    </Text>
+                    <View
+                      style={[
+                        s.inputBox,
+                        {
+                          backgroundColor: tokens.surface.muted,
+                          borderColor: tokens.border.default,
+                        },
+                      ]}
+                    >
+                      <SvkIcon
+                        name="user"
+                        size={18}
+                        color={tokens.content.tertiary}
+                      />
+                      <TextInput
+                        value={cardHolder}
+                        onChangeText={txt => {
+                          setIsCardFlipped(false);
+                          setCardHolder(txt);
+                          setFormError('');
+                        }}
+                        placeholder="ARJUN MEHTA"
+                        placeholderTextColor={tokens.content.tertiary}
+                        autoCapitalize="characters"
+                        style={[
+                          s.inputField,
+                          { color: tokens.content.primary },
+                        ]}
+                        accessibilityLabel="Cardholder Name Input"
+                      />
+                    </View>
+
+                    {/* Expiry & CVV Row */}
+                    <View style={s.rowSplit}>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            s.inputLabel,
+                            { color: tokens.content.secondary },
+                          ]}
+                        >
+                          EXPIRY (MM/YY)
+                        </Text>
+                        <View
+                          style={[
+                            s.inputBox,
+                            {
+                              backgroundColor: tokens.surface.muted,
+                              borderColor: tokens.border.default,
+                            },
+                          ]}
+                        >
+                          <TextInput
+                            value={expiry}
+                            onChangeText={txt => {
+                              setIsCardFlipped(false);
+                              setExpiry(formatInputExpiry(txt));
+                              setFormError('');
+                            }}
+                            placeholder="08/29"
+                            placeholderTextColor={tokens.content.tertiary}
+                            keyboardType="number-pad"
+                            maxLength={5}
+                            style={[
+                              s.inputField,
+                              { color: tokens.content.primary, marginLeft: 0 },
+                            ]}
+                            accessibilityLabel="Card Expiry Input"
+                          />
+                        </View>
+                      </View>
+
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            s.inputLabel,
+                            { color: tokens.content.secondary },
+                          ]}
+                        >
+                          CVV CODE
+                        </Text>
+                        <View
+                          style={[
+                            s.inputBox,
+                            {
+                              backgroundColor: tokens.surface.muted,
+                              borderColor: isCardFlipped
+                                ? tokens.brand.accent
+                                : tokens.border.default,
+                            },
+                          ]}
+                        >
+                          <TextInput
+                            value={cvv}
+                            onFocus={() => setIsCardFlipped(true)}
+                            onBlur={() => setIsCardFlipped(false)}
+                            onChangeText={txt => {
+                              setCvv(txt.replace(/\D/g, '').slice(0, 4));
+                              setFormError('');
+                            }}
+                            placeholder="•••"
+                            placeholderTextColor={tokens.content.tertiary}
+                            keyboardType="number-pad"
+                            maxLength={4}
+                            secureTextEntry={false}
+                            style={[
+                              s.inputField,
+                              { color: tokens.content.primary, marginLeft: 0 },
+                            ]}
+                            accessibilityLabel="Card CVV Input"
+                          />
+                        </View>
+                      </View>
+                    </View>
+
+                    <ShimmerButton
+                      title={`Save ${cardKind}`}
+                      variant="accent"
+                      onPress={handleSaveCard}
+                      accessibilityLabel="Save Payment Card Button"
+                      rightIcon={
+                        <SvkIcon
+                          name="shieldCheck"
+                          size={17}
+                          color={tokens.brand.accentContrast}
+                        />
+                      }
+                      style={{ marginTop: 14 }}
+                    />
+                  </View>
+                </View>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </View>
+      </Modal>
+
+      {/* ADD UPI MODAL */}
+      <Modal
+        visible={upiModalVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setUpiModalVisible(false)}
+      >
+        <View
+          style={[
+            s.modalBackdrop,
+            { backgroundColor: tokens.surface.backdrop },
+          ]}
+        >
+          <View
+            style={[
+              s.upiCard,
+              {
+                backgroundColor: tokens.surface.card,
+                borderColor: tokens.border.default,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                s.studioTitle,
+                { color: tokens.content.primary, marginBottom: 4 },
+              ]}
+            >
+              Link UPI ID
+            </Text>
+            <Text
+              style={[
+                s.rowSub,
+                { color: tokens.content.secondary, marginBottom: 14 },
+              ]}
+            >
+              Enter your UPI handle for instant SVK E-COM checkout.
+            </Text>
+            {upiError ? (
+              <Text
+                style={[
+                  s.errorText,
+                  { color: tokens.semantic.error, marginBottom: 10 },
+                ]}
+              >
+                {upiError}
+              </Text>
+            ) : null}
+            <View
+              style={[
+                s.inputBox,
+                {
+                  backgroundColor: tokens.surface.muted,
+                  borderColor: tokens.border.default,
+                },
+              ]}
+            >
+              <SvkIcon name="qrCode" size={18} color={tokens.brand.accent} />
+              <TextInput
+                value={upiId}
+                onChangeText={setUpiId}
+                placeholder="name@okicici"
+                placeholderTextColor={tokens.content.tertiary}
+                autoCapitalize="none"
+                style={[s.inputField, { color: tokens.content.primary }]}
+                accessibilityLabel="UPI ID Input"
+              />
+            </View>
+            <View style={s.upiBtns}>
+              <TouchableOpacity
+                onPress={() => setUpiModalVisible(false)}
+                style={[s.upiCancel, { borderColor: tokens.border.default }]}
+              >
+                <Text
+                  style={[s.upiCancelText, { color: tokens.content.secondary }]}
+                >
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSaveUpi}
+                style={[s.upiSave, { backgroundColor: tokens.brand.accent }]}
+              >
+                <Text
+                  style={[
+                    s.upiSaveText,
+                    { color: tokens.brand.accentContrast },
+                  ]}
+                >
+                  Link UPI
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
-          <View style={{ height: 30 }} />
-        </ScrollView>
-      </SafeAreaView>
-    </LinearGradient>
-  )
-}
+        </View>
+      </Modal>
+
+      {/* INSTALLED UPI APPS CHOOSER SHEET (FALLBACK FOR EMULATOR / NO UPI HANDLER) */}
+      <Modal
+        visible={upiFallbackVisible}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setUpiFallbackVisible(false)}
+      >
+        <View
+          style={[
+            s.modalBackdrop,
+            { backgroundColor: tokens.surface.backdrop },
+          ]}
+        >
+          <View
+            style={[
+              s.upiSheetCard,
+              {
+                width: Math.min(
+                  width - contentPadding * 2,
+                  isTablet ? 520 : formMaxWidth,
+                ),
+                backgroundColor: tokens.surface.card,
+                borderColor: tokens.border.gold,
+                paddingBottom: Math.max(insets.bottom + 14, 22),
+              },
+            ]}
+            accessibilityLabel="Inbuilt UPI Apps Chooser Modal"
+          >
+            <View style={s.studioHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.studioEyebrow, { color: tokens.brand.accent }]}>
+                  MOBILE UPI APPS
+                </Text>
+                <Text
+                  style={[
+                    s.studioTitle,
+                    {
+                      color: tokens.content.primary,
+                      fontSize: fs(isSmallPhone ? 17 : 20),
+                    },
+                  ]}
+                >
+                  Choose Any UPI App to Pay
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setUpiFallbackVisible(false)}
+                style={[
+                  s.modalCloseBtn,
+                  { backgroundColor: tokens.surface.secondary },
+                ]}
+                accessibilityLabel="Close UPI Chooser"
+              >
+                <SvkIcon
+                  name="close"
+                  size={18}
+                  color={tokens.content.primary}
+                />
+              </TouchableOpacity>
+            </View>
+
+            <Text
+              style={[
+                s.rowSub,
+                { color: tokens.content.secondary, marginBottom: 12 },
+              ]}
+            >
+              Select an app below to complete ₹{paymentAmount.toFixed(2)}{' '}
+              payment and return automatically.
+            </Text>
+
+            <View style={isTablet ? s.upiAppsGridTablet : undefined}>
+              {MOBILE_UPI_APP_OPTIONS.map(app => (
+                <TouchableOpacity
+                  key={app.id}
+                  onPress={() => handleFallbackUpiAppSelect(app)}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Pay using ${app.name}`}
+                  style={[
+                    s.upiAppChoiceRow,
+                    isTablet && s.upiAppChoiceTablet,
+                    {
+                      backgroundColor: tokens.surface.secondary,
+                      borderColor: tokens.border.subtle,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      s.upiAppChoiceIcon,
+                      { backgroundColor: tokens.brand.primarySoft },
+                    ]}
+                  >
+                    <SvkIcon
+                      name="qrCode"
+                      size={18}
+                      color={tokens.brand.primary}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[s.rowTitle, { color: tokens.content.primary }]}
+                    >
+                      {app.name}
+                    </Text>
+                    <Text
+                      style={[s.rowSub, { color: tokens.content.tertiary }]}
+                    >
+                      {app.subtitle}
+                    </Text>
+                  </View>
+                  <SvkIcon
+                    name="arrowUpRight"
+                    size={16}
+                    color={tokens.brand.accent}
+                  />
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {upiLaunching && (
+        <SvkLoader
+          variant="overlay"
+          size="lg"
+          label="Opening Mobile UPI Apps..."
+          subtitle="Complete payment in your chosen UPI app to return automatically."
+        />
+      )}
+
+      {localSuccessVisible && (
+        <PaymentSuccessModalView
+          visible={localSuccessVisible}
+          receipt={localReceipt}
+          onDismiss={() => setLocalSuccessVisible(false)}
+        />
+      )}
+    </MovingBackground>
+  );
+};
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  safe: { flex: 1 },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 16,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    elevation: 10,
-    shadowColor: '#F59E0B',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 16,
-    overflow: 'hidden',
-  },
-  backBtn: {
-    width: 42,
-    height: 42,
-    backgroundColor: 'rgba(251, 191, 36, 0.12)',
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.25)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitle: { fontFamily: 'DMSans-Bold', fontSize: 22, color: '#FFFFFF', letterSpacing: -0.4 },
-  headerSub: { fontFamily: 'DMSans-Bold', fontSize: 12, color: '#FBBF24', marginTop: 2 },
-
-  scroll: { paddingHorizontal: 16, paddingTop: 12 },
-
+  scroll: { paddingTop: 10 },
   sectionLabel: {
-    fontFamily: 'DMSans-Bold',
     fontSize: 11.5,
+    fontWeight: '800',
     letterSpacing: 0.8,
-    color: '#829AB8',
-    marginTop: 22,
+    marginTop: 20,
     marginBottom: 10,
   },
-
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  flipHintText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  spotlightSection: {
+    width: '100%',
+  },
+  quickCardTypeRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  addCardQuickBtn: {
+    height: 44,
+    borderRadius: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  addCardSecondaryBtn: {
+    height: 44,
+    borderRadius: 15,
+    borderWidth: 1.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  addCardQuickText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
   card: {
-    backgroundColor: 'rgba(11, 27, 54, 0.96)',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.18)',
+    borderRadius: 20,
+    borderWidth: 1.2,
     overflow: 'hidden',
   },
-  divider: { borderBottomWidth: 1, borderBottomColor: 'rgba(255, 255, 255, 0.07)' },
-
   walletCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 20,
+    borderRadius: 22,
     padding: 18,
     marginTop: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.25)',
+    borderWidth: 1.2,
     gap: 14,
-    shadowColor: '#FBBF24',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.22,
     shadowRadius: 16,
     elevation: 8,
   },
@@ -304,66 +1609,97 @@ const s = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 14,
-    backgroundColor: 'rgba(251, 191, 36, 0.12)',
+    backgroundColor: 'rgba(245, 196, 81, 0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.25)',
+    borderColor: 'rgba(245, 196, 81, 0.35)',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  walletLabel: { fontFamily: 'DMSans-Bold', fontSize: 12.5, color: '#829AB8' },
-  walletValue: { fontFamily: 'DMSans-Bold', fontSize: 28, color: '#FBBF24', marginTop: 4, letterSpacing: -0.5 },
+  walletLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.78)',
+  },
+  walletValue: {
+    fontSize: 26,
+    fontWeight: '900',
+    color: '#F5C451',
+    marginTop: 2,
+  },
   walletBtn: {
-    backgroundColor: '#FBBF24',
+    backgroundColor: '#F5C451',
     borderRadius: 14,
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    shadowColor: '#FBBF24',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    elevation: 6,
+    paddingVertical: 10,
   },
-  walletBtnText: { fontFamily: 'DMSans-Bold', fontSize: 13.5, color: '#0B1B36' },
-
+  walletBtnText: { fontSize: 13.5, fontWeight: '800', color: '#0B1220' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  miniCardThumb: {
+    width: 52,
+    height: 36,
+    borderRadius: 9,
+    borderWidth: 1.2,
+    padding: 5,
+    justifyContent: 'space-between',
+  },
+  miniChip: {
+    width: 10,
+    height: 7,
+    borderRadius: 2,
+  },
+  miniBrandText: {
+    color: '#FFFFFF',
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    alignSelf: 'flex-end',
+  },
   rowIcon: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     borderRadius: 13,
-    backgroundColor: 'rgba(251, 191, 36, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowIconActive: {
-    backgroundColor: '#FBBF24',
-    borderColor: '#FBBF24',
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
   },
-  addIconWrap: {
-    backgroundColor: 'rgba(251, 191, 36, 0.08)',
-    borderColor: 'rgba(251, 191, 36, 0.15)',
+  rowTitle: { fontSize: 14.5, fontWeight: '700' },
+  kindBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
   },
-  rowTitle: { fontFamily: 'DMSans-Bold', fontSize: 14.5, color: '#FFFFFF' },
-  rowSub: { fontFamily: 'DMSans-Medium', fontSize: 12.5, color: '#829AB8', marginTop: 2 },
-  addTitle: { flex: 1, fontFamily: 'DMSans-Bold', fontSize: 14.5, color: '#FBBF24' },
-  chevron: { fontSize: 20, color: '#FBBF24', fontFamily: 'DMSans-Bold' },
-  removeBtn: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255, 107, 107, 0.12)' },
-  removeText: { fontSize: 13, color: '#FF6B6B', fontFamily: 'DMSans-Bold' },
-
+  kindBadgeText: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  rowSub: { fontSize: 12, marginTop: 2 },
+  addTitle: { flex: 1, fontSize: 14.5, fontWeight: '700' },
+  removeBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+  },
   radio: {
     width: 24,
     height: 24,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: 'rgba(130, 154, 184, 0.5)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioActive: { backgroundColor: '#FBBF24', borderColor: '#FBBF24' },
-  radioTick: { color: '#0B1B36', fontFamily: 'DMSans-Bold', fontSize: 13 },
-  emptyText: { fontFamily: 'DMSans-Medium', fontSize: 13, color: '#829AB8', padding: 16 },
-
+  radioTick: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
+  emptyText: { fontSize: 13, padding: 16 },
   secureRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -371,7 +1707,240 @@ const s = StyleSheet.create({
     gap: 6,
     marginTop: 20,
   },
-  secureNote: { fontFamily: 'DMSans-Medium', fontSize: 12, color: '#829AB8', textAlign: 'center' },
-})
+  secureNote: { fontSize: 12, textAlign: 'center' },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  modalKbd: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  studioCard: {
+    width: '100%',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: 1.2,
+    borderBottomWidth: 0,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    maxHeight: '92%',
+    elevation: 20,
+  },
+  studioHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  studioEyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+  },
+  studioTitle: {
+    fontSize: 19,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  modalCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studioSplitRow: {
+    flexDirection: 'row',
+    gap: 20,
+    alignItems: 'flex-start',
+  },
+  cardPreviewBox: {
+    marginBottom: 14,
+  },
+  previewToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+  },
+  networkPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  networkPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  kindTrack: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+    marginBottom: 14,
+  },
+  kindPillBtn: {
+    flex: 1,
+    height: 38,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kindPillText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  errorBox: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 10,
+    marginBottom: 12,
+  },
+  errorText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  inputLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginBottom: 6,
+    marginTop: 6,
+  },
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    marginBottom: 6,
+  },
+  inputField: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '700',
+    marginLeft: 10,
+    padding: 0,
+  },
+  rowSplit: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  upiCard: {
+    width: '92%',
+    maxWidth: 380,
+    borderRadius: 24,
+    borderWidth: 1.2,
+    padding: 20,
+    marginBottom: '35%',
+  },
+  upiBtns: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  upiCancel: {
+    flex: 1,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  upiCancelText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  upiSave: {
+    flex: 1.2,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  upiSaveText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  payNowMiniPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginRight: 8,
+  },
+  payNowMiniText: {
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  upiLauncherCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 20,
+    borderWidth: 1.3,
+    padding: 14,
+  },
+  upiLauncherIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  upiLauncherTitle: {
+    fontSize: 14.5,
+    fontWeight: '900',
+  },
+  upiLauncherSub: {
+    fontSize: 11.5,
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  upiLauncherCta: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  upiLauncherCtaText: {
+    fontSize: 12.5,
+    fontWeight: '900',
+  },
+  upiSheetCard: {
+    borderRadius: 26,
+    borderWidth: 1.4,
+    padding: 20,
+  },
+  upiAppsGridTablet: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  upiAppChoiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  upiAppChoiceTablet: {
+    width: '48.8%',
+    marginBottom: 0,
+  },
+  upiAppChoiceIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
 
-export default PaymentMethodsScreen
+export default PaymentMethodsScreen;

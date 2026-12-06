@@ -1,20 +1,27 @@
-import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  Image,
-  StyleSheet,
-  Pressable,
-  ViewStyle,
-  Animated,
-} from 'react-native';
-import { useTheme } from '../../hooks/useTheme';
-import { SvkIcon } from '../../design-system/icons/SvkIcon';
-import { SPACING } from '../../design-system/tokens/spacing';
-import { buildImageUrl, getFallbackImage } from '../../shared/utils/imageHelper';
-import { toggleWishlist, addToApiCart } from '../../shared/services/main-service';
-import { BlurhashImage } from '../../design-system/components/BlurhashImage';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import LinearGradient from 'react-native-linear-gradient';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+} from 'react-native-reanimated';
 import Toast from 'react-native-root-toast';
+import { useTheme } from '../../shared/context/ThemeContext';
+import { useResponsive } from '../../hooks/useResponsive';
+import { SvkIcon } from '../../design-system/icons/SvkIcon';
+import { BRAND_COLORS } from '../../design-system/tokens/colors';
+import { SPACING } from '../../design-system/tokens/spacing';
+import {
+  buildImageUrl,
+  getFallbackImage,
+} from '../../shared/utils/imageHelper';
+import {
+  addToApiCart,
+  toggleWishlist,
+} from '../../shared/services/main-service';
+import { BlurhashImage } from '../../design-system/components/BlurhashImage';
 
 export interface ProductCardProps {
   id: string | number;
@@ -50,12 +57,26 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   style,
 }) => {
   const { tokens, isDark } = useTheme();
+  const { isSmallPhone, isTablet, isLargeTablet, fs, rs } = useResponsive();
   const [wishlisted, setWishlisted] = useState(isWishlisted);
   const [imageError, setImageError] = useState(false);
   const [added, setAdded] = useState(false);
 
-  // Safe numeric parsing for prices
-  const numPrice = typeof price === 'number' ? price : parseFloat(String(price)) || 0;
+  const isMountedRef = useRef(true);
+  const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (addedTimerRef.current) {
+        clearTimeout(addedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const numPrice =
+    typeof price === 'number' ? price : parseFloat(String(price)) || 0;
   const numOrigPrice =
     originalPrice != null
       ? typeof originalPrice === 'number'
@@ -63,79 +84,95 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
         : parseFloat(String(originalPrice)) || 0
       : undefined;
 
-  // Animated scale for press & button interactions
-  const scaleAnim = React.useRef(new Animated.Value(1)).current;
-  const wishAnim = React.useRef(new Animated.Value(1)).current;
-  const plusAnim = React.useRef(new Animated.Value(1)).current;
+  const scaleAnim = useSharedValue(1);
+  const wishAnim = useSharedValue(1);
+  const plusAnim = useSharedValue(1);
+
+  const cardAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scaleAnim.value }],
+  }));
+
+  const wishAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: wishAnim.value }],
+  }));
+
+  const plusAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: plusAnim.value }],
+  }));
 
   const resolvedImage = imageError
     ? getFallbackImage(title || category, 'product')
     : buildImageUrl(imageUrl, title || category, 'product');
 
-  const handlePressIn = () => {
-    Animated.spring(scaleAnim, {
-      toValue: 0.97,
-      useNativeDriver: true,
-      friction: 8,
-      tension: 140,
-    }).start();
-  };
-
-  const handlePressOut = () => {
-    Animated.spring(scaleAnim, {
-      toValue: 1,
-      useNativeDriver: true,
-      friction: 8,
-      tension: 140,
-    }).start();
-  };
-
   const handleWishlistPress = async () => {
     const nextState = !wishlisted;
     setWishlisted(nextState);
-    Animated.sequence([
-      Animated.timing(wishAnim, { toValue: 1.18, duration: 120, useNativeDriver: true }),
-      Animated.spring(wishAnim, { toValue: 1, friction: 5, useNativeDriver: true }),
-    ]).start();
+    wishAnim.value = withSequence(
+      withSpring(1.26, { damping: 10, stiffness: 320 }),
+      withSpring(1, { damping: 12, stiffness: 220 }),
+    );
     try {
       if (id != null) {
-        await toggleWishlist(Number(id), wishlisted, { name: title, price: numPrice, image: imageUrl });
-        Toast.show(nextState ? 'Added to Wishlist ♥' : 'Removed from Wishlist', { duration: Toast.durations.SHORT });
+        await toggleWishlist(Number(id), wishlisted, {
+          name: title,
+          price: numPrice,
+          image: imageUrl,
+        });
+        Toast.show(
+          nextState ? 'Saved to Wishlist ♥' : 'Removed from Wishlist',
+          {
+            duration: Toast.durations.SHORT,
+          },
+        );
       }
-    } catch (e) {
-      console.log('handleWishlistPress error:', e);
+    } catch {
+      // non-fatal wishlist sync note
     }
     onToggleWishlist?.();
   };
 
   const handleAddPress = async () => {
     setAdded(true);
-    Animated.sequence([
-      Animated.timing(plusAnim, { toValue: 1.22, duration: 100, useNativeDriver: true }),
-      Animated.spring(plusAnim, { toValue: 1, friction: 5, useNativeDriver: true }),
-    ]).start();
-
+    plusAnim.value = withSequence(
+      withSpring(1.24, { damping: 10, stiffness: 320 }),
+      withSpring(1, { damping: 12, stiffness: 220 }),
+    );
     try {
       if (id != null) {
-        await addToApiCart(Number(id), 1, { name: title, title, price: numPrice, image: imageUrl });
-        Toast.show('Added to Cart 🛒', { duration: Toast.durations.SHORT });
+        await addToApiCart(Number(id), 1, {
+          name: title,
+          title,
+          price: numPrice,
+          image: imageUrl,
+        });
+        Toast.show('Added to Cart', { duration: Toast.durations.SHORT });
       }
-    } catch (e) {
-      console.log('handleAddPress error:', e);
+    } catch {
+      // non-fatal cart sync note
     }
     onAddToCart?.();
-    setTimeout(() => setAdded(false), 1200);
+    if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) setAdded(false);
+    }, 1200);
   };
 
-  // Calculate discount percentage if not explicit string
   let discountPercent = discount;
   if (!discountPercent && numOrigPrice && numOrigPrice > numPrice) {
     const pct = Math.round(((numOrigPrice - numPrice) / numOrigPrice) * 100);
     if (pct > 0) discountPercent = `${pct}% OFF`;
   }
 
-  const glassBg = isDark ? 'rgba(13, 23, 43, 0.88)' : 'rgba(255, 255, 255, 0.92)';
-  const glassBorder = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.65)';
+  const glassBg = tokens.surface.glassStrong;
+  const glassBorder = tokens.surface.glassBorder;
+  const imageHeight = isLargeTablet
+    ? 172
+    : isTablet
+    ? 158
+    : isSmallPhone
+    ? 122
+    : 144;
+  const bodyPad = isSmallPhone ? 10 : isTablet ? 14 : 12;
 
   return (
     <Animated.View
@@ -143,20 +180,47 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
         styles.cardContainer,
         {
           backgroundColor: glassBg,
-          borderColor: glassBorder,
-          transform: [{ scale: scaleAnim }],
+          borderColor: isDark ? tokens.border.default : glassBorder,
+          shadowColor: isDark ? BRAND_COLORS.navy : BRAND_COLORS.primaryDeep,
         },
+        cardAnimStyle,
         style,
       ]}
     >
       <Pressable
         onPress={onPress}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
+        onPressIn={() => {
+          scaleAnim.value = withSpring(0.968, { damping: 16, stiffness: 290 });
+        }}
+        onPressOut={() => {
+          scaleAnim.value = withSpring(1, { damping: 14, stiffness: 220 });
+        }}
         style={styles.cardInner}
+        accessibilityRole="button"
+        accessibilityLabel={title}
       >
-        {/* Floating Image Container */}
-        <View style={[styles.imageContainer, { backgroundColor: isDark ? '#081126' : '#EEF3FA' }]}>
+        {/* Top Specular Bevel Highlight */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.topBevel,
+            {
+              backgroundColor: isDark
+                ? 'rgba(255, 255, 255, 0.08)'
+                : 'rgba(255, 255, 255, 0.9)',
+            },
+          ]}
+        />
+
+        <View
+          style={[
+            styles.imageContainer,
+            {
+              height: imageHeight,
+              backgroundColor: isDark ? '#081024' : '#EEF2FA',
+            },
+          ]}
+        >
           <BlurhashImage
             category={category || title}
             source={{ uri: resolvedImage }}
@@ -165,76 +229,151 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
             onError={() => setImageError(true)}
           />
 
-          {/* Premium Aurora Gold Discount Badge */}
+          {/* Bottom Media Depth Scrim */}
+          <LinearGradient
+            colors={['transparent', 'rgba(4, 8, 20, 0.42)']}
+            start={{ x: 0.5, y: 0.45 }}
+            end={{ x: 0.5, y: 1 }}
+            style={styles.mediaBottomScrim}
+            pointerEvents="none"
+          />
+
           {discountPercent ? (
-            <View style={styles.discountBadge}>
+            <LinearGradient
+              colors={tokens.gradients.gold}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.discountBadge}
+            >
               <Text style={styles.discountText}>{discountPercent}</Text>
-            </View>
+            </LinearGradient>
           ) : null}
 
-          {/* Floating Glass Circular Wishlist Button */}
-          <Animated.View style={{ transform: [{ scale: wishAnim }], position: 'absolute', top: 8, right: 8 }}>
+          <Animated.View style={[styles.wishPos, wishAnimStyle]}>
             <Pressable
               onPress={handleWishlistPress}
               style={[
                 styles.wishlistBtn,
-                { backgroundColor: isDark ? 'rgba(5, 8, 22, 0.82)' : 'rgba(255, 255, 255, 0.88)', borderColor: glassBorder },
+                {
+                  backgroundColor: isDark
+                    ? 'rgba(5, 8, 22, 0.82)'
+                    : 'rgba(255, 255, 255, 0.94)',
+                  borderColor: wishlisted ? tokens.brand.rose : glassBorder,
+                },
               ]}
               hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Toggle wishlist for ${title}`}
             >
               <SvkIcon
                 name={wishlisted ? 'heartFilled' : 'heart'}
                 size={14}
-                color={wishlisted ? '#EF4444' : (isDark ? '#F8FAFC' : '#0F172A')}
+                color={wishlisted ? tokens.brand.rose : tokens.content.primary}
               />
             </Pressable>
           </Animated.View>
+
+          {category ? (
+            <View style={styles.categoryOverlayTag}>
+              <Text style={styles.categoryOverlayText} numberOfLines={1}>
+                {String(category).toUpperCase()}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
-        {/* Details Content */}
-        <View style={styles.content}>
+        <View style={[styles.content, { padding: bodyPad }]}>
           <Text
             numberOfLines={2}
-            style={[styles.title, { color: tokens.content.primary }]}
+            style={[
+              styles.title,
+              {
+                color: tokens.content.primary,
+                fontSize: fs(isSmallPhone ? 12 : 13.5),
+                lineHeight: fs(isSmallPhone ? 16 : 18),
+                height: fs(isSmallPhone ? 32 : 36),
+              },
+            ]}
           >
             {title}
           </Text>
 
           <View style={styles.ratingRow}>
-            <View style={styles.ratingBadge}>
-              <SvkIcon name="star" size={11} color="#F6C453" />
-              <Text style={styles.ratingText}>{rating}</Text>
+            <View
+              style={[
+                styles.ratingBadge,
+                { backgroundColor: tokens.brand.goldSoft },
+              ]}
+            >
+              <SvkIcon name="star" size={11} color={tokens.brand.gold} />
+              <Text style={[styles.ratingText, { color: tokens.content.gold }]}>
+                {rating}
+              </Text>
             </View>
             {reviewCount != null && reviewCount > 0 ? (
-              <Text style={[styles.reviewCount, { color: tokens.content.tertiary }]}>
+              <Text
+                style={[styles.reviewCount, { color: tokens.content.tertiary }]}
+              >
                 ({reviewCount})
               </Text>
             ) : null}
           </View>
 
-          {/* Price & Action Row */}
           <View style={styles.priceRow}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.price, { color: isDark ? '#60A5FA' : '#2563EB' }]}>
+              <Text
+                style={[
+                  styles.price,
+                  {
+                    color: tokens.content.brand,
+                    fontSize: fs(isSmallPhone ? 14 : 15.5),
+                  },
+                ]}
+              >
                 ₹{numPrice.toFixed(2)}
               </Text>
               {numOrigPrice && numOrigPrice > numPrice ? (
-                <Text style={[styles.originalPrice, { color: tokens.content.tertiary }]}>
+                <Text
+                  style={[
+                    styles.originalPrice,
+                    { color: tokens.content.tertiary },
+                  ]}
+                >
                   ₹{numOrigPrice.toFixed(2)}
                 </Text>
               ) : null}
             </View>
 
-            <Animated.View style={{ transform: [{ scale: plusAnim }] }}>
+            <Animated.View style={plusAnimStyle}>
               <Pressable
                 onPress={handleAddPress}
-                style={({ pressed }) => [
-                  styles.addButton,
-                  { backgroundColor: added ? '#10B981' : '#2563EB' },
-                  pressed && { opacity: 0.85 },
-                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Add ${title} to cart`}
+                style={({ pressed }) => [pressed && { opacity: 0.85 }]}
               >
-                <SvkIcon name={added ? 'checkCircle' : 'plus'} size={15} color="#FFFFFF" />
+                <LinearGradient
+                  colors={
+                    added
+                      ? [tokens.semantic.success, tokens.semantic.success]
+                      : tokens.gradients.accent
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={[
+                    styles.addButton,
+                    {
+                      width: rs(33),
+                      height: rs(33),
+                      borderRadius: rs(16.5),
+                    },
+                  ]}
+                >
+                  <SvkIcon
+                    name={added ? 'checkCircle' : 'plus'}
+                    size={15}
+                    color={added ? '#FFFFFF' : tokens.brand.accentContrast}
+                  />
+                </LinearGradient>
               </Pressable>
             </Animated.View>
           </View>
@@ -248,20 +387,27 @@ const styles = StyleSheet.create({
   cardContainer: {
     margin: SPACING.xs,
     borderRadius: 22,
-    borderWidth: 1.5,
+    borderWidth: 1.2,
     overflow: 'hidden',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 6 },
+    shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.14,
-    shadowRadius: 14,
+    shadowRadius: 16,
     elevation: 6,
+    position: 'relative',
+  },
+  topBevel: {
+    position: 'absolute',
+    top: 0,
+    left: 16,
+    right: 16,
+    height: 1,
+    zIndex: 4,
   },
   cardInner: {
     flex: 1,
   },
   imageContainer: {
     width: '100%',
-    height: 136,
     position: 'relative',
     overflow: 'hidden',
     borderTopLeftRadius: 20,
@@ -271,18 +417,16 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  mediaBottomScrim: {
+    ...StyleSheet.absoluteFillObject,
+  },
   discountBadge: {
     position: 'absolute',
     top: 8,
     left: 8,
-    backgroundColor: '#F6C453',
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 3.5,
     borderRadius: 10,
-    shadowColor: '#F6C453',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
     elevation: 3,
   },
   discountText: {
@@ -292,6 +436,11 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.3,
   },
+  wishPos: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+  },
   wishlistBtn: {
     width: 30,
     height: 30,
@@ -299,21 +448,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
     elevation: 3,
   },
+  categoryOverlayTag: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    backgroundColor: 'rgba(4, 8, 20, 0.72)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  categoryOverlayText: {
+    color: '#F8FAFC',
+    fontSize: 8.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
   content: {
-    padding: 12,
     justifyContent: 'space-between',
   },
   title: {
-    fontSize: 13,
     fontWeight: '700',
-    lineHeight: 17,
-    height: 34,
     marginBottom: 4,
   },
   ratingRow: {
@@ -324,7 +482,6 @@ const styles = StyleSheet.create({
   ratingBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(246, 196, 83, 0.15)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 8,
@@ -332,7 +489,6 @@ const styles = StyleSheet.create({
   ratingText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#F59E0B',
     marginLeft: 3,
   },
   reviewCount: {
@@ -346,7 +502,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   price: {
-    fontSize: 15,
     fontWeight: '900',
     letterSpacing: 0.2,
   },
@@ -356,15 +511,8 @@ const styles = StyleSheet.create({
     marginTop: -1,
   },
   addButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
     elevation: 4,
   },
 });

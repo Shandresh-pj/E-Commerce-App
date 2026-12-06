@@ -6,13 +6,10 @@ import {
   StyleSheet,
   TextInputProps as RNTextInputProps,
   ViewStyle,
-  Pressable,
 } from 'react-native';
 import { useTheme } from '../../hooks/useTheme';
-import { SPACING } from '../tokens/spacing';
 import { RADIUS } from '../tokens/radius';
 import { TYPOGRAPHY } from '../tokens/typography';
-import { SvkIcon } from '../icons/SvkIcon';
 
 export interface TextInputProps extends RNTextInputProps {
   label?: string;
@@ -66,11 +63,11 @@ export const TextInput: React.FC<TextInputProps> = ({
             style,
           ]}
           placeholderTextColor={tokens.content.tertiary}
-          onFocus={(e) => {
+          onFocus={e => {
             setIsFocused(true);
             onFocus?.(e);
           }}
-          onBlur={(e) => {
+          onBlur={e => {
             setIsFocused(false);
             onBlur?.(e);
           }}

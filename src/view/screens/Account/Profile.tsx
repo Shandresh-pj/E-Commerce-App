@@ -14,15 +14,26 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import LinearGradient from 'react-native-linear-gradient';
 import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
 import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
 import { MovingBackground } from '../../elements/MovingBackground';
-import { SPACING } from '../../../design-system/tokens/spacing';
+import {
+  FadeInSlideView,
+  ScalePressable,
+} from '../../../design-system/components/AnimatedPrimitives';
+import { buildImageUrl } from '../../../shared/utils/imageHelper';
 import { getAsyncData } from '../../../shared/utils/storage';
 import { fetchMyProfile } from '../../../shared/services/main-service';
-import { fetchUserRolePermissions, hasMenuPermission, RolePermissionItem } from '../../../shared/utils/permissionHelper';
+import {
+  fetchUserRolePermissions,
+  hasMenuPermission,
+  RolePermissionItem,
+} from '../../../shared/utils/permissionHelper';
 import authService from '../../../shared/services/auth.service';
-import Defaults from '../../../config';
+import { isCustomerUser } from '../../../shared/services/customerSession';
+import { LOGOUT } from '../../../shared/redux/constants/types';
 
 interface MenuItemDef {
   label: string;
@@ -36,17 +47,21 @@ interface MenuSectionDef {
   items: MenuItemDef[];
 }
 
-export const ProfileScreen = ({ navigation }: any) => {
+export const ProfileScreen = ({ navigation, dispatch }: any) => {
   const insets = useSafeAreaInsets();
   const { tokens, isDark, themeMode, setTheme } = useTheme();
+  const { maxContentWidth, contentPadding } = useResponsive();
 
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showLogoutAlert, setShowLogoutAlert] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [rawProfile, setRawProfile] = useState<any>(null);
-  const [permissions, setPermissions] = useState<RolePermissionItem[] | null>(null);
+  const [permissions, setPermissions] = useState<RolePermissionItem[] | null>(
+    null,
+  );
   const [canAccessProfile, setCanAccessProfile] = useState<boolean>(true);
+  const [isCustomerSessionActive, setIsCustomerSessionActive] =
+    useState<boolean>(false);
 
   const [user, setUser] = useState<{
     name: string;
@@ -62,10 +77,10 @@ export const ProfileScreen = ({ navigation }: any) => {
 
   const loadProfile = useCallback(async () => {
     try {
-      // 1. Fetch user role permissions
       const perms = await fetchUserRolePermissions();
       setPermissions(perms);
-      const isProfileAllowed = perms && perms.length > 0 ? hasMenuPermission(perms, 'Profile') : true;
+      const isProfileAllowed =
+        perms && perms.length > 0 ? hasMenuPermission(perms, 'Profile') : true;
       setCanAccessProfile(isProfileAllowed);
 
       if (!isProfileAllowed) {
@@ -79,11 +94,11 @@ export const ProfileScreen = ({ navigation }: any) => {
         return;
       }
 
-      // 2. Load stored local user data (only when permitted)
       const stored = await getAsyncData('user');
       const storedUser = stored?.user || stored || {};
+      setIsCustomerSessionActive(isCustomerUser(stored));
 
-      let initialName =
+      const initialName =
         storedUser?.name ||
         storedUser?.fullname ||
         storedUser?.fullName ||
@@ -91,8 +106,9 @@ export const ProfileScreen = ({ navigation }: any) => {
         storedUser?.username ||
         'SVK Member';
 
-      let initialEmail = storedUser?.email || storedUser?.Email || 'member@svkecom.com';
-      let initialPhone =
+      const initialEmail =
+        storedUser?.email || storedUser?.Email || 'member@svkecom.com';
+      const initialPhone =
         storedUser?.mobilenumber ||
         storedUser?.mobileNumber ||
         storedUser?.phone ||
@@ -100,10 +116,11 @@ export const ProfileScreen = ({ navigation }: any) => {
         storedUser?.MobileNumber ||
         'Not specified';
 
-      let initialAvatar = storedUser?.image || storedUser?.Image || storedUser?.avatar || null;
+      let initialAvatar =
+        storedUser?.image || storedUser?.Image || storedUser?.avatar || null;
       if (initialAvatar && typeof initialAvatar === 'string') {
-        if (!initialAvatar.startsWith('http') && !initialAvatar.startsWith('file://') && !initialAvatar.startsWith('data:')) {
-          initialAvatar = `${Defaults.apis.baseUrl}${initialAvatar.startsWith('/') ? '' : '/'}${initialAvatar}`;
+        if (!initialAvatar.startsWith('file://')) {
+          initialAvatar = buildImageUrl(initialAvatar, initialName, 'product');
         }
       }
 
@@ -115,50 +132,57 @@ export const ProfileScreen = ({ navigation }: any) => {
       });
       setRawProfile(storedUser);
 
-      // 3. Fetch latest profile from API
       try {
         const apiData = await fetchMyProfile();
-          if (apiData) {
-            setRawProfile(apiData);
-            const resolvedName =
-              apiData.name ||
-              apiData.fullname ||
-              apiData.fullName ||
-              `${apiData.FirstName || ''} ${apiData.LastName || ''}`.trim() ||
-              apiData.username ||
-              initialName;
+        if (apiData) {
+          setRawProfile(apiData);
+          const resolvedName =
+            apiData.name ||
+            apiData.fullname ||
+            apiData.fullName ||
+            `${apiData.FirstName || ''} ${apiData.LastName || ''}`.trim() ||
+            apiData.username ||
+            initialName;
 
-            const resolvedEmail = apiData.email || apiData.Email || initialEmail;
-            const resolvedPhone =
-              apiData.mobilenumber ||
-              apiData.mobileNumber ||
-              apiData.phone ||
-              apiData.phoneNumber ||
-              apiData.MobileNumber ||
-              initialPhone;
+          const resolvedEmail = apiData.email || apiData.Email || initialEmail;
+          const resolvedPhone =
+            apiData.mobilenumber ||
+            apiData.mobileNumber ||
+            apiData.phone ||
+            apiData.phoneNumber ||
+            apiData.MobileNumber ||
+            initialPhone;
 
-            let resolvedAvatar = apiData.image || apiData.Image || apiData.avatar || apiData.avatarUrl || null;
-            if (resolvedAvatar && typeof resolvedAvatar === 'string') {
-              if (!resolvedAvatar.startsWith('http') && !resolvedAvatar.startsWith('file://') && !resolvedAvatar.startsWith('data:')) {
-                resolvedAvatar = `${Defaults.apis.baseUrl}${resolvedAvatar.startsWith('/') ? '' : '/'}${resolvedAvatar}`;
-              }
+          let resolvedAvatar =
+            apiData.image ||
+            apiData.Image ||
+            apiData.avatar ||
+            apiData.avatarUrl ||
+            null;
+          if (resolvedAvatar && typeof resolvedAvatar === 'string') {
+            if (!resolvedAvatar.startsWith('file://')) {
+              resolvedAvatar = buildImageUrl(
+                resolvedAvatar,
+                resolvedName,
+                'product',
+              );
             }
-
-            setUser({
-              name: resolvedName,
-              email: resolvedEmail,
-              phone: resolvedPhone,
-              avatar: resolvedAvatar,
-            });
-            setImageError(false);
           }
-        } catch (apiErr) {
-          console.log('API profile fetch note:', apiErr);
+
+          setUser({
+            name: resolvedName,
+            email: resolvedEmail,
+            phone: resolvedPhone,
+            avatar: resolvedAvatar,
+          });
+          setImageError(false);
         }
-    } catch (e) {
-      console.log('Profile loading error:', e);
+      } catch {
+        // Non-fatal API profile refresh error
+      }
+    } catch {
+      // Non-fatal profile loading error
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
   }, []);
@@ -166,7 +190,7 @@ export const ProfileScreen = ({ navigation }: any) => {
   useFocusEffect(
     useCallback(() => {
       loadProfile();
-    }, [loadProfile])
+    }, [loadProfile]),
   );
 
   const onRefresh = () => {
@@ -179,42 +203,85 @@ export const ProfileScreen = ({ navigation }: any) => {
       Alert.alert(
         'Access Restricted',
         'Profile editing is restricted for your role by the administrator.',
-        [{ text: 'OK' }]
+        [{ text: 'OK' }],
       );
       return;
     }
     navigation.navigate('EditProfile', { profile: rawProfile || user });
   };
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
     setShowLogoutAlert(false);
-    authService.logout();
+    await authService.manualLogout();
+    if (dispatch) {
+      dispatch({ type: LOGOUT });
+    }
     navigation.reset({
       index: 0,
       routes: [{ name: 'Login' }],
     });
   };
 
-  // Base raw menu definitions
   const rawMenuSections: MenuSectionDef[] = [
     {
-      title: 'Shopping Details',
+      title: 'Shopping & Orders',
       items: [
-        { label: 'My Orders', icon: 'truck', route: 'MyOrders', menuPermission: 'Orders' },
-        { label: 'Wishlist', icon: 'heart', route: 'WishList', menuPermission: 'Wishlist' },
-        { label: 'Saved Addresses', icon: 'mapPin', route: 'Addresses', menuPermission: 'Addresses' },
-        { label: 'Payment Methods', icon: 'card', route: 'PaymentMethods', menuPermission: 'Checkout' },
+        {
+          label: 'My Orders',
+          icon: 'truck',
+          route: 'MyOrders',
+          menuPermission: 'Orders',
+        },
+        {
+          label: 'Wishlist',
+          icon: 'heart',
+          route: 'WishList',
+          menuPermission: 'Wishlist',
+        },
+        {
+          label: 'Saved Addresses',
+          icon: 'mapPin',
+          route: 'Addresses',
+          menuPermission: 'Addresses',
+        },
+        {
+          label: 'Payment Methods',
+          icon: 'card',
+          route: 'PaymentMethods',
+          menuPermission: 'Checkout',
+        },
       ],
     },
     {
-      title: 'Financial & Rewards',
+      title: 'Rewards & Privileges',
       items: [
-        { label: 'SVK Wallet', icon: 'wallet', route: 'Wallet', menuPermission: 'Wallet' },
-        { label: 'Coupons & Offers', icon: 'tag', route: 'Coupons', menuPermission: 'Coupons' },
+        {
+          label: 'SVK Wallet',
+          icon: 'wallet',
+          route: 'Wallet',
+          menuPermission: 'Wallet',
+        },
+        {
+          label: 'Coupons & Offers',
+          icon: 'tag',
+          route: 'Coupons',
+          menuPermission: 'Coupons',
+        },
       ],
     },
     {
-      title: 'App Settings & Support',
+      title: 'Account & Security',
+      items: [
+        { label: 'Change Password', icon: 'lock', route: 'ChangePassword' },
+        {
+          label: 'Set / Reset Password',
+          icon: 'shieldCheck',
+          route: 'SetPassword',
+        },
+      ],
+    },
+    {
+      title: 'Preferences & Support',
       items: [
         { label: 'Notifications', icon: 'bell', route: 'Notifications' },
         { label: 'Language', icon: 'globe', route: 'Language' },
@@ -224,181 +291,308 @@ export const ProfileScreen = ({ navigation }: any) => {
     },
   ];
 
-  // Dynamically filter menu items based on active role permissions
   const filteredMenuSections = rawMenuSections
-    .map((section) => ({
+    .map(section => ({
       ...section,
-      items: section.items.filter((item) => {
+      items: section.items.filter(item => {
         if (!item.menuPermission) return true;
         if (!permissions || permissions.length === 0) return true;
         return hasMenuPermission(permissions, item.menuPermission);
       }),
     }))
-    .filter((section) => section.items.length > 0);
+    .filter(section => section.items.length > 0);
 
-  const glassBg = isDark ? 'rgba(13, 23, 43, 0.88)' : 'rgba(255, 255, 255, 0.94)';
-  const glassBorder = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+  const glassBg = tokens.surface.glassStrong;
+  const glassBorder = tokens.surface.glassBorder;
 
-  // Compute initials for avatar fallback
-  const initials = user.name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(w => w[0])
-    .join('')
-    .toUpperCase() || 'U';
+  const initials =
+    user.name
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(w => w[0])
+      .join('')
+      .toUpperCase() || 'U';
 
   return (
-    <MovingBackground theme={isDark ? 'dark' : 'yellow'} style={{ flex: 1 }}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
+    <MovingBackground style={{ flex: 1 }}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        translucent
+        backgroundColor="transparent"
+      />
 
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top, 16),
-            paddingBottom: insets.bottom + 110,
+            paddingHorizontal: contentPadding,
+            paddingTop: Math.max(insets.top + 8, 16),
+            paddingBottom: insets.bottom + 115,
+            maxWidth: maxContentWidth,
+            alignSelf: 'center',
+            width: '100%',
           },
         ]}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={isDark ? '#22D3EE' : '#2563EB'}
-            colors={['#2563EB', '#22D3EE']}
+            tintColor={tokens.brand.primary}
+            colors={[tokens.brand.primary, tokens.brand.gold]}
           />
         }
       >
         {/* Profile Identity Card */}
-        <View style={[styles.profileCard, { backgroundColor: glassBg, borderColor: glassBorder }]}>
-          {user.avatar && !imageError ? (
-            <Image
-              source={{ uri: user.avatar }}
-              style={styles.avatar}
-              onError={() => setImageError(true)}
-            />
-          ) : (
-            <View style={[styles.avatarFallback, { backgroundColor: isDark ? '#1E293B' : '#E2E8F0', borderColor: '#F6C453' }]}>
-              <Text style={[styles.avatarInitials, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>
-                {initials}
-              </Text>
-            </View>
-          )}
+        <FadeInSlideView delay={40}>
+          <ScalePressable onPress={handleEditProfilePress} scaleTo={0.985}>
+            <View
+              style={[
+                styles.profileCard,
+                { backgroundColor: glassBg, borderColor: glassBorder },
+              ]}
+            >
+              {user.avatar && !imageError ? (
+                <Image
+                  source={{ uri: user.avatar }}
+                  style={styles.avatar}
+                  onError={() => setImageError(true)}
+                />
+              ) : (
+                <LinearGradient
+                  colors={tokens.gradients.primary}
+                  style={styles.avatarFallback}
+                >
+                  <Text style={styles.avatarInitials}>{initials}</Text>
+                </LinearGradient>
+              )}
 
-          <View style={styles.profileInfo}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
-              <Text style={[styles.name, { color: tokens.content.primary }]}>{user.name}</Text>
-              <View style={[styles.vipBadge, !canAccessProfile && styles.restrictedBadge]}>
-                <Text style={[styles.vipText, !canAccessProfile && styles.restrictedText]}>
-                  {canAccessProfile ? 'VIP MEMBER' : 'VIEW ONLY'}
+              <View style={styles.profileInfo}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <Text
+                    style={[styles.name, { color: tokens.content.primary }]}
+                  >
+                    {user.name}
+                  </Text>
+                  <View
+                    style={[
+                      styles.vipBadge,
+                      {
+                        backgroundColor: canAccessProfile
+                          ? tokens.brand.gold
+                          : tokens.content.tertiary,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.vipText,
+                        {
+                          color: canAccessProfile
+                            ? tokens.brand.onGold
+                            : tokens.brand.onPrimary,
+                        },
+                      ]}
+                    >
+                      {canAccessProfile
+                        ? isCustomerSessionActive
+                          ? 'CUSTOMER • PERSISTENT'
+                          : 'VIP MEMBER'
+                        : 'VIEW ONLY'}
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  style={[styles.email, { color: tokens.content.secondary }]}
+                  numberOfLines={1}
+                >
+                  {user.email}
+                </Text>
+                <Text
+                  style={[styles.phone, { color: tokens.content.tertiary }]}
+                  numberOfLines={1}
+                >
+                  {user.phone}
                 </Text>
               </View>
-            </View>
-            <Text style={[styles.email, { color: tokens.content.secondary }]} numberOfLines={1}>
-              {user.email}
-            </Text>
-            <Text style={[styles.phone, { color: tokens.content.tertiary }]} numberOfLines={1}>
-              {user.phone}
-            </Text>
-          </View>
 
-          <Pressable
-            onPress={handleEditProfilePress}
-            style={[styles.editBtn, !canAccessProfile && { opacity: 0.5 }]}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <SvkIcon name={canAccessProfile ? 'chevronRight' : 'lock'} size={18} color={tokens.content.tertiary} />
-          </Pressable>
-        </View>
+              <View
+                style={[
+                  styles.editBtn,
+                  { backgroundColor: tokens.brand.primarySoft },
+                ]}
+              >
+                <SvkIcon
+                  name={canAccessProfile ? 'chevronRight' : 'lock'}
+                  size={17}
+                  color={tokens.brand.primary}
+                />
+              </View>
+            </View>
+          </ScalePressable>
+        </FadeInSlideView>
 
         {/* Appearance Mode Card */}
-        <View style={[styles.themeCard, { backgroundColor: glassBg, borderColor: glassBorder }]}>
-          <Text style={[styles.themeHeaderLabel, { color: tokens.content.secondary }]}>APPEARANCE MODE</Text>
-          <View style={styles.themePillsRow}>
-            <Pressable
-              onPress={() => setTheme('light')}
+        <FadeInSlideView delay={90}>
+          <View
+            style={[
+              styles.themeCard,
+              { backgroundColor: glassBg, borderColor: glassBorder },
+            ]}
+          >
+            <Text
               style={[
-                styles.themePill,
-                themeMode === 'light' && styles.themePillActive,
+                styles.themeHeaderLabel,
+                { color: tokens.content.secondary },
               ]}
             >
-              <Text style={[styles.themePillText, themeMode === 'light' && styles.themePillTextActive]}>
-                ☀️ Light
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setTheme('dark')}
+              APPEARANCE THEME
+            </Text>
+            <View
               style={[
-                styles.themePill,
-                themeMode === 'dark' && styles.themePillActive,
+                styles.themePillsRow,
+                { backgroundColor: tokens.surface.secondary },
               ]}
             >
-              <Text style={[styles.themePillText, themeMode === 'dark' && styles.themePillTextActive]}>
-                🌙 Dark
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setTheme('system')}
-              style={[
-                styles.themePill,
-                themeMode === 'system' && styles.themePillActive,
-              ]}
-            >
-              <Text style={[styles.themePillText, themeMode === 'system' && styles.themePillTextActive]}>
-                ⚙️ System
-              </Text>
-            </Pressable>
+              {(
+                [
+                  { mode: 'light', label: 'Light', icon: 'sun' as SvkIconName },
+                  { mode: 'dark', label: 'Dark', icon: 'moon' as SvkIconName },
+                  {
+                    mode: 'system',
+                    label: 'Auto',
+                    icon: 'sparkles' as SvkIconName,
+                  },
+                ] as const
+              ).map(item => {
+                const isActive = themeMode === item.mode;
+                return (
+                  <Pressable
+                    key={item.mode}
+                    onPress={() => setTheme(item.mode)}
+                    style={[
+                      styles.themePill,
+                      isActive && [
+                        styles.themePillActive,
+                        { backgroundColor: tokens.brand.primary },
+                      ],
+                    ]}
+                  >
+                    <SvkIcon
+                      name={item.icon}
+                      size={14}
+                      color={
+                        isActive
+                          ? tokens.brand.onPrimary
+                          : tokens.content.secondary
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.themePillText,
+                        {
+                          color: isActive
+                            ? tokens.brand.onPrimary
+                            : tokens.content.secondary,
+                        },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-        </View>
+        </FadeInSlideView>
 
-        {/* Menu Sections (Dynamically Filtered by Role Access) */}
+        {/* Menu Sections */}
         {filteredMenuSections.map((section, sIdx) => (
-          <View key={sIdx} style={styles.sectionContainer}>
-            <Text style={[styles.sectionTitle, { color: tokens.content.secondary }]}>
+          <FadeInSlideView
+            key={sIdx}
+            delay={130 + sIdx * 45}
+            style={styles.sectionContainer}
+          >
+            <Text
+              style={[styles.sectionTitle, { color: tokens.content.secondary }]}
+            >
               {section.title}
             </Text>
-            <View style={[styles.menuCard, { backgroundColor: glassBg, borderColor: glassBorder }]}>
+            <View
+              style={[
+                styles.menuCard,
+                { backgroundColor: glassBg, borderColor: glassBorder },
+              ]}
+            >
               {section.items.map((item, iIdx) => (
                 <Pressable
                   key={iIdx}
-                  onPress={() => navigation.navigate(item.route)}
+                  onPress={() =>
+                    navigation.navigate(item.route, { email: user.email })
+                  }
                   style={({ pressed }) => [
                     styles.menuItem,
-                    iIdx < section.items.length - 1 && { borderBottomWidth: 1, borderBottomColor: tokens.border.subtle },
-                    pressed && { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)' },
+                    iIdx < section.items.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: tokens.border.subtle,
+                    },
+                    pressed && {
+                      backgroundColor: isDark
+                        ? 'rgba(255, 255, 255, 0.05)'
+                        : 'rgba(37, 99, 235, 0.04)',
+                    },
                   ]}
                 >
-                  <View style={styles.menuIconBox}>
-                    <SvkIcon name={item.icon} size={18} color="#2563EB" />
+                  <View
+                    style={[
+                      styles.menuIconBox,
+                      { backgroundColor: tokens.brand.primarySoft },
+                    ]}
+                  >
+                    <SvkIcon
+                      name={item.icon}
+                      size={17}
+                      color={tokens.brand.primary}
+                    />
                   </View>
-                  <Text style={[styles.menuItemLabel, { color: tokens.content.primary }]}>
+                  <Text
+                    style={[
+                      styles.menuItemLabel,
+                      { color: tokens.content.primary },
+                    ]}
+                  >
                     {item.label}
                   </Text>
-                  <SvkIcon name="chevronRight" size={16} color={tokens.content.tertiary} />
+                  <SvkIcon
+                    name="chevronRight"
+                    size={16}
+                    color={tokens.content.tertiary}
+                  />
                 </Pressable>
               ))}
             </View>
-          </View>
+          </FadeInSlideView>
         ))}
 
-        {/* Logout Action Button */}
-        <Pressable
-          onPress={() => setShowLogoutAlert(true)}
-          style={({ pressed }) => [
-            styles.logoutBtn,
-            pressed && { opacity: 0.88, transform: [{ scale: 0.99 }] },
-          ]}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-            <SvkIcon name="logout" size={18} color="#FFFFFF" />
-            <Text style={styles.logoutBtnText}>Sign Out</Text>
-          </View>
-        </Pressable>
+        {/* Sign Out */}
+        <FadeInSlideView delay={280}>
+          <ScalePressable onPress={() => setShowLogoutAlert(true)}>
+            <View style={styles.logoutBtn}>
+              <SvkIcon name="logout" size={18} color="#FFFFFF" />
+              <Text style={styles.logoutBtnText}>Sign Out</Text>
+            </View>
+          </ScalePressable>
+        </FadeInSlideView>
       </ScrollView>
 
-      {/* Custom Logout Confirmation Alert Modal */}
+      {/* Logout Confirmation Modal */}
       <Modal
         visible={showLogoutAlert}
         transparent
@@ -407,43 +601,55 @@ export const ProfileScreen = ({ navigation }: any) => {
         onRequestClose={() => setShowLogoutAlert(false)}
       >
         <View style={styles.modalBackdrop}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowLogoutAlert(false)} />
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowLogoutAlert(false)}
+          />
           <View
             style={[
               styles.alertCard,
               {
-                backgroundColor: isDark ? '#0D172B' : '#FFFFFF',
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.1)',
+                backgroundColor: tokens.surface.card,
+                borderColor: tokens.border.default,
               },
             ]}
           >
-            {/* Warning / Logout Icon Header */}
             <View style={styles.alertIconCircle}>
               <SvkIcon name="logout" size={26} color="#EF4444" />
             </View>
 
-            {/* Alert Title and Message */}
-            <Text style={[styles.alertTitle, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>
+            <Text
+              style={[styles.alertTitle, { color: tokens.content.primary }]}
+            >
               Sign Out?
             </Text>
-            <Text style={[styles.alertMessage, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-              Are you sure you want to sign out of your account? You will need to log back in to access your orders and wishlist.
+            <Text
+              style={[styles.alertMessage, { color: tokens.content.secondary }]}
+            >
+              Are you sure you want to sign out of your account? You can sign
+              back in anytime.
             </Text>
 
-            {/* Alert Buttons */}
             <View style={styles.alertButtonRow}>
               <TouchableOpacity
                 style={[
                   styles.alertBtnSecondary,
                   {
-                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#E2E8F0',
+                    backgroundColor: isDark
+                      ? 'rgba(255, 255, 255, 0.08)'
+                      : '#F1F5F9',
+                    borderColor: tokens.border.default,
                   },
                 ]}
                 onPress={() => setShowLogoutAlert(false)}
                 activeOpacity={0.8}
               >
-                <Text style={[styles.alertBtnSecondaryText, { color: isDark ? '#E2E8F0' : '#475569' }]}>
+                <Text
+                  style={[
+                    styles.alertBtnSecondaryText,
+                    { color: tokens.content.primary },
+                  ]}
+                >
                   Cancel
                 </Text>
               </TouchableOpacity>
@@ -466,19 +672,17 @@ export const ProfileScreen = ({ navigation }: any) => {
 export default ProfileScreen;
 
 const styles = StyleSheet.create({
-  scrollContent: {
-    paddingHorizontal: SPACING.md,
-  },
+  scrollContent: {},
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
     borderRadius: 22,
-    borderWidth: 1.5,
+    borderWidth: 1.2,
     marginBottom: 14,
-    shadowColor: '#2563EB',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.12,
     shadowRadius: 14,
     elevation: 6,
   },
@@ -496,39 +700,31 @@ const styles = StyleSheet.create({
     borderRadius: 31,
     marginRight: 14,
     borderWidth: 2,
+    borderColor: '#F6C453',
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarInitials: {
     fontSize: 22,
     fontWeight: '800',
+    color: '#FFFFFF',
   },
-  profileInfo: {
-    flex: 1,
-  },
+  profileInfo: { flex: 1 },
   name: {
     fontSize: 17,
     fontWeight: '800',
     letterSpacing: 0.2,
   },
   vipBadge: {
-    backgroundColor: '#F6C453',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 8,
     marginLeft: 8,
   },
-  restrictedBadge: {
-    backgroundColor: '#64748B',
-  },
   vipText: {
-    color: '#050816',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.5,
-  },
-  restrictedText: {
-    color: '#FFFFFF',
   },
   email: {
     fontSize: 12,
@@ -541,40 +737,45 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   editBtn: {
-    padding: 6,
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   themeCard: {
     padding: 14,
     borderRadius: 20,
-    borderWidth: 1.5,
+    borderWidth: 1.2,
     marginBottom: 16,
-    shadowColor: '#000',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.08,
     shadowRadius: 8,
     elevation: 3,
   },
   themeHeaderLabel: {
     fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.9,
     marginBottom: 10,
   },
   themePillsRow: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0, 0, 0, 0.08)',
     borderRadius: 14,
-    padding: 3,
+    padding: 4,
+    gap: 4,
   },
   themePill: {
     flex: 1,
-    paddingVertical: 8,
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    borderRadius: 11,
   },
   themePillActive: {
-    backgroundColor: '#2563EB',
     shadowColor: '#2563EB',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
@@ -582,12 +783,8 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   themePillText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#94A3B8',
-  },
-  themePillTextActive: {
-    color: '#FFFFFF',
   },
   sectionContainer: {
     marginBottom: 16,
@@ -602,9 +799,9 @@ const styles = StyleSheet.create({
   },
   menuCard: {
     borderRadius: 20,
-    borderWidth: 1.5,
+    borderWidth: 1.2,
     overflow: 'hidden',
-    shadowColor: '#000',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.08,
     shadowRadius: 8,
@@ -617,27 +814,27 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
   },
   menuIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(37, 99, 235, 0.12)',
+    width: 34,
+    height: 34,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
   menuItemLabel: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: '700',
   },
   logoutBtn: {
     width: '100%',
-    height: 50,
+    height: 52,
     backgroundColor: '#EF4444',
-    borderRadius: 25,
+    borderRadius: 26,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 10,
+    marginTop: 8,
     marginBottom: 20,
     shadowColor: '#EF4444',
     shadowOffset: { width: 0, height: 4 },
@@ -663,13 +860,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 340,
     borderRadius: 24,
-    borderWidth: 1.5,
+    borderWidth: 1.2,
     padding: 24,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
     elevation: 10,
   },
   alertIconCircle: {
@@ -692,7 +885,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: 'center',
     marginBottom: 22,
-    fontWeight: '400',
   },
   alertButtonRow: {
     flexDirection: 'row',
@@ -718,11 +910,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#EF4444',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    elevation: 4,
   },
   alertBtnPrimaryText: {
     color: '#FFFFFF',

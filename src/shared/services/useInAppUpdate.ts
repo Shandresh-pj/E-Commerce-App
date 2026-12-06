@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Platform, Alert } from 'react-native';
+import { Platform } from 'react-native';
 import SpInAppUpdates, {
   IAUUpdateKind,
   StartUpdateOptions,
@@ -13,7 +13,7 @@ const useInAppUpdate = () => {
       const inAppUpdates = new SpInAppUpdates(false);
       inAppUpdates
         .checkNeedsUpdate()
-        .then((result) => {
+        .then(result => {
           if (result.shouldUpdate) {
             const updateOptions: StartUpdateOptions = {
               updateType: IAUUpdateKind.IMMEDIATE,
@@ -21,8 +21,8 @@ const useInAppUpdate = () => {
             inAppUpdates.startUpdate(updateOptions);
           }
         })
-        .catch((err) => {
-          console.warn('In-app update check failed:', err);
+        .catch(() => {
+          // Non-fatal in-app update check failure
         });
     } catch {
       // Native module unavailable — sideloaded build, skip silently

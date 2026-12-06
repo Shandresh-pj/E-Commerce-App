@@ -1,28 +1,41 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+
 export const setAsyncData = async (key: string, value: any) => {
   try {
-    console.log("async value " + key, value);
-    await AsyncStorage.setItem('@' + key, typeof value === 'string' ? value : JSON.stringify(value));
-  } catch (e) {
-    console.log(`async error ${key} =`, e);
+    await AsyncStorage.setItem(
+      '@' + key,
+      typeof value === 'string' ? value : JSON.stringify(value),
+    );
+  } catch {
+    if (__DEV__) {
+      console.warn(`Storage write failed for key: ${key}`);
+    }
   }
 };
 
-export const getAsyncData = async (key: any) => {
+export const getAsyncData = async (key: string) => {
   try {
     const jsonValue = await AsyncStorage.getItem('@' + key);
-    return jsonValue != null ? JSON.parse(jsonValue) : {};
-  } catch (e) {
-    console.log(`async error ${key} =`, e);
+    if (jsonValue == null) return {};
+    try {
+      return JSON.parse(jsonValue);
+    } catch {
+      return jsonValue;
+    }
+  } catch {
+    if (__DEV__) {
+      console.warn(`Storage read failed for key: ${key}`);
+    }
     return null;
   }
-}
-export const removeAsyncDataKey = async (key: any) => {
+};
+
+export const removeAsyncDataKey = async (key: string) => {
   try {
-    console.log("async value " + key);
-    await AsyncStorage.removeItem('@' + key)
-  } catch (e) {
-    // saving error
-    console.log(`async error ${key} =`, e);
+    await AsyncStorage.removeItem('@' + key);
+  } catch {
+    if (__DEV__) {
+      console.warn(`Storage remove failed for key: ${key}`);
+    }
   }
-}
+};

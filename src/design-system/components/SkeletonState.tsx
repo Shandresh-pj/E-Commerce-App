@@ -1,5 +1,13 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, ViewStyle, StyleSheet } from 'react-native';
+import React, { useEffect } from 'react';
+import { ViewStyle, AccessibilityInfo } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTheme } from '../../hooks/useTheme';
 import { RADIUS } from '../tokens/radius';
 
@@ -16,27 +24,39 @@ export const SkeletonState: React.FC<SkeletonProps> = ({
   radius = 'sm',
   style,
 }) => {
-  const { tokens } = useTheme();
-  const opacity = useRef(new Animated.Value(0.3)).current;
+  const { tokens, isDark } = useTheme();
+  const opacity = useSharedValue(0.45);
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: 0.8,
-          duration: 700,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 0.3,
-          duration: 700,
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(reduced => {
+        if (!active || reduced) return;
+        opacity.value = withRepeat(
+          withSequence(
+            withTiming(0.88, {
+              duration: 750,
+              easing: Easing.inOut(Easing.ease),
+            }),
+            withTiming(0.38, {
+              duration: 750,
+              easing: Easing.inOut(Easing.ease),
+            }),
+          ),
+          -1,
+          true,
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, [opacity]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+  }));
 
   return (
     <Animated.View
@@ -45,9 +65,11 @@ export const SkeletonState: React.FC<SkeletonProps> = ({
           width,
           height,
           borderRadius: RADIUS[radius],
-          backgroundColor: tokens.surface.interactive,
-          opacity,
+          backgroundColor: isDark
+            ? 'rgba(255, 255, 255, 0.10)'
+            : tokens.surface.interactive,
         },
+        animStyle,
         style,
       ]}
     />

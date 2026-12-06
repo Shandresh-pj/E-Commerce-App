@@ -1,18 +1,14 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  SafeAreaView,
-  StatusBar,
-  ScrollView,
-  Pressable,
-} from 'react-native';
-import { useTheme } from '../../../hooks/useTheme';
+import { View, Text, StyleSheet, StatusBar, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import LinearGradient from 'react-native-linear-gradient';
+import { useTheme } from '../../../shared/context/ThemeContext';
+import { useResponsive } from '../../../hooks/useResponsive';
 import { Surface } from '../../../design-system/surfaces/Surface';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
-import { Badge } from '../../../design-system/components/Badge';
-import { Button } from '../../../design-system/components/Button';
+import { MovingBackground } from '../../elements/MovingBackground';
+import AppHeader from '../../elements/AppHeader';
+import { FadeInSlideView } from '../../../design-system/components/AnimatedPrimitives';
 import { TYPOGRAPHY } from '../../../design-system/tokens/typography';
 import { SPACING } from '../../../design-system/tokens/spacing';
 
@@ -43,132 +39,211 @@ const TRANSACTIONS = [
   },
 ];
 
-export const WalletScreen = ({ navigation }: any) => {
+export const WalletScreen = () => {
+  const insets = useSafeAreaInsets();
   const { tokens, isDark } = useTheme();
+  const { maxContentWidth, contentPadding } = useResponsive();
   const [balance, setBalance] = useState(2500.0);
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: tokens.surface.base }]}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+    <MovingBackground style={styles.safeArea}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent
+      />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <SvkIcon name="back" size={24} color={tokens.content.primary} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: tokens.content.primary }]}>My Wallet</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <AppHeader
+        title="SVK Wallet"
+        subtitle="Instant cashbacks & protected balance"
+      />
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Wallet Balance Hero Card */}
-        <Surface variant="glass" radius="xl" elevation="high" style={styles.heroCard}>
-          <View style={styles.heroHeader}>
-            <Text style={styles.heroLabel}>Total Balance</Text>
-            <SvkIcon name="wallet" size={28} color="#FBBF24" />
-          </View>
-          <Text style={styles.heroBalance}>₹{balance.toFixed(2)}</Text>
-
-          <View style={styles.subBalanceRow}>
-            <View>
-              <Text style={styles.subBalanceLabel}>Available Balance</Text>
-              <Text style={styles.subBalanceValue}>₹1,800.00</Text>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: contentPadding,
+            paddingBottom: insets.bottom + 36,
+            maxWidth: maxContentWidth,
+            alignSelf: 'center',
+            width: '100%',
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Wallet Balance Hero Gradient Card */}
+        <FadeInSlideView delay={50}>
+          <LinearGradient
+            colors={isDark ? ['#13203E', '#0A1229'] : ['#1D4ED8', '#2563EB']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[
+              styles.heroCard,
+              {
+                borderColor: isDark
+                  ? 'rgba(246, 196, 83, 0.35)'
+                  : 'rgba(255, 255, 255, 0.25)',
+              },
+            ]}
+          >
+            <View style={styles.heroHeader}>
+              <Text style={styles.heroLabel}>Total Balance</Text>
+              <View style={styles.heroWalletBadge}>
+                <SvkIcon name="wallet" size={22} color="#F6C453" />
+              </View>
             </View>
-            <View style={styles.subDivider} />
-            <View>
-              <Text style={styles.subBalanceLabel}>Rewards Balance</Text>
-              <Text style={styles.subBalanceValue}>₹700.00</Text>
-            </View>
-          </View>
-        </Surface>
+            <Text style={styles.heroBalance}>₹{balance.toFixed(2)}</Text>
 
-        {/* Quick Actions */}
-        <Text style={[styles.sectionHeading, { color: tokens.content.primary }]}>
-          Quick Actions
-        </Text>
-        <View style={styles.actionsRow}>
-          {[
-            { label: 'Add Money', icon: 'plus' as const, action: () => setBalance((b) => b + 50) },
-            { label: 'Send Money', icon: 'arrowUpRight' as const, action: () => {} },
-            { label: 'History', icon: 'clock' as const, action: () => {} },
-          ].map((item, idx) => (
+            <View style={styles.subBalanceRow}>
+              <View>
+                <Text style={styles.subBalanceLabel}>Available Balance</Text>
+                <Text style={styles.subBalanceValue}>₹1,800.00</Text>
+              </View>
+              <View style={styles.subDivider} />
+              <View>
+                <Text style={styles.subBalanceLabel}>Rewards Balance</Text>
+                <Text style={styles.subBalanceValue}>₹700.00</Text>
+              </View>
+            </View>
+          </LinearGradient>
+        </FadeInSlideView>
+
+        <FadeInSlideView delay={100}>
+          <Text
+            style={[styles.sectionHeading, { color: tokens.content.primary }]}
+          >
+            Quick Actions
+          </Text>
+          <View style={styles.actionsRow}>
+            {[
+              {
+                label: 'Add Money',
+                icon: 'plus' as const,
+                action: () => setBalance(b => b + 50),
+              },
+              {
+                label: 'Send Money',
+                icon: 'arrowUpRight' as const,
+                action: () => {},
+              },
+              { label: 'History', icon: 'clock' as const, action: () => {} },
+            ].map((item, idx) => (
+              <Surface
+                key={idx}
+                variant="card"
+                radius="lg"
+                bordered
+                onPress={item.action}
+                style={styles.actionItem}
+              >
+                <View
+                  style={[
+                    styles.actionIconCircle,
+                    { backgroundColor: tokens.brand.primarySoft },
+                  ]}
+                >
+                  <SvkIcon
+                    name={item.icon}
+                    size={20}
+                    color={tokens.brand.primary}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.actionLabel,
+                    { color: tokens.content.primary },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </Surface>
+            ))}
+          </View>
+        </FadeInSlideView>
+
+        <FadeInSlideView delay={150}>
+          <View style={styles.ledgerHeader}>
+            <Text
+              style={[
+                styles.sectionHeading,
+                { color: tokens.content.primary, marginBottom: 0 },
+              ]}
+            >
+              Recent Transactions
+            </Text>
+            <Text style={[styles.seeAll, { color: tokens.content.brand }]}>
+              See All
+            </Text>
+          </View>
+
+          {TRANSACTIONS.map(txn => (
             <Surface
-              key={idx}
+              key={txn.id}
               variant="card"
               radius="lg"
               bordered
-              onPress={item.action}
-              style={styles.actionItem}
+              style={styles.txnCard}
             >
-              <View style={[styles.actionIconCircle, { backgroundColor: tokens.brand.primarySoft }]}>
-                <SvkIcon name={item.icon} size={20} color={tokens.brand.primary} />
+              <View
+                style={[
+                  styles.txnIconCircle,
+                  { backgroundColor: tokens.brand.primarySoft },
+                ]}
+              >
+                <SvkIcon
+                  name={txn.icon}
+                  size={19}
+                  color={tokens.brand.primary}
+                />
               </View>
-              <Text style={[styles.actionLabel, { color: tokens.content.primary }]}>
-                {item.label}
+              <View style={{ flex: 1, marginLeft: SPACING.md }}>
+                <Text
+                  style={[styles.txnTitle, { color: tokens.content.primary }]}
+                >
+                  {txn.title}
+                </Text>
+                <Text
+                  style={[styles.txnDate, { color: tokens.content.tertiary }]}
+                >
+                  {txn.date}
+                </Text>
+              </View>
+              <Text
+                style={[
+                  styles.txnAmount,
+                  {
+                    color:
+                      txn.type === 'credit'
+                        ? tokens.semantic.success
+                        : tokens.content.primary,
+                  },
+                ]}
+              >
+                {txn.amount}
               </Text>
             </Surface>
           ))}
-        </View>
-
-        {/* Transaction Ledger */}
-        <View style={styles.ledgerHeader}>
-          <Text style={[styles.sectionHeading, { color: tokens.content.primary, marginBottom: 0 }]}>
-            Recent Transactions
-          </Text>
-          <Text style={[styles.seeAll, { color: tokens.brand.primary }]}>See All</Text>
-        </View>
-
-        {TRANSACTIONS.map((txn) => (
-          <Surface key={txn.id} variant="card" radius="lg" bordered style={styles.txnCard}>
-            <View style={[styles.txnIconCircle, { backgroundColor: tokens.surface.interactive }]}>
-              <SvkIcon name={txn.icon} size={20} color={tokens.content.primary} />
-            </View>
-            <View style={{ flex: 1, marginLeft: SPACING.md }}>
-              <Text style={[styles.txnTitle, { color: tokens.content.primary }]}>{txn.title}</Text>
-              <Text style={[styles.txnDate, { color: tokens.content.tertiary }]}>{txn.date}</Text>
-            </View>
-            <Text
-              style={[
-                styles.txnAmount,
-                { color: txn.type === 'credit' ? tokens.semantic.success : tokens.content.primary },
-              ]}
-            >
-              {txn.amount}
-            </Text>
-          </Surface>
-        ))}
+        </FadeInSlideView>
       </ScrollView>
-    </SafeAreaView>
+    </MovingBackground>
   );
 };
 
 export default WalletScreen;
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-  },
-  backBtn: {
-    padding: 4,
-  },
-  headerTitle: {
-    ...TYPOGRAPHY.headingM,
-  },
-  scrollContent: {
-    padding: SPACING.lg,
-    paddingBottom: 40,
-  },
+  safeArea: { flex: 1 },
+  scrollContent: { paddingTop: SPACING.md },
   heroCard: {
     padding: SPACING.xl,
-    backgroundColor: '#0F172A',
+    borderRadius: 24,
+    borderWidth: 1.2,
     marginBottom: SPACING.xl,
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 10,
   },
   heroHeader: {
     flexDirection: 'row',
@@ -177,7 +252,15 @@ const styles = StyleSheet.create({
   },
   heroLabel: {
     ...TYPOGRAPHY.label,
-    color: '#94A3B8',
+    color: 'rgba(255, 255, 255, 0.78)',
+  },
+  heroWalletBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: 'rgba(246, 196, 83, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heroBalance: {
     ...TYPOGRAPHY.metric,
@@ -188,13 +271,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    borderTopColor: 'rgba(255, 255, 255, 0.16)',
     paddingTop: SPACING.md,
     marginTop: SPACING.xs,
   },
   subBalanceLabel: {
     ...TYPOGRAPHY.caption,
-    color: '#94A3B8',
+    color: 'rgba(255, 255, 255, 0.72)',
   },
   subBalanceValue: {
     ...TYPOGRAPHY.title,
@@ -204,7 +287,7 @@ const styles = StyleSheet.create({
   subDivider: {
     width: 1,
     height: 30,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     marginHorizontal: SPACING.xl,
   },
   sectionHeading: {
@@ -232,7 +315,7 @@ const styles = StyleSheet.create({
   },
   actionLabel: {
     ...TYPOGRAPHY.caption,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   ledgerHeader: {
     flexDirection: 'row',
@@ -240,9 +323,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: SPACING.md,
   },
-  seeAll: {
-    ...TYPOGRAPHY.label,
-  },
+  seeAll: { ...TYPOGRAPHY.label },
   txnCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -256,14 +337,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  txnTitle: {
-    ...TYPOGRAPHY.title,
-  },
-  txnDate: {
-    ...TYPOGRAPHY.caption,
-    marginTop: 2,
-  },
-  txnAmount: {
-    ...TYPOGRAPHY.price,
-  },
+  txnTitle: { ...TYPOGRAPHY.title },
+  txnDate: { ...TYPOGRAPHY.caption, marginTop: 2 },
+  txnAmount: { ...TYPOGRAPHY.price },
 });

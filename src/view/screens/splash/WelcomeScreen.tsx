@@ -1,286 +1,757 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  StatusBar,
-  TouchableOpacity,
   AccessibilityInfo,
-  useWindowDimensions,
-  Pressable,
+  Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
-  useSharedValue,
+  Easing,
   useAnimatedStyle,
-  withTiming,
-  withSpring,
+  useSharedValue,
+  withDelay,
   withRepeat,
   withSequence,
-  Easing,
+  withSpring,
+  withTiming,
 } from 'react-native-reanimated';
-import Svg, { Path, Circle, Defs, RadialGradient, Stop, Rect } from 'react-native-svg';
 import LinearGradient from 'react-native-linear-gradient';
+import Svg, {
+  Circle,
+  Defs,
+  Line,
+  RadialGradient,
+  Rect,
+  Stop,
+} from 'react-native-svg';
 import { SvkLogo } from '../../../design-system/logo/SvkLogo';
+import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
+import { MovingBackground } from '../../elements/MovingBackground';
+import {
+  PulseAuraDot,
+  ScalePressable,
+  ShimmerButton,
+  ThemeTogglePill,
+} from '../../../design-system/components/AnimatedPrimitives';
+import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
+import { BRAND_COLORS } from '../../../design-system/tokens/colors';
 
 export interface WelcomeScreenProps {
   navigation: any;
 }
 
+interface AtelierShowcaseItem {
+  id: string;
+  tag: string;
+  title: string;
+  metric: string;
+  icon: SvkIconName;
+  accent: string;
+}
+
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
-  const { width: W, height: H } = useWindowDimensions();
-  const { isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
+  const { isDark, tokens } = useTheme();
+  const {
+    width,
+    height,
+    isSmallPhone,
+    isTablet,
+    isLandscape,
+    fs,
+    rs,
+    contentPadding,
+  } = useResponsive();
 
-  // 6-Stage Animation Sequence Shared Values
-  // Stage 1: Background expand
-  const bgExpand = useSharedValue(0.1);
-  const bgOpacity = useSharedValue(0);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [activeShowcaseIdx, setActiveShowcaseIdx] = useState(0);
 
-  // Stage 2: Logo reveal
-  const logoScale = useSharedValue(0.5);
-  const logoOpacity = useSharedValue(0);
-
-  // Stage 3: Product Ecosystem Floating Objects
-  const ecoOpacity = useSharedValue(0);
-  const ecoFloat = useSharedValue(0);
-
-  // Stage 4: Brand Typography reveal
-  const titleY = useSharedValue(30);
+  // Choreographed Reanimated Shared Values
+  const auraOpacity = useSharedValue(0);
+  const auraScale = useSharedValue(0.8);
+  const stageOpacity = useSharedValue(0);
+  const stageY = useSharedValue(22);
+  const stageScale = useSharedValue(0.95);
+  const shimmerSweep = useSharedValue(-220);
+  const orbFloat = useSharedValue(0);
+  const ringRotate = useSharedValue(0);
+  const headerOpacity = useSharedValue(0);
+  const headerY = useSharedValue(-12);
+  const titleY = useSharedValue(20);
   const titleOpacity = useSharedValue(0);
-  const subtitleOpacity = useSharedValue(0);
-
-  // Stage 5: CTA reveal
-  const ctaY = useSharedValue(40);
+  const ctaY = useSharedValue(22);
   const ctaOpacity = useSharedValue(0);
-
-  // Stage 6: Exit transition scale
   const screenScale = useSharedValue(1);
   const screenOpacity = useSharedValue(1);
 
+  const showcaseItems: AtelierShowcaseItem[] = [
+    {
+      id: 'curated',
+      tag: 'ATELIER EDIT',
+      title: 'Handcrafted Originals',
+      metric: '4.9 ★ Rated',
+      icon: 'sparkles',
+      accent: tokens.brand.accent,
+    },
+    {
+      id: 'express',
+      tag: 'EXPRESS DISPATCH',
+      title: '10-Min Doorstep',
+      metric: 'Live GPS',
+      icon: 'navigationRider',
+      accent: tokens.brand.primary,
+    },
+    {
+      id: 'privileges',
+      tag: 'VIP TIER',
+      title: 'Signature Rewards',
+      metric: 'Member Perks',
+      icon: 'crown',
+      accent: tokens.brand.gold,
+    },
+  ];
+
   useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then((reducedMotion) => {
-      const durationMultiplier = reducedMotion ? 0.3 : 1;
+    let active = true;
+    let cycleTimer: ReturnType<typeof setInterval> | null = null;
 
-      // STAGE 1 — Background Central Blue Light Expansion
-      bgOpacity.value = withTiming(1, { duration: 700 * durationMultiplier });
-      bgExpand.value = withSpring(1, { damping: 18, stiffness: 80 });
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(reducedMotion => {
+        if (!active) return;
+        const m = reducedMotion ? 0.25 : 1;
 
-      // STAGE 2 — Brand Reveal (Logo)
-      setTimeout(() => {
-        logoOpacity.value = withTiming(1, { duration: 600 * durationMultiplier });
-        logoScale.value = withSpring(1, { damping: 12, stiffness: 110 });
-      }, 250 * durationMultiplier);
+        auraOpacity.value = withTiming(1, { duration: 700 * m });
+        auraScale.value = withSpring(1, { damping: 16, stiffness: 85 });
 
-      // STAGE 3 — Product Ecosystem Floating Cards
-      setTimeout(() => {
-        ecoOpacity.value = withTiming(1, { duration: 700 * durationMultiplier });
-      }, 500 * durationMultiplier);
-
-      // STAGE 4 — Brand Typography Reveal
-      setTimeout(() => {
-        titleOpacity.value = withTiming(1, { duration: 600 * durationMultiplier });
-        titleY.value = withSpring(0, { damping: 16 });
-      }, 700 * durationMultiplier);
-
-      setTimeout(() => {
-        subtitleOpacity.value = withTiming(1, { duration: 600 * durationMultiplier });
-      }, 900 * durationMultiplier);
-
-      // STAGE 5 — Primary CTA Reveal
-      setTimeout(() => {
-        ctaOpacity.value = withTiming(1, { duration: 700 * durationMultiplier });
-        ctaY.value = withSpring(0, { damping: 18, stiffness: 120 });
-      }, 1100 * durationMultiplier);
-
-      // Continuous Floating Oscillation for Product Ecosystem
-      if (!reducedMotion) {
-        ecoFloat.value = withRepeat(
-          withSequence(
-            withTiming(-8, { duration: 2500, easing: Easing.inOut(Easing.ease) }),
-            withTiming(8, { duration: 2500, easing: Easing.inOut(Easing.ease) })
-          ),
-          -1,
-          true
+        headerOpacity.value = withDelay(
+          70 * m,
+          withTiming(1, { duration: 480 * m }),
         );
-      }
-    });
-  }, []);
+        headerY.value = withDelay(
+          70 * m,
+          withSpring(0, { damping: 16, stiffness: 120 }),
+        );
+
+        stageOpacity.value = withDelay(
+          160 * m,
+          withTiming(1, { duration: 600 * m }),
+        );
+        stageY.value = withDelay(
+          160 * m,
+          withSpring(0, { damping: 16, stiffness: 110 }),
+        );
+        stageScale.value = withDelay(
+          160 * m,
+          withSpring(1, { damping: 14, stiffness: 115 }),
+        );
+
+        titleOpacity.value = withDelay(
+          340 * m,
+          withTiming(1, { duration: 540 * m }),
+        );
+        titleY.value = withDelay(
+          340 * m,
+          withSpring(0, { damping: 16, stiffness: 120 }),
+        );
+
+        ctaOpacity.value = withDelay(
+          500 * m,
+          withTiming(1, { duration: 540 * m }),
+        );
+        ctaY.value = withDelay(
+          500 * m,
+          withSpring(0, { damping: 16, stiffness: 120 }),
+        );
+
+        if (!reducedMotion) {
+          ringRotate.value = withRepeat(
+            withTiming(360, { duration: 32000, easing: Easing.linear }),
+            -1,
+            false,
+          );
+          orbFloat.value = withRepeat(
+            withSequence(
+              withTiming(-8, {
+                duration: 2600,
+                easing: Easing.inOut(Easing.sin),
+              }),
+              withTiming(6, {
+                duration: 2600,
+                easing: Easing.inOut(Easing.sin),
+              }),
+            ),
+            -1,
+            true,
+          );
+          shimmerSweep.value = withRepeat(
+            withSequence(
+              withDelay(
+                1800,
+                withTiming(420, {
+                  duration: 1250,
+                  easing: Easing.inOut(Easing.ease),
+                }),
+              ),
+              withTiming(-220, { duration: 0 }),
+            ),
+            -1,
+            false,
+          );
+          cycleTimer = setInterval(() => {
+            setActiveShowcaseIdx(prev => (prev + 1) % 3);
+          }, 3400);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (cycleTimer) clearInterval(cycleTimer);
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    };
+  }, [
+    auraOpacity,
+    auraScale,
+    ctaOpacity,
+    ctaY,
+    headerOpacity,
+    headerY,
+    orbFloat,
+    ringRotate,
+    shimmerSweep,
+    stageOpacity,
+    stageScale,
+    stageY,
+    titleOpacity,
+    titleY,
+  ]);
 
   const handleGetStarted = () => {
-    // STAGE 6 — Smooth Liquid Morph Transition into App
-    screenOpacity.value = withTiming(0, { duration: 350 });
-    screenScale.value = withTiming(0.96, { duration: 350 });
-    setTimeout(() => {
+    screenOpacity.value = withTiming(0, { duration: 250 });
+    screenScale.value = withTiming(0.975, { duration: 250 });
+    navTimerRef.current = setTimeout(() => {
       navigation.navigate('Onboarding');
-    }, 360);
+      setTimeout(() => {
+        screenOpacity.value = 1;
+        screenScale.value = 1;
+      }, 220);
+    }, 260);
   };
 
   const handleSignIn = () => {
     navigation.navigate('Login');
   };
 
-  const animatedBgStyle = useAnimatedStyle(() => ({
-    opacity: bgOpacity.value,
-    transform: [{ scale: bgExpand.value }],
-  }));
-
-  const animatedLogoStyle = useAnimatedStyle(() => ({
-    opacity: logoOpacity.value,
-    transform: [{ scale: logoScale.value }],
-  }));
-
-  const animatedEcoStyle = useAnimatedStyle(() => ({
-    opacity: ecoOpacity.value,
-    transform: [{ translateY: ecoFloat.value }],
-  }));
-
-  const animatedTitleStyle = useAnimatedStyle(() => ({
-    opacity: titleOpacity.value,
-    transform: [{ translateY: titleY.value }],
-  }));
-
-  const animatedSubtitleStyle = useAnimatedStyle(() => ({
-    opacity: subtitleOpacity.value,
-  }));
-
-  const animatedCtaStyle = useAnimatedStyle(() => ({
-    opacity: ctaOpacity.value,
-    transform: [{ translateY: ctaY.value }],
-  }));
-
-  const animatedContainerStyle = useAnimatedStyle(() => ({
+  const containerStyle = useAnimatedStyle(() => ({
     opacity: screenOpacity.value,
     transform: [{ scale: screenScale.value }],
   }));
 
-  return (
-    <Animated.View style={[styles.container, animatedContainerStyle]}>
-      <StatusBar barStyle="light-content" backgroundColor="#050816" translucent />
+  const auraStyle = useAnimatedStyle(() => ({
+    opacity: auraOpacity.value,
+    transform: [{ scale: auraScale.value }],
+  }));
 
-      {/* STAGE 1: Liquid Aurora Atmospheric Background */}
-      <Animated.View style={[StyleSheet.absoluteFill, animatedBgStyle]}>
-        <View style={styles.bgCanvas}>
-          <Svg width={W * 1.8} height={W * 1.8} viewBox="0 0 400 400">
-            <Defs>
-              <RadialGradient id="auroraCore" cx="50%" cy="50%" r="50%">
-                <Stop offset="0%" stopColor="#2563EB" stopOpacity="0.45" />
-                <Stop offset="40%" stopColor="#22D3EE" stopOpacity="0.25" />
-                <Stop offset="75%" stopColor="#8B5CF6" stopOpacity="0.12" />
-                <Stop offset="100%" stopColor="#050816" stopOpacity="0" />
-              </RadialGradient>
-            </Defs>
-            <Circle cx="200" cy="200" r="200" fill="url(#auroraCore)" />
-          </Svg>
-        </View>
+  const headerStyle = useAnimatedStyle(() => ({
+    opacity: headerOpacity.value,
+    transform: [{ translateY: headerY.value }],
+  }));
+
+  const stageAnimStyle = useAnimatedStyle(() => ({
+    opacity: stageOpacity.value,
+    transform: [{ translateY: stageY.value }, { scale: stageScale.value }],
+  }));
+
+  const ringAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${ringRotate.value}deg` }],
+  }));
+
+  const badgeFloatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: orbFloat.value }],
+  }));
+
+  const shimmerAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: shimmerSweep.value }, { skewX: '-22deg' }],
+  }));
+
+  const titleStyle = useAnimatedStyle(() => ({
+    opacity: titleOpacity.value,
+    transform: [{ translateY: titleY.value }],
+  }));
+
+  const ctaStyle = useAnimatedStyle(() => ({
+    opacity: ctaOpacity.value,
+    transform: [{ translateY: ctaY.value }],
+  }));
+
+  const isTwoColumn = isLandscape || isTablet;
+  const stageWidth = isTwoColumn
+    ? Math.min(width * 0.44, 390)
+    : Math.min(width - contentPadding * 2, 410);
+  const stageHeight = isTwoColumn
+    ? Math.min(height * 0.62, 310)
+    : isSmallPhone
+    ? 206
+    : Math.min(height * 0.3, 250);
+
+  const glassCardBg = tokens.surface.glassStrong;
+  const glassCardBorder = tokens.surface.glassBorder;
+  const activeSpotlight = showcaseItems[activeShowcaseIdx];
+
+  const renderShowcaseGallery = () => (
+    <Animated.View
+      style={[
+        styles.galleryFrame,
+        {
+          width: stageWidth,
+          height: stageHeight,
+          backgroundColor: isDark ? tokens.surface.card : BRAND_COLORS.white,
+          borderColor: isDark ? tokens.border.gold : tokens.surface.glassBorder,
+          shadowColor: isDark ? BRAND_COLORS.navy : BRAND_COLORS.primaryDeep,
+        },
+        stageAnimStyle,
+      ]}
+    >
+      {/* Subtle Ambient Radial Glow inside Gallery Card */}
+      <Animated.View
+        style={[styles.galleryBgGlow, auraStyle]}
+        pointerEvents="none"
+      >
+        <Svg width={stageWidth} height={stageHeight} viewBox="0 0 360 240">
+          <Defs>
+            <RadialGradient id="introStageGlow" cx="72%" cy="32%" r="65%">
+              <Stop
+                offset="0%"
+                stopColor={isDark ? BRAND_COLORS.gold : BRAND_COLORS.primary}
+                stopOpacity={isDark ? '0.26' : '0.14'}
+              />
+              <Stop
+                offset="55%"
+                stopColor={isDark ? BRAND_COLORS.primary : BRAND_COLORS.rose}
+                stopOpacity={isDark ? '0.14' : '0.07'}
+              />
+              <Stop
+                offset="100%"
+                stopColor={tokens.surface.card}
+                stopOpacity="0"
+              />
+            </RadialGradient>
+          </Defs>
+          <Rect
+            x="0"
+            y="0"
+            width="360"
+            height="240"
+            rx="28"
+            fill="url(#introStageGlow)"
+          />
+          <Line
+            x1="20"
+            y1="44"
+            x2="340"
+            y2="44"
+            stroke={isDark ? 'rgba(245,196,81,0.12)' : 'rgba(15,23,42,0.06)'}
+            strokeWidth="1"
+          />
+          <Line
+            x1="20"
+            y1="192"
+            x2="340"
+            y2="192"
+            stroke={isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.06)'}
+            strokeWidth="1"
+          />
+          <Circle
+            cx="285"
+            cy="108"
+            r="62"
+            stroke={isDark ? 'rgba(245,196,81,0.22)' : 'rgba(37,99,235,0.14)'}
+            strokeWidth="1.2"
+            strokeDasharray="5 5"
+            fill="none"
+          />
+        </Svg>
       </Animated.View>
 
-      {/* Main Poster Layout Container */}
-      <View style={[styles.content, isTablet && styles.contentTablet]}>
-        
-        {/* Poster Top Headline */}
-        <Animated.View style={[styles.posterHeader, animatedSubtitleStyle]}>
-          <Text style={styles.posterBadge}>LIQUID AURORA OS</Text>
-          <Text style={styles.posterSubHeader}>PREMIUM COMMERCE</Text>
-          <Text style={styles.posterMeta}>Modern • Intelligent • Responsive • Fluid</Text>
-        </Animated.View>
+      {/* Specular Shimmer Beam */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.shimmerBeam,
+          {
+            backgroundColor: isDark
+              ? 'rgba(245, 196, 81, 0.08)'
+              : 'rgba(255, 255, 255, 0.55)',
+          },
+          shimmerAnimStyle,
+        ]}
+      />
 
-        {/* Hero Ecosystem Center: Logo + Floating 3D Cards */}
-        <View style={styles.heroCenter}>
-          {/* STAGE 3: Floating Product Ecosystem Objects */}
-          <Animated.View style={[styles.floatingCard, styles.cardTopLeft, animatedEcoStyle]}>
-            <LinearGradient colors={['rgba(37,99,235,0.25)', 'rgba(13,23,43,0.85)']} style={styles.glassCardInner}>
-              <Text style={styles.cardIcon}>🛍️</Text>
-              <Text style={styles.cardLabel}>Luxury Bag</Text>
-            </LinearGradient>
-          </Animated.View>
-
-          <Animated.View style={[styles.floatingCard, styles.cardTopRight, animatedEcoStyle]}>
-            <LinearGradient colors={['rgba(246,196,83,0.25)', 'rgba(13,23,43,0.85)']} style={styles.glassCardInner}>
-              <Text style={styles.cardIcon}>🎧</Text>
-              <Text style={styles.cardLabel}>Audio Pro</Text>
-            </LinearGradient>
-          </Animated.View>
-
-          <Animated.View style={[styles.floatingCard, styles.cardBottomLeft, animatedEcoStyle]}>
-            <LinearGradient colors={['rgba(34,211,238,0.25)', 'rgba(13,23,43,0.85)']} style={styles.glassCardInner}>
-              <Text style={styles.cardIcon}>⌚</Text>
-              <Text style={styles.cardLabel}>Smart Watch</Text>
-            </LinearGradient>
-          </Animated.View>
-
-          <Animated.View style={[styles.floatingCard, styles.cardBottomRight, animatedEcoStyle]}>
-            <LinearGradient colors={['rgba(139,92,246,0.25)', 'rgba(13,23,43,0.85)']} style={styles.glassCardInner}>
-              <Text style={styles.cardIcon}>📱</Text>
-              <Text style={styles.cardLabel}>Flagship Phone</Text>
-            </LinearGradient>
-          </Animated.View>
-
-          {/* STAGE 2: Central Brand Logo Reveal */}
-          <Animated.View style={[styles.logoWrapper, animatedLogoStyle]}>
-            <View style={styles.logoGlowRing} />
-            <SvkLogo variant="symbol" size="hero" />
-          </Animated.View>
-        </View>
-
-        {/* STAGE 4: Brand Typography */}
-        <Animated.View style={[styles.brandTypographySection, animatedTitleStyle]}>
-          <Text style={styles.brandTitleText}>
-            SVK <Text style={styles.goldTitleText}>E-COM</Text>
+      {/* Top Architectural Status Strip */}
+      <View style={styles.galleryTopRow}>
+        <View style={styles.galleryEyebrowRow}>
+          <PulseAuraDot size={6} color={tokens.brand.accent} />
+          <Text
+            style={[
+              styles.gallerySeasonText,
+              { color: tokens.content.tertiary },
+            ]}
+          >
+            EDITION 2026
           </Text>
-          <Text style={styles.taglineText}>Shop Smart. Live Better.</Text>
-
-          {/* Feature Highlights Pills */}
-          <Animated.View style={[styles.featureRow, animatedSubtitleStyle]}>
-            <View style={styles.featurePill}>
-              <Text style={styles.featurePillText}>Floating Navigation</Text>
-            </View>
-            <View style={styles.featurePill}>
-              <Text style={styles.featurePillText}>Liquid Product Cards</Text>
-            </View>
-            <View style={styles.featurePill}>
-              <Text style={styles.featurePillText}>Aurora Motion</Text>
-            </View>
-            <View style={styles.featurePill}>
-              <Text style={styles.featurePillText}>120Hz Quality</Text>
-            </View>
-          </Animated.View>
-        </Animated.View>
-
-      </View>
-
-      {/* STAGE 5: Bottom CTA Action */}
-      <Animated.View style={[styles.bottomSection, isTablet && styles.bottomSectionTablet, animatedCtaStyle]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Get Started with SHOPX"
-          onPress={handleGetStarted}
-          style={({ pressed }) => [
-            styles.primaryButton,
-            pressed && { transform: [{ scale: 0.97 }] },
+        </View>
+        <View
+          style={[
+            styles.verifiedTag,
+            {
+              backgroundColor: tokens.brand.accentSoft,
+              borderColor: tokens.brand.accentBorder,
+            },
           ]}
         >
-          <LinearGradient
-            colors={['#2563EB', '#3B82F6', '#1D4ED8']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.primaryGradient}
+          <SvkIcon name="shieldCheck" size={11} color={tokens.brand.accent} />
+          <Text
+            style={[styles.verifiedTagText, { color: tokens.brand.accent }]}
           >
-            <Text style={styles.primaryButtonText}>Get Started →</Text>
-          </LinearGradient>
-        </Pressable>
-
-        <TouchableOpacity
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Sign In to existing account"
-          onPress={handleSignIn}
-          style={styles.secondaryButton}
-        >
-          <Text style={styles.secondaryButtonText}>
-            Already have an account? <Text style={styles.signInText}>Sign In</Text>
+            VERIFIED HOUSE
           </Text>
-        </TouchableOpacity>
-      </Animated.View>
+        </View>
+      </View>
+
+      {/* Center Split Composition: Emblem Medallion + Rotating Orbit Ring + Live Atelier Card */}
+      <View style={styles.galleryCenterRow}>
+        <View style={styles.medallionZone}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.orbitalHairline,
+              {
+                width: rs(isSmallPhone ? 96 : 112),
+                height: rs(isSmallPhone ? 96 : 112),
+                borderRadius: rs(isSmallPhone ? 48 : 56),
+                borderColor: isDark
+                  ? tokens.border.gold
+                  : tokens.brand.accentBorder,
+              },
+              ringAnimStyle,
+            ]}
+          >
+            <View
+              style={[
+                styles.orbitJewel,
+                { backgroundColor: tokens.brand.gold, top: -3.5 },
+              ]}
+            />
+          </Animated.View>
+
+          <LinearGradient
+            colors={
+              isDark
+                ? ['rgba(19, 32, 64, 0.96)', 'rgba(9, 17, 36, 0.98)']
+                : ['#FFFFFF', '#EEF4FF']
+            }
+            style={[
+              styles.centralEmblem,
+              {
+                width: rs(isSmallPhone ? 72 : 84),
+                height: rs(isSmallPhone ? 72 : 84),
+                borderRadius: rs(isSmallPhone ? 24 : 28),
+                borderColor: isDark
+                  ? tokens.border.gold
+                  : 'rgba(37, 99, 235, 0.18)',
+              },
+            ]}
+          >
+            <SvkLogo
+              variant="symbol"
+              size={isSmallPhone ? 'md' : 'lg'}
+              mode={isDark ? 'dark' : 'light'}
+            />
+          </LinearGradient>
+        </View>
+
+        <Animated.View style={[styles.spotlightPanel, badgeFloatStyle]}>
+          <View
+            style={[
+              styles.spotlightPill,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(255, 255, 255, 0.06)'
+                  : tokens.surface.secondary,
+                borderColor: tokens.border.subtle,
+              },
+            ]}
+          >
+            <SvkIcon
+              name={activeSpotlight.icon}
+              size={13}
+              color={activeSpotlight.accent}
+            />
+            <Text
+              style={[styles.spotlightTag, { color: tokens.content.secondary }]}
+            >
+              {activeSpotlight.tag}
+            </Text>
+          </View>
+          <Text
+            style={[
+              styles.spotlightTitle,
+              { color: tokens.content.primary, fontSize: fs(15) },
+            ]}
+            numberOfLines={1}
+          >
+            {activeSpotlight.title}
+          </Text>
+          <Text
+            style={[styles.spotlightMetric, { color: tokens.brand.accent }]}
+          >
+            {activeSpotlight.metric}
+          </Text>
+        </Animated.View>
+      </View>
+
+      {/* Bottom Interactive Atelier Pillar Selector */}
+      <View style={styles.galleryBottomRow}>
+        {showcaseItems.map((item, idx) => {
+          const isCurrent = idx === activeShowcaseIdx;
+          return (
+            <ScalePressable
+              key={item.id}
+              onPress={() => setActiveShowcaseIdx(idx)}
+              style={[
+                styles.pillarTab,
+                {
+                  backgroundColor: isCurrent
+                    ? tokens.brand.accentSoft
+                    : 'transparent',
+                  borderColor: isCurrent
+                    ? tokens.brand.accentBorder
+                    : tokens.border.subtle,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.pillarDot,
+                  {
+                    backgroundColor: isCurrent
+                      ? tokens.brand.accent
+                      : tokens.content.tertiary,
+                  },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.pillarLabel,
+                  {
+                    color: isCurrent
+                      ? tokens.content.primary
+                      : tokens.content.tertiary,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {item.title.split(' ')[0]}
+              </Text>
+            </ScalePressable>
+          );
+        })}
+      </View>
+    </Animated.View>
+  );
+
+  const renderEditorialBlock = () => (
+    <Animated.View
+      style={[
+        styles.editorialSection,
+        isTwoColumn && styles.editorialSectionSplit,
+        titleStyle,
+      ]}
+    >
+      <View
+        style={[
+          styles.brandBadgeRow,
+          {
+            backgroundColor: tokens.brand.goldSoft,
+            borderColor: tokens.border.gold,
+          },
+        ]}
+      >
+        <SvkIcon name="sparkles" size={12} color={tokens.content.gold} />
+        <Text style={[styles.brandBadgeText, { color: tokens.content.gold }]}>
+          SVK SIGNATURE COLLECTION
+        </Text>
+      </View>
+
+      <Text
+        style={[
+          styles.headline,
+          {
+            color: tokens.content.primary,
+            fontSize: fs(isSmallPhone ? 27 : isTablet ? 36 : 31),
+            lineHeight: fs(isSmallPhone ? 34 : isTablet ? 43 : 38),
+            textAlign: isTwoColumn ? 'left' : 'center',
+          },
+        ]}
+      >
+        Curated Luxury,{'\n'}
+        <Text style={{ color: tokens.brand.accent }}>Effortlessly Yours</Text>
+      </Text>
+
+      <Text
+        style={[
+          styles.subtitle,
+          {
+            color: tokens.content.secondary,
+            fontSize: fs(13.5),
+            lineHeight: fs(20.5),
+            textAlign: isTwoColumn ? 'left' : 'center',
+          },
+        ]}
+      >
+        Handpicked designer essentials, transparent authentication, and express
+        doorstep delivery in one seamless flagship experience.
+      </Text>
+
+      {/* Architectural Metric Strip */}
+      <View
+        style={[
+          styles.metricBar,
+          {
+            backgroundColor: glassCardBg,
+            borderColor: glassCardBorder,
+          },
+        ]}
+      >
+        {[
+          { value: '100%', label: 'Authentic' },
+          { value: '10m', label: 'Express ETA' },
+          { value: '24/7', label: 'Concierge' },
+        ].map((stat, idx) => (
+          <View
+            key={stat.label}
+            style={[
+              styles.metricCell,
+              idx < 2 && {
+                borderRightWidth: 1,
+                borderRightColor: tokens.border.subtle,
+              },
+            ]}
+          >
+            <Text style={[styles.metricValue, { color: tokens.brand.accent }]}>
+              {stat.value}
+            </Text>
+            <Text
+              style={[styles.metricLabel, { color: tokens.content.tertiary }]}
+            >
+              {stat.label}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </Animated.View>
+  );
+
+  const renderActions = () => (
+    <Animated.View
+      style={[
+        styles.bottomSection,
+        isTwoColumn && styles.bottomSectionSplit,
+        ctaStyle,
+      ]}
+    >
+      <ShimmerButton
+        title="Begin Your Journey"
+        variant="accent"
+        onPress={handleGetStarted}
+        accessibilityLabel="Begin Your Journey"
+        rightIcon={
+          <SvkIcon
+            name="arrowUpRight"
+            size={18}
+            color={tokens.brand.accentContrast}
+          />
+        }
+      />
+
+      <ScalePressable onPress={handleSignIn} style={styles.signInBtn}>
+        <Text
+          style={[
+            styles.secondaryButtonText,
+            { color: tokens.content.secondary },
+          ]}
+        >
+          Already a member?{' '}
+          <Text
+            style={[styles.signInHighlight, { color: tokens.brand.accent }]}
+          >
+            Sign In
+          </Text>
+        </Text>
+      </ScalePressable>
+    </Animated.View>
+  );
+
+  return (
+    <Animated.View style={[styles.flex, containerStyle]}>
+      <MovingBackground style={styles.flex}>
+        <StatusBar
+          barStyle={isDark ? 'light-content' : 'dark-content'}
+          backgroundColor="transparent"
+          translucent
+        />
+
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingTop: Math.max(insets.top + 10, 20),
+              paddingBottom: Math.max(insets.bottom + 20, 28),
+              paddingHorizontal: contentPadding,
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          {/* Top Editorial Bar + Light/Dark Switcher */}
+          <Animated.View
+            style={[
+              styles.topBar,
+              {
+                maxWidth: isTablet ? 960 : width,
+                alignSelf: 'center',
+                width: '100%',
+              },
+              headerStyle,
+            ]}
+          >
+            <SvkLogo variant="compact" size="sm" showTagline={false} />
+            <ThemeTogglePill />
+          </Animated.View>
+
+          {/* Responsive Body: Split Gallery on Tablet/Landscape, Golden-Ratio Vertical Stack on Phone */}
+          {isTwoColumn ? (
+            <View style={[styles.splitContainer, { maxWidth: 960 }]}>
+              <View style={styles.splitLeft}>{renderShowcaseGallery()}</View>
+              <View style={styles.splitRight}>
+                {renderEditorialBlock()}
+                {renderActions()}
+              </View>
+            </View>
+          ) : (
+            <View style={styles.phoneBody}>
+              {renderShowcaseGallery()}
+              {renderEditorialBlock()}
+              {renderActions()}
+            </View>
+          )}
+        </ScrollView>
+      </MovingBackground>
     </Animated.View>
   );
 };
@@ -288,216 +759,258 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
 export default WelcomeScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#050816',
+  flex: { flex: 1 },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'space-between',
-    paddingHorizontal: 24,
-    paddingTop: '12%',
-    paddingBottom: 36,
   },
-  bgCanvas: {
-    ...StyleSheet.absoluteFillObject,
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  phoneBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+    gap: 14,
+  },
+  splitContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'center',
+    width: '100%',
+    gap: 32,
+    paddingVertical: 12,
+  },
+  splitLeft: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
   },
-  content: {
-    alignItems: 'center',
-    width: '100%',
+  splitRight: {
     flex: 1,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    gap: 18,
+  },
+  galleryFrame: {
+    borderRadius: 28,
+    borderWidth: 1.2,
+    padding: 16,
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+    position: 'relative',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.14,
+    shadowRadius: 26,
+    elevation: 10,
+  },
+  galleryBgGlow: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  shimmerBeam: {
+    position: 'absolute',
+    top: -40,
+    bottom: -40,
+    width: 72,
+  },
+  galleryTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
   },
-  contentTablet: {
-    maxWidth: 540,
-    alignSelf: 'center',
-  },
-  posterHeader: {
+  galleryEyebrowRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
+    gap: 6,
   },
-  posterBadge: {
+  gallerySeasonText: {
     fontSize: 10,
-    fontWeight: '900',
-    color: '#22D3EE',
-    letterSpacing: 3,
-    marginBottom: 4,
-    textTransform: 'uppercase',
-  },
-  posterSubHeader: {
-    fontSize: 14,
     fontWeight: '800',
-    color: '#F8FAFC',
-    letterSpacing: 1.2,
+    letterSpacing: 1.5,
   },
-  posterMeta: {
-    fontSize: 11,
-    color: '#94A3B8',
-    marginTop: 4,
-    letterSpacing: 0.8,
+  verifiedTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
   },
-  heroCenter: {
-    width: 280,
-    height: 240,
+  verifiedTagText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  galleryCenterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginVertical: 4,
+  },
+  medallionZone: {
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
-    marginVertical: 12,
+    padding: 8,
   },
-  logoWrapper: {
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    backgroundColor: 'rgba(13, 23, 43, 0.90)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(246, 196, 83, 0.45)',
+  orbitalHairline: {
+    position: 'absolute',
+    borderWidth: 1,
+    borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.45,
-    shadowRadius: 24,
-    elevation: 12,
-    zIndex: 10,
   },
-  logoGlowRing: {
+  orbitJewel: {
     position: 'absolute',
-    width: 130,
-    height: 130,
-    borderRadius: 65,
-    backgroundColor: 'rgba(37, 99, 235, 0.20)',
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
-  floatingCard: {
-    position: 'absolute',
-    width: 95,
-    height: 72,
+  centralEmblem: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.2,
+    elevation: 6,
+  },
+  spotlightPanel: {
+    flex: 1,
+    gap: 6,
+  },
+  spotlightPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  spotlightTag: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  spotlightTitle: {
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  spotlightMetric: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  galleryBottomRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  pillarTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  pillarDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+  },
+  pillarLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  editorialSection: {
+    width: '100%',
+    maxWidth: 420,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  editorialSectionSplit: {
+    alignItems: 'flex-start',
+    maxWidth: 460,
+  },
+  brandBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  brandBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  headline: {
+    fontWeight: '900',
+    letterSpacing: -0.5,
+    fontFamily: Platform.select({ ios: undefined, android: 'DMSans-Bold' }),
+  },
+  subtitle: {
+    marginTop: 8,
+    fontWeight: '500',
+    maxWidth: 370,
+  },
+  metricBar: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
     borderRadius: 18,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 8,
-    zIndex: 5,
+    borderWidth: 1,
+    paddingVertical: 10,
+    marginTop: 14,
   },
-  glassCardInner: {
+  metricCell: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 6,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
-  cardIcon: {
-    fontSize: 22,
-  },
-  cardLabel: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: '#F8FAFC',
-    marginTop: 2,
-  },
-  cardTopLeft: {
-    top: 0,
-    left: 0,
-  },
-  cardTopRight: {
-    top: 0,
-    right: 0,
-  },
-  cardBottomLeft: {
-    bottom: 0,
-    left: 0,
-  },
-  cardBottomRight: {
-    bottom: 0,
-    right: 0,
-  },
-  brandTypographySection: {
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  brandTitleText: {
-    fontSize: 42,
+  metricValue: {
+    fontSize: 14.5,
     fontWeight: '900',
-    color: '#FFFFFF',
-    letterSpacing: 2,
+    letterSpacing: -0.2,
   },
-  goldTitleText: {
-    color: '#F6C453',
-  },
-  taglineText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#CBD5E1',
-    marginTop: 4,
-    letterSpacing: 0.5,
-  },
-  featureRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 18,
-    justifyContent: 'center',
-  },
-  featurePill: {
-    backgroundColor: 'rgba(17, 29, 52, 0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 16,
-  },
-  featurePillText: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '600',
+  metricLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 1,
+    letterSpacing: 0.4,
   },
   bottomSection: {
     width: '100%',
+    maxWidth: 420,
     alignItems: 'center',
+    paddingTop: 4,
   },
-  bottomSectionTablet: {
-    maxWidth: 500,
+  bottomSectionSplit: {
+    alignItems: 'flex-start',
+    maxWidth: 380,
+  },
+  signInBtn: {
+    marginTop: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
     alignSelf: 'center',
-  },
-  primaryButton: {
-    width: '100%',
-    height: 56,
-    borderRadius: 28,
-    overflow: 'hidden',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 18,
-    elevation: 10,
-    marginBottom: 14,
-  },
-  primaryGradient: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-  },
-  primaryButtonText: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 0.5,
-  },
-  secondaryButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
   },
   secondaryButtonText: {
     fontSize: 13.5,
-    color: '#94A3B8',
+    fontWeight: '500',
   },
-  signInText: {
-    color: '#F6C453',
-    fontWeight: '700',
+  signInHighlight: {
+    fontWeight: '800',
   },
 });

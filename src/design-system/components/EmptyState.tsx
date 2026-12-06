@@ -36,10 +36,17 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   let resolvedType = type;
   if (resolvedType === 'generic') {
     if (lowerTitle.includes('cart')) resolvedType = 'cart';
-    else if (lowerTitle.includes('wishlist') || lowerTitle.includes('favorite')) resolvedType = 'wishlist';
+    else if (lowerTitle.includes('wishlist') || lowerTitle.includes('favorite'))
+      resolvedType = 'wishlist';
     else if (lowerTitle.includes('order')) resolvedType = 'orders';
-    else if (lowerTitle.includes('search') || lowerTitle.includes('found') || lowerTitle.includes('result')) resolvedType = 'search';
-    else if (lowerTitle.includes('error') || lowerTitle.includes('connection')) resolvedType = 'error';
+    else if (
+      lowerTitle.includes('search') ||
+      lowerTitle.includes('found') ||
+      lowerTitle.includes('result')
+    )
+      resolvedType = 'search';
+    else if (lowerTitle.includes('error') || lowerTitle.includes('connection'))
+      resolvedType = 'error';
   }
 
   const renderIllustration = () => {
@@ -61,11 +68,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
   return (
     <View style={[styles.container, style]}>
-      <View style={styles.illustrationWrapper}>
-        {renderIllustration()}
-      </View>
+      <View style={styles.illustrationWrapper}>{renderIllustration()}</View>
 
-      <Text style={[styles.title, { color: tokens.content.primary }]}>{title}</Text>
+      <Text style={[styles.title, { color: tokens.content.primary }]}>
+        {title}
+      </Text>
       <Text style={[styles.subtitle, { color: tokens.content.secondary }]}>
         {subtitle}
       </Text>
