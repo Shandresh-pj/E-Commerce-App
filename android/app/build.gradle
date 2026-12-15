@@ -118,3 +118,46 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+// On Windows hosts where Windows App Control / Device Guard blocks unsigned hermesc.exe,
+// inspect its Authenticode signature without executing the binary so no OS popup is triggered,
+// and fall back to minified JS bundling while keeping libhermes.so packaged in the APK.
+def isHermescExecutable = {
+    if (project.findProperty("forceHermesc")?.toString()?.toBoolean()) {
+        return true
+    }
+    if (!org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+        return true
+    }
+    def winHermesc = file("${rootDir}/../node_modules/hermes-compiler/hermesc/win64-bin/hermesc.exe")
+    if (!winHermesc.exists()) {
+        return false
+    }
+    try {
+        def escapedPath = winHermesc.absolutePath.replace("'", "''")
+        def check = providers.exec {
+            commandLine(
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "(Get-AuthenticodeSignature -FilePath '${escapedPath}').Status"
+            )
+            isIgnoreExitValue = true
+        }
+        return check.standardOutput.asText.get().trim() == "Valid"
+    } catch (Exception ignored) {
+        return false
+    }
+}()
+
+gradle.taskGraph.whenReady { graph ->
+    if (!isHermescExecutable) {
+        graph.allTasks.each { task ->
+            if (task.class.name.startsWith("com.facebook.react.tasks.BundleHermesCTask")) {
+                logger.warn("hermesc.exe cannot execute on this host; skipping bytecode precompilation and enabling JS minification on ${task.path}.")
+                task.hermesEnabled.set(false)
+                task.minifyEnabled.set(true)
+            }
+        }
+    }
+}

@@ -12,7 +12,7 @@ class MainActivity : ReactActivity() {
     super.onCreate(null) // Pass null to prevent screen state restoration crash
   }
 
-  override fun getMainComponentName(): String = "FutureBelieve"
+  override fun getMainComponentName(): String = "SVKMART"
 
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
