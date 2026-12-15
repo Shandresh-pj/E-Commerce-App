@@ -39,6 +39,15 @@ interface FadeInSlideViewProps {
   children: React.ReactNode;
 }
 
+let cachedReduceMotion = false;
+if (typeof AccessibilityInfo?.isReduceMotionEnabled === 'function') {
+  AccessibilityInfo.isReduceMotionEnabled()
+    .then(reduced => {
+      cachedReduceMotion = Boolean(reduced);
+    })
+    .catch(() => {});
+}
+
 export const FadeInSlideView: React.FC<FadeInSlideViewProps> = ({
   delay = 0,
   offsetY = 18,
@@ -54,46 +63,40 @@ export const FadeInSlideView: React.FC<FadeInSlideViewProps> = ({
   const initialY =
     direction === 'up' ? shift : direction === 'down' ? -shift : 0;
 
-  const opacity = useSharedValue(0);
-  const translateX = useSharedValue(initialX);
-  const translateY = useSharedValue(initialY);
-  const scale = useSharedValue(0.985);
+  const opacity = useSharedValue(cachedReduceMotion ? 1 : 0.05);
+  const translateX = useSharedValue(cachedReduceMotion ? 0 : initialX);
+  const translateY = useSharedValue(cachedReduceMotion ? 0 : initialY);
+  const scale = useSharedValue(cachedReduceMotion ? 1 : 0.985);
 
   useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then(reduced => {
-        if (!active) return;
-        const mult = reduced ? 0.25 : 1;
-        opacity.value = withDelay(
-          delay * mult,
-          withTiming(1, {
-            duration: duration * mult,
-            easing: Easing.out(Easing.cubic),
-          }),
-        );
-        translateX.value = withDelay(
-          delay * mult,
-          withSpring(0, { damping: 18, stiffness: 150, mass: 0.9 }),
-        );
-        translateY.value = withDelay(
-          delay * mult,
-          withSpring(0, { damping: 18, stiffness: 150, mass: 0.9 }),
-        );
-        scale.value = withDelay(
-          delay * mult,
-          withSpring(1, { damping: 18, stiffness: 150 }),
-        );
-      })
-      .catch(() => {
-        opacity.value = 1;
-        translateX.value = 0;
-        translateY.value = 0;
-        scale.value = 1;
-      });
-    return () => {
-      active = false;
-    };
+    if (cachedReduceMotion) {
+      opacity.value = 1;
+      translateX.value = 0;
+      translateY.value = 0;
+      scale.value = 1;
+      return;
+    }
+
+    const clampedDelay = Math.min(delay, 320);
+    opacity.value = withDelay(
+      clampedDelay,
+      withTiming(1, {
+        duration,
+        easing: Easing.out(Easing.cubic),
+      }),
+    );
+    translateX.value = withDelay(
+      clampedDelay,
+      withSpring(0, { damping: 18, stiffness: 150, mass: 0.9 }),
+    );
+    translateY.value = withDelay(
+      clampedDelay,
+      withSpring(0, { damping: 18, stiffness: 150, mass: 0.9 }),
+    );
+    scale.value = withDelay(
+      clampedDelay,
+      withSpring(1, { damping: 18, stiffness: 150 }),
+    );
   }, [delay, duration, opacity, scale, translateX, translateY]);
 
   const animStyle = useAnimatedStyle(() => ({

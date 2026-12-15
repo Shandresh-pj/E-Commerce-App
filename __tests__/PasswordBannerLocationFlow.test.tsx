@@ -171,6 +171,8 @@ import {
   persistCustomerSession,
 } from '../src/shared/services/customerSession';
 import { ThemeProvider } from '../src/shared/context/ThemeContext';
+import { TabBarProvider } from '../src/shared/context/TabBarContext';
+import { setAsyncData } from '../src/shared/utils/storage';
 import SetPasswordScreen from '../src/view/screens/Password/SetPasswordScreen';
 import ChangePasswordScreen from '../src/view/screens/Password/ChangePasswordScreen';
 import {
@@ -186,8 +188,21 @@ import { MovingBackground } from '../src/view/elements/MovingBackground';
 import { AttractiveProductCard } from '../src/view/elements/AttractiveProductCard';
 import InteractivePaymentCard from '../src/view/screens/Payment/InteractivePaymentCard';
 import { PremiumTabBar } from '../src/navigation/PremiumTabBar';
+import { BlurhashImage } from '../src/design-system/components/BlurhashImage';
+import { AnimatedCarousel } from '../src/design-system/components/AnimatedCarousel';
+import ApiProductDetailModal from '../src/view/elements/ApiProductDetailModal';
+import {
+  buildImageGallery,
+  buildImageUrl,
+} from '../src/shared/utils/imageHelper';
+import ProfileScreen from '../src/view/screens/Account/Profile';
+import CategoryScreen from '../src/view/screens/Categories/CategoryScreen';
+import ContactUs from '../src/view/screens/ContactUs/ContactUs';
+import CouponsScreen from '../src/view/screens/Coupons/Coupons';
+import WalletScreen from '../src/view/screens/Wallet/WalletScreen';
 import * as mainService from '../src/shared/services/main-service';
 import {
+  fetchGpsPosition,
   getLocationChoice,
   reverseGeocodePlaceName,
   stripCoordinateText,
@@ -313,6 +328,15 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
         );
         await Promise.resolve();
       });
+
+      const emailInput = setTree.root.findByProps({
+        accessibilityLabel: 'Customer Email Input',
+      });
+      expect(emailInput.props.editable).toBe(false);
+      expect(emailInput.props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: true }),
+      );
+      expect(extractAllText(setTree.root)).toContain('LOCKED');
 
       const newPassInput = setTree.root.findByProps({
         accessibilityLabel: 'New Password Input',
@@ -724,7 +748,7 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
       routes: [
         { key: 'k-home', name: 'HomeTab' },
         { key: 'k-cat', name: 'ProductList' },
-        { key: 'k-wish', name: 'WishList' },
+        { key: 'k-orders', name: 'MyOrders' },
         { key: 'k-cart', name: 'Cart' },
         { key: 'k-prof', name: 'AccountTab' },
       ],
@@ -756,11 +780,22 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
       const txt = extractAllText(tree.root);
       expect(txt).toContain('Unified Atelier Surface');
       expect(txt).toContain('Home');
-      expect(txt).toContain('Catalog');
-      expect(txt).toContain('Wishlist');
+      expect(txt).toContain('Category');
+      expect(txt).toContain('Orders');
       expect(txt).toContain('Cart');
       expect(txt).toContain('Profile');
+      expect(txt).not.toContain('Catalog');
+      expect(txt).not.toContain('Wishlist');
       expect(txt).toContain('3');
+
+      // Live cart updates refresh tab badge count without switching tabs
+      await act(async () => {
+        mainService.emitCartUpdate([
+          { id: 101, quantity: 3 },
+          { id: 102, quantity: 2 },
+        ]);
+      });
+      expect(extractAllText(tree.root)).toContain('5');
 
       const cartTab = tree.root.findByProps({ accessibilityLabel: 'Cart Tab' });
       await act(async () => {
@@ -782,7 +817,7 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
     }
   }, 15000);
 
-  test('SvkLogo displays SVK E-COM and PaymentMethodsScreen renders live Credit/Debit card image with entered card number', async () => {
+  test('SvkLogo displays SVK MART and PaymentMethodsScreen renders live Credit/Debit card image with entered card number', async () => {
     let tree!: ReactTestRenderer.ReactTestRenderer;
 
     try {
@@ -803,7 +838,7 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
       expect(logoImgs.length).toBeGreaterThanOrEqual(1);
       expect(logoImgs[0].props.source).toBeTruthy();
       expect(initialText).toContain('SVK');
-      expect(initialText).toContain('E-COM');
+      expect(initialText).toContain('MART');
       expect(initialText).toContain('ACTIVE CARD VAULT SHOWCASE');
       expect(initialText).toContain('4242');
 
@@ -1037,6 +1072,455 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
         homeTree?.unmount();
         mapTree?.unmount();
       });
+    }
+  }, 15000);
+
+  test('HomeScreen unlocks immediately without blocking on slow indoor GPS and routes manual address fallback', async () => {
+    const origOS = RN.Platform.OS;
+    Object.defineProperty(RN.Platform, 'OS', {
+      value: 'android',
+      configurable: true,
+    });
+
+    const geolocationMod =
+      require('@react-native-community/geolocation').default;
+    const origGetCurrentPosition = geolocationMod.getCurrentPosition;
+    // Simulate slow indoor GPS that never resolves immediately
+    geolocationMod.getCurrentPosition = jest.fn(() => {});
+
+    jest.spyOn(RN.PermissionsAndroid, 'check').mockResolvedValue(false as any);
+    jest.spyOn(RN.PermissionsAndroid, 'requestMultiple').mockResolvedValue({
+      'android.permission.ACCESS_FINE_LOCATION':
+        RN.PermissionsAndroid.RESULTS.DENIED,
+      'android.permission.ACCESS_COARSE_LOCATION':
+        RN.PermissionsAndroid.RESULTS.DENIED,
+    } as any);
+    jest
+      .spyOn(RN.PermissionsAndroid, 'request')
+      .mockResolvedValue(RN.PermissionsAndroid.RESULTS.GRANTED as any);
+    mockIsLocationEnabled.mockResolvedValue(false);
+    jest.spyOn(mainService, 'fetchAllProducts').mockResolvedValue({
+      items: [],
+      totalPages: 1,
+      totalCount: 0,
+      currentPage: 1,
+    });
+    jest.spyOn(mainService, 'fetchCategories').mockResolvedValue([]);
+    jest.spyOn(mainService, 'fetchApiCart').mockResolvedValue([]);
+
+    const navigation = { navigate: jest.fn(), replace: jest.fn() };
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+
+    try {
+      await act(async () => {
+        tree = ReactTestRenderer.create(
+          <ThemeProvider>
+            <HomeScreen navigation={navigation} />
+          </ThemeProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // When runtime permission is missing, guidance points to App Permission Settings
+      expect(extractAllText(tree.root)).toContain(
+        'Open App Permission Settings',
+      );
+
+      // Tapping Select Delivery Area Manually navigates to Addresses instead of stranding user
+      const manualBtn = tree.root.findByProps({
+        accessibilityLabel: 'Select Delivery Location Manually',
+      });
+      await act(async () => {
+        manualBtn.props.onPress();
+      });
+      expect(navigation.navigate).toHaveBeenCalledWith('Addresses');
+    } finally {
+      geolocationMod.getCurrentPosition = origGetCurrentPosition;
+      Object.defineProperty(RN.Platform, 'OS', {
+        value: origOS,
+        configurable: true,
+      });
+      await act(async () => {
+        tree?.unmount();
+      });
+    }
+  }, 15000);
+
+  test('Home preserves cached items on cold-start outage, hides Recommended For You, and performs single +1 cart add', async () => {
+    await setAsyncData('selected_delivery_address', {
+      isCurrentLocation: false,
+      label: 'Home',
+      city: 'Chennai',
+      line1: 'Adyar',
+    });
+    await setAsyncData('cached_home_products', [
+      {
+        id: 501,
+        name: 'Heritage Cold-Pressed Oil',
+        price: 349,
+        image: 'uploads/oil.png',
+      },
+    ]);
+    await setAsyncData('cached_home_categories', [
+      { id: 10, name: 'Groceries' },
+    ]);
+
+    jest.spyOn(mainService, 'fetchAllProducts').mockResolvedValue({
+      items: [],
+      totalPages: 1,
+      totalCount: 0,
+      currentPage: 1,
+      ok: false,
+    });
+    jest.spyOn(mainService, 'fetchCategories').mockResolvedValue([]);
+    jest.spyOn(mainService, 'fetchApiCart').mockResolvedValue([]);
+    const addCartSpy = jest
+      .spyOn(mainService, 'addToApiCart')
+      .mockResolvedValue(true);
+
+    const navigation = { navigate: jest.fn(), replace: jest.fn() };
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+
+    try {
+      await act(async () => {
+        tree = ReactTestRenderer.create(
+          <ThemeProvider>
+            <HomeScreen navigation={navigation} />
+          </ThemeProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const homeText = extractAllText(tree.root);
+      expect(homeText).toContain('Heritage Cold-Pressed Oil');
+      expect(homeText).not.toContain('Recommended For You');
+
+      const addBtn = tree.root.findByProps({
+        accessibilityLabel: 'Add Heritage Cold-Pressed Oil to cart',
+      });
+      await act(async () => {
+        await addBtn.props.onPress();
+        await Promise.resolve();
+      });
+
+      expect(addCartSpy).toHaveBeenCalledTimes(1);
+      expect(addCartSpy).toHaveBeenCalledWith(
+        501,
+        1,
+        expect.objectContaining({ name: 'Heritage Cold-Pressed Oil' }),
+      );
+      expect(extractAllText(tree.root)).toContain('View Cart →');
+
+      const viewCartBtn = tree.root.findByProps({
+        accessibilityLabel: 'View Cart from Home',
+      });
+      await act(async () => {
+        viewCartBtn.props.onPress();
+      });
+      expect(navigation.navigate).toHaveBeenCalledWith('Cart');
+    } finally {
+      await act(async () => {
+        tree?.unmount();
+      });
+    }
+  }, 15000);
+
+  test('BlurhashImage forwards dimensions to wrapper, buildImageUrl unpacks paths, and Profile/Category/Screens render cleanly', async () => {
+    expect(
+      buildImageUrl([{ ImagePath: '/uploads/tea.png' }], 'Tea', 'product'),
+    ).toBe('https://new-e-commerce-backend-xt4w.onrender.com/uploads/tea.png');
+    expect(buildImageUrl('shoe.jpg', 'Shoe', 'product')).toBe(
+      'https://new-e-commerce-backend-xt4w.onrender.com/images/shoe.jpg',
+    );
+    expect(
+      buildImageUrl(
+        '/uploads/images/1797255953688-05dca72aa8ba9642b3481ad698f462ce.jpg',
+        'Fresh Chicken',
+        'product',
+        'Meat',
+      ),
+    ).toBe(
+      'https://new-e-commerce-backend-xt4w.onrender.com/uploads/images/1797255953688-05dca72aa8ba9642b3481ad698f462ce.jpg',
+    );
+
+    jest.spyOn(mainService, 'fetchCategories').mockResolvedValue([]);
+    jest.spyOn(mainService, 'fetchMyWishlist').mockResolvedValue([{ id: 1 }]);
+    jest.spyOn(mainService, 'fetchMyProfile').mockResolvedValue(null);
+    jest.spyOn(mainService, 'fetchApiCart').mockResolvedValue([]);
+    jest.spyOn(mainService, 'fetchProductsByCategory').mockResolvedValue([]);
+    jest.spyOn(axios, 'get').mockResolvedValue({ status: 200, data: [] } as any);
+
+    const navigation = { navigate: jest.fn(), goBack: jest.fn(), canGoBack: () => true };
+    let blurTree!: ReactTestRenderer.ReactTestRenderer;
+    let screensTree!: ReactTestRenderer.ReactTestRenderer;
+
+    try {
+      await act(async () => {
+        blurTree = ReactTestRenderer.create(
+          <BlurhashImage
+            category="Fresh Chicken"
+            source={{
+              uri: 'https://new-e-commerce-backend-xt4w.onrender.com/uploads/images/missing.jpg',
+            }}
+            style={{ width: '100%', height: '100%', borderRadius: 12 }}
+          />,
+        );
+      });
+      const outerView = blurTree.root.findAllByType(RN.View)[0];
+      const flatOuter = RN.StyleSheet.flatten(outerView.props.style);
+      expect(flatOuter.width).toBe('100%');
+      expect(flatOuter.height).toBe('100%');
+      expect(flatOuter.borderRadius).toBe(12);
+
+      // Simulate server 404 -> BlurhashImage auto-upgrades to verified Chicken fallback photo
+      const imgNode = blurTree.root.findByType(RN.Image);
+      await act(async () => {
+        imgNode.props.onError?.({});
+      });
+      const recoveredImg = blurTree.root.findByType(RN.Image);
+      expect(recoveredImg.props.source.uri).toContain(
+        'photo-1587593810167-a84920ea0781',
+      );
+
+      await act(async () => {
+        RN.Dimensions.set({
+          window: { width: 820, height: 1180, scale: 2, fontScale: 1 },
+        });
+        screensTree = ReactTestRenderer.create(
+          <ThemeProvider>
+            <TabBarProvider>
+              <ProfileScreen navigation={navigation} />
+              <CategoryScreen />
+              <ContactUs />
+              <CouponsScreen />
+              <WalletScreen />
+            </TabBarProvider>
+          </ThemeProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const combined = extractAllText(screensTree.root);
+      expect(combined).toContain('Wishlist');
+      expect(combined).toContain('Explore Category');
+      expect(combined).toContain('How Can We Assist You?');
+      expect(combined).toContain('SVK MART PRIVILEGES');
+      expect(combined).toContain('SVK MART WALLET BALANCE');
+    } finally {
+      await act(async () => {
+        blurTree?.unmount();
+        screensTree?.unmount();
+      });
+    }
+  }, 15000);
+
+  test('Location reverse-geocode uses secondary fallback, multi/single product images normalize & cycle, and AttractiveProductCard morphs stepper cleanly', async () => {
+    const origFetch = (globalThis as any).fetch;
+    try {
+      // 1. BigDataCloud secondary geocoder fallback when Nominatim fails
+      (globalThis as any).fetch = jest
+        .fn()
+        .mockResolvedValueOnce({ ok: false, status: 503 })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            locality: 'T Nagar',
+            city: 'Chennai',
+            principalSubdivision: 'Tamil Nadu',
+            postcode: '600017',
+          }),
+        });
+
+      const coords = await fetchGpsPosition();
+      expect(coords).toBeTruthy();
+
+      const resolved = await reverseGeocodePlaceName(13.0418, 80.2341);
+      expect(resolved.city).toBe('Chennai');
+      expect(resolved.line1).toBe('T Nagar');
+      expect(resolved.pincode).toBe('600017');
+      expect(resolved.placeName).toContain('T Nagar');
+
+      // 2. Single and JSON-stringified multiple images preserve primary + gallery without duplicates
+      const singleGallery = mainService.extractImageGallery(
+        {
+          id: 10,
+          name: 'Tender Chicken Breast',
+          category: 'Meat',
+          image: '/uploads/images/cover.jpg',
+          images: null,
+        },
+        'product',
+      );
+      expect(singleGallery).toEqual([
+        'https://new-e-commerce-backend-xt4w.onrender.com/uploads/images/cover.jpg',
+      ]);
+
+      const multiGallery = mainService.extractImageGallery(
+        {
+          id: 11,
+          name: 'Fresh Chicken',
+          category: 'Meat',
+          image: '/uploads/images/main.jpg',
+          images: JSON.stringify([
+            '/uploads/images/main.jpg',
+            '/uploads/images/side-1.jpg',
+            '/uploads/images/side 2.jpg',
+          ]),
+        },
+        'product',
+      );
+      expect(multiGallery).toEqual([
+        'https://new-e-commerce-backend-xt4w.onrender.com/uploads/images/main.jpg',
+        'https://new-e-commerce-backend-xt4w.onrender.com/uploads/images/side-1.jpg',
+        'https://new-e-commerce-backend-xt4w.onrender.com/uploads/images/side%202.jpg',
+      ]);
+
+      expect(
+        buildImageGallery(
+          ['/uploads/a.jpg', '["/uploads/b.jpg"]'],
+          'Item',
+          'product',
+          'Meat',
+        ),
+      ).toHaveLength(2);
+
+      // 3. AttractiveProductCard renders multi-image badge, cycles photos, and morphs to stepper when cartQuantity > 0
+      const onInc = jest.fn();
+      const onDec = jest.fn();
+      let cardTree!: ReactTestRenderer.ReactTestRenderer;
+      await act(async () => {
+        cardTree = ReactTestRenderer.create(
+          <ThemeProvider>
+            <AttractiveProductCard
+              id={22}
+              title="Fresh Chicken Pack"
+              price={280}
+              category="Meat"
+              imageUrl={multiGallery[0]}
+              images={multiGallery}
+              cartQuantity={2}
+              onIncrement={onInc}
+              onDecrement={onDec}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      expect(extractAllText(cardTree.root)).toContain('1/3');
+      const nextPhotoBtn = cardTree.root.findByProps({
+        accessibilityLabel: 'Next photo for Fresh Chicken Pack (1 of 3)',
+      });
+      await act(async () => {
+        nextPhotoBtn.props.onPress();
+      });
+      expect(extractAllText(cardTree.root)).toContain('2/3');
+
+      const thumb3Btn = cardTree.root.findByProps({
+        accessibilityLabel: 'Preview photo 3 for Fresh Chicken Pack',
+      });
+      await act(async () => {
+        thumb3Btn.props.onPress();
+      });
+      expect(extractAllText(cardTree.root)).toContain('3/3');
+
+      const decBtn = cardTree.root.findByProps({
+        accessibilityLabel: 'Decrease quantity of Fresh Chicken Pack',
+      });
+      const incBtn = cardTree.root.findByProps({
+        accessibilityLabel: 'Add Fresh Chicken Pack to cart',
+      });
+      await act(async () => {
+        incBtn.props.onPress();
+        decBtn.props.onPress();
+      });
+      expect(onInc).toHaveBeenCalledTimes(1);
+      expect(onDec).toHaveBeenCalledTimes(1);
+
+      // 4. AnimatedCarousel + ApiProductDetailModal render multi-image gallery & arrow navigation cleanly
+      let modalTree!: ReactTestRenderer.ReactTestRenderer;
+      await act(async () => {
+        modalTree = ReactTestRenderer.create(
+          <ThemeProvider>
+            <ApiProductDetailModal
+              visible={true}
+              onClose={jest.fn()}
+              productDetail={{
+                id: 11,
+                name: 'Fresh Chicken',
+                category: 'Meat',
+                price: 280,
+                image: multiGallery[0],
+                images: multiGallery,
+                stock_in_hand: 10,
+                product_type: 'simple',
+                variants: [],
+              }}
+              qty={1}
+              onAdd={jest.fn()}
+              onIncrease={jest.fn()}
+              onDecrease={jest.fn()}
+            />
+          </ThemeProvider>,
+        );
+      });
+      expect(extractAllText(modalTree.root)).toContain('Fresh Chicken');
+      expect(extractAllText(modalTree.root)).toContain('1 / 3');
+      expect(
+        modalTree.root.findAllByType(AnimatedCarousel).length,
+      ).toBeGreaterThanOrEqual(1);
+
+      const nextModalPhotoBtn = modalTree.root.findByProps({
+        accessibilityLabel: 'Next product photo',
+      });
+      await act(async () => {
+        nextModalPhotoBtn.props.onPress();
+      });
+      expect(extractAllText(modalTree.root)).toContain('2 / 3');
+
+      // 5. Category images render in both Home Explore Categories and CategoryScreen Sidebar/Banner
+      const liveCatUrl =
+        'https://new-e-commerce-backend-xt4w.onrender.com/uploads/images/1797271607222-cbde7962f606763f4ffe2ff1b5f509e9.png';
+      jest.spyOn(mainService, 'fetchCategories').mockResolvedValue([
+        {
+          id: 2,
+          name: 'Fruits',
+          image: liveCatUrl,
+          status: true,
+        },
+      ]);
+      jest.spyOn(mainService, 'fetchProductsByCategory').mockResolvedValue([]);
+      jest.spyOn(mainService, 'fetchMyWishlist').mockResolvedValue([]);
+      jest.spyOn(mainService, 'fetchApiCart').mockResolvedValue([]);
+
+      let catScreenTree!: ReactTestRenderer.ReactTestRenderer;
+      await act(async () => {
+        catScreenTree = ReactTestRenderer.create(
+          <ThemeProvider>
+            <TabBarProvider>
+              <CategoryScreen />
+            </TabBarProvider>
+          </ThemeProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const catImages = catScreenTree.root
+        .findAllByType(RN.Image)
+        .map(img => img.props.source?.uri);
+      expect(catImages).toContain(liveCatUrl);
+
+      await act(async () => {
+        cardTree?.unmount();
+        modalTree?.unmount();
+        catScreenTree?.unmount();
+      });
+    } finally {
+      (globalThis as any).fetch = origFetch;
     }
   }, 15000);
 });

@@ -5,14 +5,17 @@ import {
   ScrollView,
   StatusBar,
   TouchableOpacity,
-  Image,
   StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getData } from '../../../shared/services/main-service';
+import { emitCartUpdate, getData } from '../../../shared/services/main-service';
 import { setAsyncData } from '../../../shared/utils/storage';
 import Toast from 'react-native-root-toast';
-import { buildImageUrl } from '../../../shared/utils/imageHelper';
+import {
+  buildImageUrl,
+  getFallbackImage,
+} from '../../../shared/utils/imageHelper';
+import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
 import { MovingBackground } from '../../elements/MovingBackground';
@@ -20,6 +23,8 @@ import AppHeader from '../../elements/AppHeader';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import {
   FadeInSlideView,
+  PulseAuraDot,
+  ScalePressable,
   ShimmerButton,
 } from '../../../design-system/components/AnimatedPrimitives';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
@@ -162,7 +167,18 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
         oi.Products?.ProductImages?.[0]?.ImagePath ||
         '',
     }));
+    const cartNormalized = cart.map((ri: any) => ({
+      id: Number(ri.id),
+      product_id: Number(ri.id),
+      name: ri.name,
+      title: ri.name,
+      price: parseFloat(String(ri.points ?? 0)) || 0,
+      quantity: Number(ri.quantity || 1),
+      image: buildImageUrl(ri.image, ri.name, 'product'),
+    }));
     await setAsyncData('cart_items', cart as any);
+    await setAsyncData('cart', cartNormalized as any);
+    emitCartUpdate(cartNormalized);
     Toast.show('Items added to cart', { duration: Toast.durations.SHORT });
     navigation.navigate('Cart');
   };
@@ -252,7 +268,10 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
               <SvkIcon name={cfg.icon} size={24} color="#050816" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.bannerTitle}>{cfg.label}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <PulseAuraDot size={6} color={cfg.tile} />
+                <Text style={s.bannerTitle}>{cfg.label}</Text>
+              </View>
               <Text style={s.bannerSub}>
                 {itemCount} item{itemCount > 1 ? 's' : ''} · paid via{' '}
                 {paymentMethod}
@@ -307,10 +326,12 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
                     ]}
                   >
                     {img ? (
-                      <Image
+                      <BlurhashImage
+                        category={name}
+                        fallbackUri={getFallbackImage(name, 'product')}
                         source={{ uri: img }}
                         style={s.itemImg}
-                        resizeMode="contain"
+                        resizeMode="cover"
                       />
                     ) : (
                       <Text
@@ -493,40 +514,68 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
         )}
 
         <View style={s.actionRow}>
-          <TouchableOpacity
-            style={[
-              s.secondaryBtn,
-              {
-                backgroundColor: tokens.surface.glassStrong,
-                borderColor: tokens.surface.glassBorder,
-              },
-            ]}
-            activeOpacity={0.85}
+          <ScalePressable
+            style={{ flex: 1 }}
             onPress={() =>
               Toast.show('Invoice download coming soon', {
                 duration: Toast.durations.SHORT,
               })
             }
           >
-            <Text style={[s.secondaryText, { color: tokens.content.primary }]}>
-              Invoice
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              s.secondaryBtn,
-              {
-                backgroundColor: tokens.surface.glassStrong,
-                borderColor: tokens.surface.glassBorder,
-              },
-            ]}
-            activeOpacity={0.85}
+            <View
+              style={[
+                s.secondaryBtn,
+                {
+                  backgroundColor: tokens.surface.glassStrong,
+                  borderColor: tokens.surface.glassBorder,
+                },
+              ]}
+            >
+              <Text style={[s.secondaryText, { color: tokens.content.primary }]}>
+                Invoice
+              </Text>
+            </View>
+          </ScalePressable>
+          <ScalePressable
+            style={{ flex: 1 }}
+            onPress={() =>
+              navigation.navigate('OrderTracking', {
+                orderNumber: order.invoice_no ?? order.OrderNumber ?? orderId,
+              })
+            }
+          >
+            <View
+              style={[
+                s.secondaryBtn,
+                {
+                  backgroundColor: tokens.brand.primarySoft,
+                  borderColor: tokens.brand.primary,
+                },
+              ]}
+            >
+              <Text style={[s.secondaryText, { color: tokens.brand.primary }]}>
+                Track Order
+              </Text>
+            </View>
+          </ScalePressable>
+          <ScalePressable
+            style={{ flex: 1 }}
             onPress={() => navigation.navigate('ContactUs')}
           >
-            <Text style={[s.secondaryText, { color: tokens.content.primary }]}>
-              Need help?
-            </Text>
-          </TouchableOpacity>
+            <View
+              style={[
+                s.secondaryBtn,
+                {
+                  backgroundColor: tokens.surface.glassStrong,
+                  borderColor: tokens.surface.glassBorder,
+                },
+              ]}
+            >
+              <Text style={[s.secondaryText, { color: tokens.content.primary }]}>
+                Need help?
+              </Text>
+            </View>
+          </ScalePressable>
         </View>
 
         <ShimmerButton

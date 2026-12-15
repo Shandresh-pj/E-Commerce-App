@@ -54,7 +54,7 @@ export class AppErrorBoundary extends React.Component<
             <Text style={ebStyles.title}>Something went wrong</Text>
             <Text style={ebStyles.subtitle}>
               An unexpected display issue occurred. Tap below to restore SVK
-              E-COM.
+              MART.
             </Text>
             <TouchableOpacity
               style={ebStyles.button}

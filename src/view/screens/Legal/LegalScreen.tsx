@@ -31,7 +31,7 @@ export const LegalScreen = ({ route }: any) => {
     { id: 'terms' as PolicyDoc, title: 'Terms & Conditions' },
     { id: 'refund' as PolicyDoc, title: 'Refund Policy' },
     { id: 'shipping' as PolicyDoc, title: 'Shipping Policy' },
-    { id: 'about' as PolicyDoc, title: 'About SVK E-COM' },
+    { id: 'about' as PolicyDoc, title: 'About SVK MART' },
   ];
 
   const renderContent = () => {
@@ -54,7 +54,7 @@ export const LegalScreen = ({ route }: any) => {
             >
               At{' '}
               <Text style={{ fontWeight: '700', color: tokens.content.gold }}>
-                SVK E-COM
+                SVK MART
               </Text>
               , safeguarding your privacy and personal data is our absolute
               commitment. We employ bank-grade encryption protocols and
@@ -104,7 +104,7 @@ export const LegalScreen = ({ route }: any) => {
             <Text
               style={[styles.paragraph, { color: tokens.content.secondary }]}
             >
-              Welcome to SVK E-COM. By accessing or purchasing through our
+              Welcome to SVK MART. By accessing or purchasing through our
               mobile application, you agree to be bound by these unified Terms
               and Conditions.
             </Text>
@@ -128,7 +128,7 @@ export const LegalScreen = ({ route }: any) => {
             <Text
               style={[styles.paragraph, { color: tokens.content.secondary }]}
             >
-              SVK E-COM reserves the right to verify order details prior to
+              SVK MART reserves the right to verify order details prior to
               dispatch. Prices and promotions are server-authoritative and
               subject to availability.
             </Text>
@@ -151,7 +151,7 @@ export const LegalScreen = ({ route }: any) => {
             <Text
               style={[styles.paragraph, { color: tokens.content.secondary }]}
             >
-              We want you to be 100% satisfied with your purchases on SVK E-COM.
+              We want you to be 100% satisfied with your purchases on SVK MART.
               We offer a hassle-free 7-day return policy for eligible products.
             </Text>
             <Text
@@ -185,7 +185,7 @@ export const LegalScreen = ({ route }: any) => {
             <Text
               style={[styles.paragraph, { color: tokens.content.secondary }]}
             >
-              SVK E-COM offers two shipping tiers: Express Delivery (2-3
+              SVK MART offers two shipping tiers: Express Delivery (2-3
               business days) and Standard Shipping (5-7 business days).
             </Text>
             <Text
@@ -226,7 +226,7 @@ export const LegalScreen = ({ route }: any) => {
                 { color: tokens.content.secondary, textAlign: 'center' },
               ]}
             >
-              SVK E-COM is an enterprise-grade customer platform built with
+              SVK MART is an enterprise-grade customer platform built with
               precision UX, thoughtful care, and secure cloud architecture.
             </Text>
             <LinearGradient

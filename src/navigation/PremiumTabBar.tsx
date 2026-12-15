@@ -23,6 +23,7 @@ import { useResponsive } from '../hooks/useResponsive';
 import { BRAND_COLORS } from '../design-system/tokens/colors';
 import { SvkIcon, SvkIconName } from '../design-system/icons/SvkIcon';
 import { getAsyncData } from '../shared/utils/storage';
+import { subscribeCartUpdates } from '../shared/services/main-service';
 
 interface TabMeta {
   label: string;
@@ -31,8 +32,8 @@ interface TabMeta {
 
 const TAB_CONFIG: Record<string, TabMeta> = {
   HomeTab: { label: 'Home', icon: 'home' },
-  ProductList: { label: 'Catalog', icon: 'categories' },
-  WishList: { label: 'Wishlist', icon: 'wishlist' },
+  ProductList: { label: 'Category', icon: 'categories' },
+  MyOrders: { label: 'Orders', icon: 'bag' },
   Cart: { label: 'Cart', icon: 'cart' },
   AccountTab: { label: 'Profile', icon: 'profile' },
 };
@@ -62,20 +63,25 @@ export const PremiumTabBar: React.FC<BottomTabBarProps> = ({
   }, []);
 
   useEffect(() => {
+    const syncTotal = (items: any) => {
+      if (!isMountedRef.current) return;
+      if (Array.isArray(items)) {
+        const total = items.reduce(
+          (sum, item) => sum + Math.max(1, Number(item?.quantity || 1)),
+          0,
+        );
+        setCartCount(total);
+      } else {
+        setCartCount(0);
+      }
+    };
+
     getAsyncData('cart')
-      .then(items => {
-        if (!isMountedRef.current) return;
-        if (Array.isArray(items)) {
-          const total = items.reduce(
-            (sum, item) => sum + Math.max(1, Number(item?.quantity || 1)),
-            0,
-          );
-          setCartCount(total);
-        } else {
-          setCartCount(0);
-        }
-      })
+      .then(syncTotal)
       .catch(() => {});
+
+    const unsubscribe = subscribeCartUpdates(syncTotal);
+    return unsubscribe;
   }, [state.index]);
 
   const visibleRoutes = state.routes.filter(r => TAB_CONFIG[r.name]);
@@ -151,6 +157,7 @@ export const PremiumTabBar: React.FC<BottomTabBarProps> = ({
 
   return (
     <View
+      pointerEvents="box-none"
       style={[
         styles.outerWrapper,
         { paddingBottom: Math.max(insets.bottom, 12) },
@@ -302,6 +309,26 @@ function TabButton({
   const pressScale = useSharedValue(1);
   const liftY = useSharedValue(isFocused ? -1.5 : 0);
   const iconScale = useSharedValue(isFocused ? 1.1 : 1);
+  const badgeScale = useSharedValue(badgeCount > 0 ? 1 : 0.7);
+  const prevBadgeRef = useRef(badgeCount);
+
+  useEffect(() => {
+    if (badgeCount > prevBadgeRef.current && !reduceMotion) {
+      badgeScale.value = withSequence(
+        withTiming(1.32, { duration: 130, easing: Easing.out(Easing.cubic) }),
+        withSpring(1, { damping: 11, stiffness: 280 }),
+      );
+    } else if (badgeCount > 0) {
+      badgeScale.value = withSpring(1, { damping: 14, stiffness: 240 });
+    } else {
+      badgeScale.value = 0.7;
+    }
+    prevBadgeRef.current = badgeCount;
+  }, [badgeCount, badgeScale, reduceMotion]);
+
+  const badgeAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: badgeScale.value }],
+  }));
 
   useEffect(() => {
     if (reduceMotion) {
@@ -378,13 +405,12 @@ function TabButton({
             focused={isFocused}
           />
           {badgeCount > 0 && (
-            <View
+            <Animated.View
               style={[
                 styles.badgeBubble,
+                badgeAnimatedStyle,
                 {
-                  backgroundColor: isFocused
-                    ? tokens.brand.rose
-                    : tokens.brand.rose,
+                  backgroundColor: tokens.brand.rose,
                   borderColor: isDark
                     ? BRAND_COLORS.navySurface
                     : BRAND_COLORS.white,
@@ -394,7 +420,7 @@ function TabButton({
               <Text style={styles.badgeText}>
                 {badgeCount > 99 ? '99+' : badgeCount}
               </Text>
-            </View>
+            </Animated.View>
           )}
         </View>
 

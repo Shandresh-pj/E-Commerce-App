@@ -21,7 +21,10 @@ import { ThemeTogglePill } from '../../../design-system/components/AnimatedPrimi
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { getData } from '../../../shared/services/main-service';
-import { reverseGeocodePlaceName } from '../../../shared/utils/locationService';
+import {
+  fetchGpsPosition,
+  reverseGeocodePlaceName,
+} from '../../../shared/utils/locationService';
 import Geolocation from '@react-native-community/geolocation';
 
 const MapScreen = () => {
@@ -249,44 +252,54 @@ const MapScreen = () => {
     }
   };
 
-  // Fetch GPS coordinates
+  // Fetch live high-accuracy GPS coordinates
   useEffect(() => {
+    let active = true;
     const fetchInitialLocation = async () => {
       try {
-        Geolocation.getCurrentPosition(
-          position => {
-            const { latitude, longitude, accuracy, speed, altitude } =
-              position.coords;
-            setStats({
-              latitude,
-              longitude,
-              accuracy: accuracy ?? 0,
-              speed: speed ?? 0,
-              altitude: altitude ?? 0,
-              provider: 'geolocation',
-            });
-          },
-          error => {
-            console.warn('getCurrentPosition error:', error);
-            // Fallback coordinates
-            setStats({
-              latitude: 12.9716,
-              longitude: 77.5946,
-              accuracy: 8.5,
-              speed: 0,
-              altitude: 920,
-              provider: 'fallback',
-            });
-          },
-          { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
-        );
-      } catch (error) {
-        console.warn('Error fetching initial location on mount:', error);
+        const coords = await fetchGpsPosition();
+        if (!active) return;
+        setStats(prev => ({
+          ...prev,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracy: coords.accuracy ?? prev.accuracy,
+          provider: 'gps-refined',
+        }));
+      } catch {
+        // Fallback single read without fabricating unrelated default coordinates
+        try {
+          Geolocation.getCurrentPosition(
+            position => {
+              if (!active) return;
+              const { latitude, longitude, accuracy, speed, altitude } =
+                position.coords;
+              setStats({
+                latitude,
+                longitude,
+                accuracy: accuracy ?? 0,
+                speed: speed ?? 0,
+                altitude: altitude ?? 0,
+                provider: 'geolocation',
+              });
+            },
+            error => {
+              if (__DEV__) {
+                console.warn('getCurrentPosition error:', error);
+              }
+              if (active) {
+                setPlaceName('Unable to detect current GPS location');
+              }
+            },
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 5000 },
+          );
+        } catch {}
       }
     };
     fetchInitialLocation();
 
     return () => {
+      active = false;
       if (watchIdRef.current !== null) {
         Geolocation.clearWatch(watchIdRef.current);
       }

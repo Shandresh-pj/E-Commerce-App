@@ -50,11 +50,13 @@ class LocationEnablerModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun showLocationSettings(promise: Promise) {
         val activity = reactContext.currentActivity
-        if (activity == null) {
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
             promise.reject("no_activity", "Activity is not available")
             return
         }
 
+        // Settle any prior unsettled promise so concurrent calls never leak or stall
+        mPromise?.reject("superseded", "Location settings request superseded")
         mPromise = promise
 
         val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10000)
@@ -69,20 +71,25 @@ class LocationEnablerModule(private val reactContext: ReactApplicationContext) :
         val task: Task<LocationSettingsResponse> = client.checkLocationSettings(builder.build())
 
         task.addOnSuccessListener {
-            promise.resolve("already-enabled")
+            mPromise?.resolve("already-enabled")
             mPromise = null
         }
 
         task.addOnFailureListener { exception ->
             if (exception is ResolvableApiException) {
-                try {
-                    exception.startResolutionForResult(activity, REQUEST_CHECK_SETTINGS)
-                } catch (sendEx: IntentSender.SendIntentException) {
-                    promise.reject("send_intent_error", sendEx.message)
-                    mPromise = null
+                activity.runOnUiThread {
+                    try {
+                        exception.startResolutionForResult(activity, REQUEST_CHECK_SETTINGS)
+                    } catch (sendEx: IntentSender.SendIntentException) {
+                        mPromise?.reject("send_intent_error", sendEx.message)
+                        mPromise = null
+                    } catch (runtimeEx: Exception) {
+                        mPromise?.reject("resolution_error", runtimeEx.message)
+                        mPromise = null
+                    }
                 }
             } else {
-                promise.reject("settings_unavailable", exception.message)
+                mPromise?.reject("settings_unavailable", exception.message)
                 mPromise = null
             }
         }

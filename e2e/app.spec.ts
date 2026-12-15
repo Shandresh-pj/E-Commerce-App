@@ -18,7 +18,7 @@ test.describe('E-Commerce App E2E Flow', () => {
 
   test('should verify categories listing', async ({ page }: { page: any }) => {
     await page.goto('/categories');
-    const categoryHeader = page.locator('text=Categories');
+    const categoryHeader = page.locator('text=Category');
     await expect(categoryHeader).toBeDefined();
   });
 });

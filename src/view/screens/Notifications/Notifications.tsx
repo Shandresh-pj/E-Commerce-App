@@ -14,7 +14,11 @@ import { useResponsive } from '../../../hooks/useResponsive';
 import { MovingBackground } from '../../elements/MovingBackground';
 import AppHeader from '../../elements/AppHeader';
 import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
-import { FadeInSlideView } from '../../../design-system/components/AnimatedPrimitives';
+import {
+  FadeInSlideView,
+  PulseAuraDot,
+  ScalePressable,
+} from '../../../design-system/components/AnimatedPrimitives';
 
 type Notif = {
   id: string;
@@ -164,8 +168,10 @@ const NotificationsScreen = () => {
                   ]}
                 >
                   {rows.map((n, i) => (
-                    <TouchableOpacity
+                    <ScalePressable
                       key={n.id}
+                      scaleTo={0.985}
+                      onPress={() => open(n)}
                       style={[
                         s.row,
                         i < rows.length - 1 && {
@@ -173,8 +179,6 @@ const NotificationsScreen = () => {
                           borderBottomColor: tokens.border.subtle,
                         },
                       ]}
-                      activeOpacity={0.8}
-                      onPress={() => open(n)}
                     >
                       <View
                         style={[
@@ -227,14 +231,9 @@ const NotificationsScreen = () => {
                         </Text>
                       </View>
                       {n.unread && (
-                        <View
-                          style={[
-                            s.unreadDot,
-                            { backgroundColor: tokens.brand.primary },
-                          ]}
-                        />
+                        <PulseAuraDot size={8} color={tokens.brand.primary} />
                       )}
-                    </TouchableOpacity>
+                    </ScalePressable>
                   ))}
                 </View>
               </FadeInSlideView>

@@ -195,16 +195,28 @@ export function AnimatedCarousel<T>({
     onIndexChange?.(bounded);
   };
 
+  const prevControlledIndexRef = useRef<number | undefined>(controlledIndex);
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
+
   useEffect(() => {
-    if (controlledIndex === undefined || controlledIndex === activeIndex)
+    if (controlledIndex === undefined) {
+      prevControlledIndexRef.current = undefined;
       return;
+    }
+    if (controlledIndex === prevControlledIndexRef.current) {
+      return;
+    }
+    prevControlledIndexRef.current = controlledIndex;
     const bounded = Math.max(0, Math.min(controlledIndex, data.length - 1));
     scrollRef.current?.scrollTo({
       x: bounded * snapInterval,
       animated: true,
     });
-    setActiveIndex(bounded);
-  }, [controlledIndex, activeIndex, data.length, snapInterval]);
+    if (bounded !== activeIndexRef.current) {
+      setActiveIndex(bounded);
+    }
+  }, [controlledIndex, data.length, snapInterval]);
 
   useEffect(() => {
     if (!autoPlay || data.length <= 1) return;
@@ -237,14 +249,26 @@ export function AnimatedCarousel<T>({
 
   const activeColor = indicatorColor || tokens.brand.accent;
 
+  const commitOffsetIndex = (offsetX: number) => {
+    const idx = Math.round(offsetX / snapInterval);
+    const bounded = Math.max(0, Math.min(idx, data.length - 1));
+    if (bounded !== activeIndexRef.current) {
+      setActiveIndex(bounded);
+      onIndexChange?.(bounded);
+    }
+  };
+
   return (
-    <View style={style}>
+    <View style={[{ width: safeWidth }, style]}>
       <Animated.ScrollView
         ref={scrollRef}
         horizontal
+        pagingEnabled={itemGap === 0}
+        nestedScrollEnabled
+        removeClippedSubviews={false}
         showsHorizontalScrollIndicator={false}
         decelerationRate="fast"
-        snapToInterval={snapInterval}
+        snapToInterval={itemGap === 0 ? undefined : snapInterval}
         snapToAlignment="start"
         disableIntervalMomentum
         scrollEventThrottle={16}
@@ -252,16 +276,18 @@ export function AnimatedCarousel<T>({
         onScrollBeginDrag={() => {
           isDraggingRef.current = true;
         }}
-        onScrollEndDrag={() => {
+        onScrollEndDrag={e => {
           isDraggingRef.current = false;
+          const vx = Math.abs(e.nativeEvent.velocity?.x ?? 0);
+          if (vx < 0.05) {
+            commitOffsetIndex(e.nativeEvent.contentOffset.x);
+          }
         }}
         onMomentumScrollEnd={e => {
           isDraggingRef.current = false;
-          const idx = Math.round(e.nativeEvent.contentOffset.x / snapInterval);
-          const bounded = Math.max(0, Math.min(idx, data.length - 1));
-          setActiveIndex(bounded);
-          onIndexChange?.(bounded);
+          commitOffsetIndex(e.nativeEvent.contentOffset.x);
         }}
+        style={{ width: safeWidth, flexGrow: 0 }}
         contentContainerStyle={contentContainerStyle}
       >
         {data.map((item, idx) => (

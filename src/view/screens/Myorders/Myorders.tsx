@@ -1,14 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
   FlatList,
+  RefreshControl,
   StatusBar,
   TouchableOpacity,
   StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getData } from '../../../shared/services/main-service';
+import { useFocusEffect } from '@react-navigation/native';
+import {
+  emitCartUpdate,
+  getData,
+} from '../../../shared/services/main-service';
 import { setAsyncData } from '../../../shared/utils/storage';
 import Toast from 'react-native-root-toast';
 import { useTheme } from '../../../shared/context/ThemeContext';
@@ -179,6 +184,61 @@ const OrderCard = ({ item, index, onView, onReorder }: any) => {
               </Text>
             </View>
           </View>
+
+          {/* Animated 3-Step Order Progress Strip */}
+          {cfg.label !== 'Cancelled' ? (
+            <View style={s.miniTimeline}>
+              {[
+                { label: 'Placed', done: true },
+                {
+                  label: 'Packing',
+                  done: cfg.label === 'Processing' || cfg.label === 'Delivered',
+                },
+                { label: 'Delivered', done: cfg.label === 'Delivered' },
+              ].map((step, sIdx) => (
+                <React.Fragment key={step.label}>
+                  <View style={s.miniStepNode}>
+                    <View
+                      style={[
+                        s.miniStepDot,
+                        {
+                          backgroundColor: step.done
+                            ? cfg.color
+                            : tokens.border.subtle,
+                        },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        s.miniStepText,
+                        {
+                          color: step.done
+                            ? tokens.content.primary
+                            : tokens.content.tertiary,
+                        },
+                      ]}
+                    >
+                      {step.label}
+                    </Text>
+                  </View>
+                  {sIdx < 2 && (
+                    <View
+                      style={[
+                        s.miniStepLine,
+                        {
+                          backgroundColor:
+                            (sIdx === 0 && (cfg.label === 'Processing' || cfg.label === 'Delivered')) ||
+                            (sIdx === 1 && cfg.label === 'Delivered')
+                              ? cfg.color
+                              : tokens.border.subtle,
+                        },
+                      ]}
+                    />
+                  )}
+                </React.Fragment>
+              ))}
+            </View>
+          ) : null}
         </View>
 
         <View
@@ -224,16 +284,13 @@ const MyOrdersScreen = ({ navigation }: any) => {
   const [activeFilter, setActiveFilter] = useState('All');
   const [myOrders, setMyOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const filters = ['All', 'Processing', 'Delivered', 'Cancelled'];
 
-  useEffect(() => {
-    fetchMyOrders();
-  }, []);
-
-  const fetchMyOrders = async () => {
+  const fetchMyOrders = useCallback(async (isPull = false) => {
     try {
-      setLoading(true);
+      if (!isPull) setLoading(true);
       const response = await getData('/orders');
       if (response && response.status) {
         const data = response.data?.data ?? response.data ?? [];
@@ -245,8 +302,26 @@ const MyOrdersScreen = ({ navigation }: any) => {
       }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchMyOrders();
+  }, [fetchMyOrders]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchMyOrders(true);
+    }, [fetchMyOrders]),
+  );
+
+  const deliveredCount = myOrders.filter(
+    o => getStatusConfig(o).label === 'Delivered',
+  ).length;
+  const activeCount = myOrders.filter(
+    o => getStatusConfig(o).label === 'Processing',
+  ).length;
 
   const filtered =
     activeFilter === 'All'
@@ -266,12 +341,55 @@ const MyOrdersScreen = ({ navigation }: any) => {
 
       <AppHeader
         title="My Orders"
+        subtitle="Live order status & instant reorder"
         right={
           <View style={[s.countBadge, { backgroundColor: tokens.brand.gold }]}>
             <Text style={s.countText}>{myOrders.length}</Text>
           </View>
         }
       />
+
+      {/* Order Summary Strip */}
+      {myOrders.length > 0 && (
+        <FadeInSlideView
+          delay={25}
+          style={[
+            s.summaryStrip,
+            {
+              paddingHorizontal: contentPadding,
+              maxWidth: maxContentWidth,
+              alignSelf: 'center',
+              width: '100%',
+            },
+          ]}
+        >
+          {[
+            { label: 'Total', value: myOrders.length, accent: tokens.brand.primary },
+            { label: 'Delivered', value: deliveredCount, accent: '#10B981' },
+            { label: 'Active', value: activeCount, accent: '#F59E0B' },
+          ].map(stat => (
+            <View
+              key={stat.label}
+              style={[
+                s.summaryBox,
+                {
+                  backgroundColor: tokens.surface.glassStrong,
+                  borderColor: tokens.surface.glassBorder,
+                },
+              ]}
+            >
+              <Text style={[s.summaryNum, { color: stat.accent }]}>
+                {stat.value}
+              </Text>
+              <Text
+                style={[s.summaryLabel, { color: tokens.content.tertiary }]}
+              >
+                {stat.label}
+              </Text>
+            </View>
+          ))}
+        </FadeInSlideView>
+      )}
 
       {/* Filter Pills */}
       <FadeInSlideView
@@ -347,6 +465,17 @@ const MyOrdersScreen = ({ navigation }: any) => {
           columnWrapperStyle={isTablet ? { gap: 12 } : undefined}
           data={filtered}
           keyExtractor={(item, index) => String(item.id ?? item.Id ?? index)}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                fetchMyOrders(true);
+              }}
+              tintColor={tokens.brand.primary}
+              colors={[tokens.brand.primary, tokens.brand.gold]}
+            />
+          }
           renderItem={({ item, index }) => (
             <OrderCard
               item={item}
@@ -383,6 +512,17 @@ const MyOrdersScreen = ({ navigation }: any) => {
                     };
                   });
                   await setAsyncData('cart_items', reorderItems);
+                  const cartNormalized = reorderItems.map((ri: any) => ({
+                    id: Number(ri.id),
+                    product_id: Number(ri.id),
+                    name: ri.name,
+                    title: ri.name,
+                    price: parseFloat(String(ri.points ?? 0)) || 0,
+                    quantity: 1,
+                    image: ri.images?.[0] || '',
+                  }));
+                  await setAsyncData('cart', cartNormalized);
+                  emitCartUpdate(cartNormalized);
                   navigation?.navigate('PlaceOrder');
                 } catch {
                   if (__DEV__) {
@@ -399,7 +539,7 @@ const MyOrdersScreen = ({ navigation }: any) => {
             s.listContent,
             {
               paddingHorizontal: contentPadding,
-              paddingBottom: insets.bottom + 36,
+              paddingBottom: insets.bottom + 115,
               maxWidth: maxContentWidth,
               alignSelf: 'center',
               width: '100%',
@@ -488,6 +628,47 @@ const s = StyleSheet.create({
   },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 12, fontWeight: '800' },
+  miniTimeline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    paddingTop: 8,
+  },
+  miniStepNode: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  miniStepDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  miniStepText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  miniStepLine: {
+    flex: 1,
+    height: 2,
+    marginHorizontal: 6,
+    borderRadius: 1,
+  },
+  summaryStrip: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  summaryBox: {
+    flex: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  summaryNum: { fontSize: 16, fontWeight: '900' },
+  summaryLabel: { fontSize: 10.5, fontWeight: '700', marginTop: 1 },
   cardDivider: { height: 1, marginHorizontal: 16 },
   cardActions: { flexDirection: 'row', padding: 14, gap: 10 },
   btnView: {

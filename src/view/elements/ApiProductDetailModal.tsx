@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,13 +6,15 @@ import {
   ScrollView,
   Modal,
   Pressable,
-  Image,
   StyleSheet,
   useWindowDimensions,
   Share,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { toggleWishlist } from '../../shared/services/main-service';
+import {
+  extractImageGallery,
+  toggleWishlist,
+} from '../../shared/services/main-service';
 import Toast from 'react-native-root-toast';
 import {
   buildImageUrl,
@@ -164,6 +166,13 @@ const ApiProductDetailModal = ({
   const [wishLoading, setWishLoading] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
+  const lastProductIdRef = useRef<number | null>(null);
+  const firstVariantId =
+    productDetail?.product_type === 'variant' &&
+    Array.isArray(productDetail?.variants) &&
+    productDetail.variants.length > 0
+      ? productDetail.variants[0].Id
+      : null;
 
   const handleShare = async () => {
     if (!productDetail) return;
@@ -171,7 +180,7 @@ const ApiProductDetailModal = ({
       await Share.share({
         message: `Check out ${productDetail.name} for ₹${price.toFixed(
           2,
-        )} on SVK Store!`,
+        )} on SVK MART!`,
         title: productDetail.name,
       });
     } catch {
@@ -180,13 +189,13 @@ const ApiProductDetailModal = ({
   };
 
   useEffect(() => {
-    if (productDetail) {
-      setSelectedVariantId(
-        productDetail.product_type === 'variant' &&
-          productDetail.variants?.length > 0
-          ? productDetail.variants[0].Id
-          : null,
-      );
+    if (!visible) {
+      lastProductIdRef.current = null;
+      return;
+    }
+    if (productDetail && lastProductIdRef.current !== productDetail.id) {
+      lastProductIdRef.current = productDetail.id;
+      setSelectedVariantId(firstVariantId);
       setActiveImageIndex(0);
       setVideoPlaying(false);
       setVideoLoading(true);
@@ -194,46 +203,13 @@ const ApiProductDetailModal = ({
       setFailedImages({});
       setFullscreenImage(null);
     }
-  }, [productDetail]);
+  }, [visible, productDetail, firstVariantId]);
 
   if (!visible) return null;
 
   const images: string[] = (() => {
     if (!productDetail) return [];
-    const rawList: string[] = [];
-
-    if (productDetail.image && typeof productDetail.image === 'string') {
-      rawList.push(productDetail.image);
-    }
-    if (
-      productDetail.ImagePath &&
-      typeof productDetail.ImagePath === 'string'
-    ) {
-      rawList.push(productDetail.ImagePath);
-    }
-
-    if (
-      Array.isArray(productDetail.images) &&
-      productDetail.images.length > 0
-    ) {
-      productDetail.images.forEach((img: any) => {
-        const u =
-          typeof img === 'string'
-            ? img
-            : img?.ImagePath || img?.ImageName || img?.url;
-        if (u) rawList.push(u);
-      });
-    }
-
-    const nameStr = productDetail.name || productDetail.Name || '';
-    const uniqueRaw = Array.from(new Set(rawList.filter(Boolean)));
-    const resolved = uniqueRaw.map(u => buildImageUrl(u, nameStr, 'product'));
-    const fallback = getFallbackImage(nameStr, 'product');
-
-    if (resolved.length === 0) {
-      return [fallback];
-    }
-    return resolved;
+    return extractImageGallery(productDetail, 'product');
   })();
 
   const videoUri = productDetail?.video
@@ -458,77 +434,139 @@ const ApiProductDetailModal = ({
 
                   {/* Main Media Carousel */}
                   {mediaItems.length > 0 ? (
-                    <AnimatedCarousel
-                      data={mediaItems}
-                      itemWidth={W}
-                      itemGap={0}
-                      enable3D={true}
-                      activeIndex={activeImageIndex}
-                      showIndicators={mediaItems.length > 1}
-                      indicatorColor={tokens.brand.accent}
-                      keyExtractor={(_, idx) => String(idx)}
-                      onIndexChange={idx => {
-                        setActiveImageIndex(idx);
-                        if (mediaItems[idx]?.type !== 'video')
-                          setVideoPlaying(false);
-                      }}
-                      renderItem={({ item: mediaItem, index: idx }) =>
-                        mediaItem.type === 'image' ? (
-                          <TouchableOpacity
-                            activeOpacity={0.92}
-                            onPress={() =>
-                              setFullscreenImage(
-                                failedImages[idx]
-                                  ? getFallbackImage(
-                                      productDetail?.name,
-                                      'product',
-                                    )
-                                  : mediaItem.uri,
-                              )
-                            }
-                            style={{
-                              width: W,
-                              height: 250,
-                              justifyContent: 'center',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <BlurhashImage
-                              category={productDetail?.name}
-                              source={{
-                                uri: failedImages[idx]
-                                  ? getFallbackImage(
-                                      productDetail?.name,
-                                      'product',
-                                    )
-                                  : mediaItem.uri,
-                              }}
-                              style={{ width: W * 0.85, height: 230 }}
-                              resizeMode="contain"
-                              onError={() =>
-                                setFailedImages(prev => ({
-                                  ...prev,
-                                  [idx]: true,
-                                }))
+                    <View style={{ width: W, position: 'relative' }}>
+                      <AnimatedCarousel
+                        data={mediaItems}
+                        itemWidth={W}
+                        itemGap={0}
+                        enable3D={false}
+                        activeIndex={activeImageIndex}
+                        showIndicators={mediaItems.length > 1}
+                        indicatorColor={tokens.brand.accent}
+                        style={{ width: W }}
+                        keyExtractor={(_, idx) => `${idx}-${mediaItems.length}`}
+                        onIndexChange={idx => {
+                          setActiveImageIndex(idx);
+                          if (mediaItems[idx]?.type !== 'video')
+                            setVideoPlaying(false);
+                        }}
+                        renderItem={({ item: mediaItem, index: idx }) =>
+                          mediaItem.type === 'image' ? (
+                            <TouchableOpacity
+                              activeOpacity={0.92}
+                              onPress={() =>
+                                setFullscreenImage(
+                                  failedImages[idx]
+                                    ? getFallbackImage(
+                                        productDetail?.name,
+                                        'product',
+                                        productDetail?.category,
+                                      )
+                                    : mediaItem.uri,
+                                )
                               }
-                            />
-                          </TouchableOpacity>
-                        ) : (
-                          <View
-                            style={{
-                              width: W,
-                              height: 250,
-                              justifyContent: 'center',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <Text style={{ color: tokens.content.primary }}>
-                              Video Preview
+                              style={{
+                                width: W,
+                                height: 250,
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <BlurhashImage
+                                category={
+                                  productDetail?.category || productDetail?.name
+                                }
+                                fallbackUri={getFallbackImage(
+                                  productDetail?.name,
+                                  'product',
+                                  productDetail?.category,
+                                )}
+                                source={{
+                                  uri: failedImages[idx]
+                                    ? getFallbackImage(
+                                        productDetail?.name,
+                                        'product',
+                                        productDetail?.category,
+                                      )
+                                    : mediaItem.uri,
+                                }}
+                                style={{
+                                  width: W * 0.84,
+                                  height: 232,
+                                  borderRadius: 16,
+                                }}
+                                resizeMode="contain"
+                                onError={() =>
+                                  setFailedImages(prev => ({
+                                    ...prev,
+                                    [idx]: true,
+                                  }))
+                                }
+                              />
+                            </TouchableOpacity>
+                          ) : (
+                            <View
+                              style={{
+                                width: W,
+                                height: 250,
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Text style={{ color: tokens.content.primary }}>
+                                Video Preview
+                              </Text>
+                            </View>
+                          )
+                        }
+                      />
+
+                      {mediaItems.length > 1 && (
+                        <>
+                          <View style={s.galleryCounterPill}>
+                            <Text style={s.galleryCounterText}>
+                              {activeImageIndex + 1} / {mediaItems.length}
                             </Text>
                           </View>
-                        )
-                      }
-                    />
+                          {activeImageIndex > 0 && (
+                            <TouchableOpacity
+                              style={[s.galleryArrowBtn, s.galleryArrowLeft]}
+                              onPress={() =>
+                                setActiveImageIndex(prev => Math.max(0, prev - 1))
+                              }
+                              activeOpacity={0.8}
+                              accessibilityRole="button"
+                              accessibilityLabel="Previous product photo"
+                            >
+                              <SvkIcon
+                                name="back"
+                                size={16}
+                                color="#FFFFFF"
+                              />
+                            </TouchableOpacity>
+                          )}
+                          {activeImageIndex < mediaItems.length - 1 && (
+                            <TouchableOpacity
+                              style={[s.galleryArrowBtn, s.galleryArrowRight]}
+                              onPress={() =>
+                                setActiveImageIndex(prev =>
+                                  Math.min(mediaItems.length - 1, prev + 1),
+                                )
+                              }
+                              activeOpacity={0.8}
+                              accessibilityRole="button"
+                              accessibilityLabel="Next product photo"
+                            >
+                              <SvkIcon
+                                name="chevronRight"
+                                size={16}
+                                color="#FFFFFF"
+                              />
+                            </TouchableOpacity>
+                          )}
+                        </>
+                      )}
+                    </View>
                   ) : (
                     <View style={s.noImageBox}>
                       <Text style={s.bigLetter}>{letter}</Text>
@@ -561,17 +599,30 @@ const ApiProductDetailModal = ({
                             },
                           ]}
                         >
-                          <Image
+                          <BlurhashImage
+                            category={productDetail?.category || productDetail?.name}
+                            fallbackUri={getFallbackImage(
+                              productDetail?.name,
+                              'product',
+                              productDetail?.category,
+                            )}
                             source={{
                               uri: failedImages[idx]
                                 ? getFallbackImage(
                                     productDetail?.name,
                                     'product',
+                                    productDetail?.category,
                                   )
                                 : item.uri,
                             }}
                             style={s.thumbImg}
                             resizeMode="cover"
+                            onError={() =>
+                              setFailedImages(prev => ({
+                                ...prev,
+                                [idx]: true,
+                              }))
+                            }
                           />
                         </TouchableOpacity>
                       ))}
@@ -837,12 +888,19 @@ const ApiProductDetailModal = ({
                             ]}
                             onPress={() => onSelectRelated?.(rel.id)}
                           >
-                            <Image
+                            <BlurhashImage
+                              category={rel.category || rel.name}
+                              fallbackUri={getFallbackImage(
+                                rel.name,
+                                'product',
+                                rel.category,
+                              )}
                               source={{
                                 uri: buildImageUrl(
                                   rel.image,
                                   rel.name,
                                   'product',
+                                  rel.category,
                                 ),
                               }}
                               style={s.relatedImg}
@@ -999,7 +1057,13 @@ const ApiProductDetailModal = ({
             >
               <Text style={s.fullscreenCloseText}>✕ Close</Text>
             </TouchableOpacity>
-            <Image
+            <BlurhashImage
+              category={productDetail?.category || productDetail?.name}
+              fallbackUri={getFallbackImage(
+                productDetail?.name,
+                'product',
+                productDetail?.category,
+              )}
               source={{ uri: fullscreenImage }}
               style={{ width: windowW, height: windowW * 1.15 }}
               resizeMode="contain"
@@ -1056,10 +1120,43 @@ const s = StyleSheet.create({
   },
   imageSection: {
     position: 'relative',
-    height: 280,
+    width: '100%',
+    minHeight: 280,
+    paddingTop: 10,
+    paddingBottom: 14,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  galleryCounterPill: {
+    position: 'absolute',
+    right: 16,
+    bottom: 24,
+    backgroundColor: 'rgba(4, 8, 20, 0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  galleryCounterText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  galleryArrowBtn: {
+    position: 'absolute',
+    top: '44%',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(4, 8, 20, 0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  galleryArrowLeft: { left: 10 },
+  galleryArrowRight: { right: 10 },
   topActions: {
     position: 'absolute',
     left: 16,

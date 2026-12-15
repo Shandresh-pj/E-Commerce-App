@@ -12,7 +12,7 @@ const HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
   ...(Defaults.apis.api_key ? { API_KEY: String(Defaults.apis.api_key) } : {}),
 };
-const REQ_CONFIG = { headers: HEADERS, timeout: 15000 };
+const REQ_CONFIG = { headers: HEADERS, timeout: 25000 };
 
 async function getAuthorizedConfig() {
   const token = await getStoredAuthToken();

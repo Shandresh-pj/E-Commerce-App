@@ -13,7 +13,7 @@ import PremiumTabBar from './PremiumTabBar';
 
 import homeContainer from '../view/screens/home';
 import CategoryScreen from '../view/screens/Categories/CategoryScreen';
-import WishListContainer from '../view/screens/WishList';
+import myordersContainer from '../view/screens/Myorders';
 import CartContainer from '../view/screens/Cart';
 import ProfileContainer from '../view/screens/Account';
 
@@ -23,9 +23,15 @@ const TabSlideTransitionWrapper: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const isFocused = useIsFocused();
+  const hasMountedRef = React.useRef(false);
   const progress = useSharedValue(isFocused ? 1 : 0);
 
   useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      progress.value = isFocused ? 1 : 0;
+      return;
+    }
     let active = true;
     if (isFocused) {
       AccessibilityInfo.isReduceMotionEnabled()
@@ -37,7 +43,7 @@ const TabSlideTransitionWrapper: React.FC<{ children: React.ReactNode }> = ({
           }
           progress.value = 0;
           progress.value = withTiming(1, {
-            duration: 280,
+            duration: 240,
             easing: Easing.out(Easing.cubic),
           });
         })
@@ -75,7 +81,7 @@ const withTabSlide = <P extends object>(Component: React.ComponentType<P>) => {
 
 const AnimatedHomeTab = withTabSlide(homeContainer);
 const AnimatedCategoriesTab = withTabSlide(CategoryScreen);
-const AnimatedWishListTab = withTabSlide(WishListContainer);
+const AnimatedOrdersTab = withTabSlide(myordersContainer);
 const AnimatedCartTab = withTabSlide(CartContainer);
 const AnimatedAccountTab = withTabSlide(ProfileContainer);
 
@@ -84,6 +90,7 @@ const AnimatedTabBarWrapper = (props: any) => {
 
   return (
     <Animated.View
+      pointerEvents="box-none"
       style={{
         position: 'absolute',
         bottom: 0,
@@ -121,13 +128,13 @@ const HomeBottomTabNavigatorContent = () => {
       <Tab.Screen
         name="ProductList"
         component={AnimatedCategoriesTab}
-        options={{ tabBarLabel: 'Categories' }}
+        options={{ tabBarLabel: 'Category' }}
       />
 
       <Tab.Screen
-        name="WishList"
-        component={AnimatedWishListTab}
-        options={{ tabBarLabel: 'Wishlist' }}
+        name="MyOrders"
+        component={AnimatedOrdersTab}
+        options={{ tabBarLabel: 'Orders' }}
       />
 
       <Tab.Screen

@@ -400,17 +400,26 @@ const AddressScreen = () => {
   const reverseGeocode = async (lat: number, lng: number) => {
     if (!lat || !lng || (lat === 0 && lng === 0)) return;
     setIsGeocoding(true);
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
+      const controller =
+        typeof AbortController !== 'undefined' ? new AbortController() : null;
+      if (controller) {
+        timeoutId = setTimeout(() => controller.abort(), 5500);
+      }
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
+          lat,
+        )}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`,
         {
           headers: {
             'User-Agent': 'FutureBelieveECommerceApp/1.0',
             'Accept-Language': 'en',
           },
-        },
+          signal: controller?.signal,
+        } as RequestInit,
       );
-      const data = await response.json();
+      const data = response?.ok ? await response.json() : null;
       if (data && (data.address || data.display_name)) {
         const a = data.address || {};
         const houseNumber = a.house_number || a.building_number || '';
@@ -418,6 +427,7 @@ const AddressScreen = () => {
           a.road ||
           a.street ||
           a.neighbourhood ||
+          a.quarter ||
           a.suburb ||
           a.residential ||
           a.amenity ||
@@ -452,6 +462,30 @@ const AddressScreen = () => {
           pincode,
           displayName,
         });
+        return;
+      }
+
+      // Secondary geocode provider fallback when Nominatim returns empty/throttled
+      const bdcRes = await fetch(
+        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
+          lat,
+        )}&longitude=${encodeURIComponent(lng)}&localityLanguage=en`,
+      );
+      if (bdcRes?.ok) {
+        const bdc = await bdcRes.json();
+        const line1 = bdc?.locality || 'Current Location';
+        const city = bdc?.city || bdc?.principalSubdivision || 'City';
+        const state = bdc?.principalSubdivision || '';
+        const pincode = bdc?.postcode || '';
+        const displayName = [line1, city, state].filter(Boolean).join(', ');
+        setGeocodedAddress(displayName || 'Selected Map Location');
+        setGeocodedDetails({
+          line1,
+          city,
+          state,
+          pincode,
+          displayName: displayName || 'Selected Map Location',
+        });
       } else {
         setGeocodedAddress('Selected Map Location');
         setGeocodedDetails({
@@ -478,6 +512,7 @@ const AddressScreen = () => {
           },
       );
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       setIsGeocoding(false);
     }
   };
@@ -538,11 +573,22 @@ const AddressScreen = () => {
           Geolocation.clearWatch(watchIdRef.current);
           watchIdRef.current = null;
         }
+        let bestWatchAcc = result.coords.accuracy ?? Infinity;
         const watchId = Geolocation.watchPosition(
           position => {
-            const { latitude: wLat, longitude: wLng } = position.coords;
-            setCoords({ latitude: wLat, longitude: wLng });
-            saveCachedLocation(wLat, wLng);
+            const {
+              latitude: wLat,
+              longitude: wLng,
+              accuracy: wAcc,
+            } = position.coords;
+            const numAcc = typeof wAcc === 'number' ? wAcc : Infinity;
+            if (numAcc <= bestWatchAcc || numAcc <= 30) {
+              bestWatchAcc = numAcc;
+              setCoords({ latitude: wLat, longitude: wLng });
+              setMapCenter({ latitude: wLat, longitude: wLng });
+              saveCachedLocation(wLat, wLng);
+              reverseGeocode(wLat, wLng);
+            }
           },
           () => {
             if (__DEV__) {
@@ -551,9 +597,9 @@ const AddressScreen = () => {
           },
           {
             enableHighAccuracy: true,
-            distanceFilter: 5,
-            interval: 10000,
-            fastestInterval: 5000,
+            distanceFilter: 2,
+            interval: 5000,
+            fastestInterval: 2000,
           },
         );
         watchIdRef.current = watchId;

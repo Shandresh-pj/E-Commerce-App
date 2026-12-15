@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -14,6 +15,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Toast from 'react-native-root-toast';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
@@ -60,10 +70,12 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
   const insets = useSafeAreaInsets();
   const { isDark, tokens } = useTheme();
   const {
+    width,
     isTablet,
     isLandscape,
     isSmallPhone,
     formMaxWidth,
+    maxContentWidth,
     fs,
     contentPadding,
   } = useResponsive();
@@ -92,12 +104,64 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
   } | null>(null);
 
   const isMountedRef = useRef(true);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  const shieldFloatY = useSharedValue(0);
+  const auraPulse = useSharedValue(1);
+  const auraOpacity = useSharedValue(0.45);
+  const modeCardScale = useSharedValue(1);
+  const strengthAnim = useSharedValue(0);
+
   useEffect(() => {
     isMountedRef.current = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(reduced => {
+        if (!isMountedRef.current) return;
+        setReduceMotion(Boolean(reduced));
+        if (!reduced) {
+          shieldFloatY.value = withRepeat(
+            withSequence(
+              withTiming(-5, {
+                duration: 2100,
+                easing: Easing.inOut(Easing.sin),
+              }),
+              withTiming(0, {
+                duration: 2100,
+                easing: Easing.inOut(Easing.sin),
+              }),
+            ),
+            -1,
+            true,
+          );
+          auraPulse.value = withRepeat(
+            withSequence(
+              withTiming(1.16, {
+                duration: 1900,
+                easing: Easing.inOut(Easing.ease),
+              }),
+              withTiming(0.98, {
+                duration: 1900,
+                easing: Easing.inOut(Easing.ease),
+              }),
+            ),
+            -1,
+            true,
+          );
+          auraOpacity.value = withRepeat(
+            withSequence(
+              withTiming(0.8, { duration: 1900 }),
+              withTiming(0.32, { duration: 1900 }),
+            ),
+            -1,
+            true,
+          );
+        }
+      })
+      .catch(() => {});
     return () => {
       isMountedRef.current = false;
     };
-  }, []);
+  }, [auraOpacity, auraPulse, shieldFloatY]);
 
   useEffect(() => {
     setMode(initialMode);
@@ -176,7 +240,50 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
     setMode(nextMode);
     setError('');
     setSuccessInfo(null);
+    if (!reduceMotion) {
+      modeCardScale.value = withSequence(
+        withTiming(0.975, { duration: 90, easing: Easing.out(Easing.quad) }),
+        withSpring(1, { damping: 14, stiffness: 250 }),
+      );
+    }
   };
+
+  useEffect(() => {
+    const targetPct = !newPassword
+      ? 0
+      : newPassword.length < 6 || passedCount <= 1
+      ? 0.28
+      : passedCount === 2
+      ? 0.56
+      : passedCount === 3
+      ? 0.82
+      : 1;
+    if (reduceMotion) {
+      strengthAnim.value = targetPct;
+    } else {
+      strengthAnim.value = withSpring(targetPct, {
+        damping: 18,
+        stiffness: 210,
+      });
+    }
+  }, [newPassword, passedCount, reduceMotion, strengthAnim]);
+
+  const shieldFloatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: shieldFloatY.value }],
+  }));
+
+  const auraRingStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: auraPulse.value }],
+    opacity: auraOpacity.value,
+  }));
+
+  const cardMotionStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: modeCardScale.value }],
+  }));
+
+  const animatedBarStyle = useAnimatedStyle(() => ({
+    width: `${Math.round(strengthAnim.value * 100)}%`,
+  }));
 
   const handleRequestVerificationCode = async () => {
     Keyboard.dismiss();
@@ -329,9 +436,12 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
   const glassBg = tokens.surface.glassStrong;
   const glassBorder = tokens.surface.glassBorder;
   const inputBg = tokens.surface.muted;
-  const isTwoCol = isTablet || isLandscape;
+  const disabledEmailBg = isDark
+    ? 'rgba(255, 255, 255, 0.04)'
+    : 'rgba(15, 23, 42, 0.05)';
+  const isTwoCol = (isTablet || isLandscape) && width >= 680;
   const containerMaxWidth = isTwoCol
-    ? Math.min(formMaxWidth + 80, 560)
+    ? Math.min(maxContentWidth, 980)
     : formMaxWidth;
 
   return (
@@ -384,76 +494,163 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
             <ThemeTogglePill compact />
           </View>
 
-          {/* Luxury Shield Header */}
-          <FadeInSlideView
-            delay={40}
-            style={[styles.heroBlock, { maxWidth: containerMaxWidth }]}
-          >
-            <LinearGradient
-              colors={tokens.gradients.accent}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.shieldMedallion}
-            >
-              <SvkIcon
-                name={mode === 'set' ? 'shieldCheck' : 'lock'}
-                size={26}
-                color={tokens.brand.accentContrast}
-              />
-            </LinearGradient>
-
-            <View
-              style={[
-                styles.eyebrowPill,
-                {
-                  backgroundColor: tokens.brand.accentSoft,
-                  borderColor: tokens.brand.accentBorder,
-                },
-              ]}
-            >
-              <PulseAuraDot size={6} color={tokens.brand.rose} />
-              <Text
-                style={[styles.eyebrowText, { color: tokens.brand.accent }]}
-              >
-                CUSTOMER VAULT SECURITY
-              </Text>
-            </View>
-
-            <Text
-              style={[
-                styles.heading,
-                {
-                  color: tokens.content.primary,
-                  fontSize: fs(isSmallPhone ? 23 : 27),
-                },
-              ]}
-            >
-              {mode === 'set' ? 'Set Your Password' : 'Change Password'}
-            </Text>
-            <Text
-              style={[styles.subheading, { color: tokens.content.secondary }]}
-            >
-              {mode === 'set'
-                ? 'Create or reset a strong password for your SVK Customer account without disrupting your session.'
-                : 'Rotate your existing password to keep your saved tokens, wallet, and orders safeguarded.'}
-            </Text>
-          </FadeInSlideView>
-
-          {/* Glass Security Card */}
-          <FadeInSlideView
-            delay={95}
+          <View
             style={[
-              styles.card,
-              {
-                maxWidth: containerMaxWidth,
-                backgroundColor: glassBg,
-                borderColor: glassBorder,
-                shadowColor: isDark
-                  ? BRAND_COLORS.navy
-                  : BRAND_COLORS.primaryDeep,
-              },
+              styles.responsiveShell,
+              { maxWidth: containerMaxWidth },
+              isTwoCol && styles.responsiveShellWide,
             ]}
           >
+            {/* Luxury Shield Hero */}
+            <FadeInSlideView
+              delay={40}
+              style={[
+                styles.heroBlock,
+                isTwoCol && styles.heroBlockWide,
+              ]}
+            >
+              <View style={styles.medallionArena}>
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.medallionAura,
+                    {
+                      borderColor: tokens.brand.accentBorder,
+                      backgroundColor: tokens.brand.accentSoft,
+                    },
+                    auraRingStyle,
+                  ]}
+                />
+                <Animated.View style={shieldFloatStyle}>
+                  <LinearGradient
+                    colors={tokens.gradients.accent}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.shieldMedallion}
+                  >
+                    <SvkIcon
+                      name={mode === 'set' ? 'shieldCheck' : 'lock'}
+                      size={26}
+                      color={tokens.brand.accentContrast}
+                    />
+                  </LinearGradient>
+                </Animated.View>
+              </View>
+
+              <View
+                style={[
+                  styles.eyebrowPill,
+                  {
+                    backgroundColor: tokens.brand.accentSoft,
+                    borderColor: tokens.brand.accentBorder,
+                  },
+                ]}
+              >
+                <PulseAuraDot size={6} color={tokens.brand.rose} />
+                <Text
+                  style={[styles.eyebrowText, { color: tokens.brand.accent }]}
+                >
+                  CUSTOMER VAULT SECURITY
+                </Text>
+              </View>
+
+              <Text
+                style={[
+                  styles.heading,
+                  {
+                    color: tokens.content.primary,
+                    fontSize: fs(isSmallPhone ? 23 : 27),
+                    textAlign: isTwoCol ? 'left' : 'center',
+                  },
+                ]}
+              >
+                {mode === 'set' ? 'Set Your Password' : 'Change Password'}
+              </Text>
+              <Text
+                style={[
+                  styles.subheading,
+                  {
+                    color: tokens.content.secondary,
+                    textAlign: isTwoCol ? 'left' : 'center',
+                  },
+                ]}
+              >
+                {mode === 'set'
+                  ? 'Create or reset a strong password for your locked Customer email without disrupting your session.'
+                  : 'Rotate your existing password to keep your saved tokens, wallet, and orders safeguarded.'}
+              </Text>
+
+              {/* Live Security Readiness Mini-Card */}
+              <View
+                style={[
+                  styles.securityStatsRow,
+                  {
+                    backgroundColor: glassBg,
+                    borderColor: glassBorder,
+                  },
+                ]}
+              >
+                <View style={styles.securityStatItem}>
+                  <SvkIcon
+                    name="shieldCheck"
+                    size={16}
+                    color={
+                      passedCount >= 4
+                        ? tokens.semantic.success
+                        : tokens.brand.accent
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.securityStatText,
+                      { color: tokens.content.primary },
+                    ]}
+                  >
+                    {passedCount}/4 Vault Checks
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.securityDivider,
+                    { backgroundColor: tokens.border.subtle },
+                  ]}
+                />
+                <View style={styles.securityStatItem}>
+                  <SvkIcon
+                    name="lock"
+                    size={15}
+                    color={tokens.semantic.success}
+                  />
+                  <Text
+                    style={[
+                      styles.securityStatText,
+                      { color: tokens.content.secondary },
+                    ]}
+                  >
+                    256-bit Encrypted
+                  </Text>
+                </View>
+              </View>
+            </FadeInSlideView>
+
+            {/* Glass Security Card */}
+            <FadeInSlideView
+              delay={95}
+              style={[styles.cardShell, isTwoCol && styles.cardShellWide]}
+            >
+              <Animated.View
+                style={[
+                  styles.card,
+                  cardMotionStyle,
+                  {
+                    backgroundColor: glassBg,
+                    borderColor: glassBorder,
+                    shadowColor: isDark
+                      ? BRAND_COLORS.navy
+                      : BRAND_COLORS.primaryDeep,
+                  },
+                ]}
+              >
             {/* Mode Switcher */}
             <View
               style={[
@@ -644,32 +841,56 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
                         style={[
                           styles.inputBox,
                           {
-                            backgroundColor: inputBg,
-                            borderColor: tokens.border.default,
+                            backgroundColor: disabledEmailBg,
+                            borderColor: tokens.border.subtle,
+                            opacity: 0.9,
                           },
                         ]}
                       >
                         <SvkIcon
                           name="mail"
                           size={18}
-                          color={tokens.brand.accent}
+                          color={tokens.content.tertiary}
                         />
                         <TextInput
                           value={email}
-                          onChangeText={txt => {
-                            setEmail(txt);
-                            setError('');
-                          }}
+                          editable={false}
+                          selectTextOnFocus={false}
+                          caretHidden={true}
                           placeholder="customer@domain.com"
                           placeholderTextColor={tokens.content.tertiary}
                           style={[
                             styles.inputField,
-                            { color: tokens.content.primary },
+                            { color: tokens.content.secondary },
                           ]}
                           keyboardType="email-address"
                           autoCapitalize="none"
                           accessibilityLabel="Customer Email Input"
+                          accessibilityState={{ disabled: true }}
                         />
+                        <View
+                          style={[
+                            styles.lockedEmailBadge,
+                            {
+                              backgroundColor: tokens.surface.secondary,
+                              borderColor: tokens.border.subtle,
+                            },
+                          ]}
+                        >
+                          <SvkIcon
+                            name="lock"
+                            size={11}
+                            color={tokens.content.tertiary}
+                          />
+                          <Text
+                            style={[
+                              styles.lockedEmailText,
+                              { color: tokens.content.tertiary },
+                            ]}
+                          >
+                            LOCKED
+                          </Text>
+                        </View>
                       </View>
                       {codeSentNote ? (
                         <Text
@@ -861,11 +1082,11 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
                           { backgroundColor: tokens.surface.secondary },
                         ]}
                       >
-                        <View
+                        <Animated.View
                           style={[
                             styles.strengthFill,
+                            animatedBarStyle,
                             {
-                              width: strength.pct,
                               backgroundColor: strength.color,
                             },
                           ]}
@@ -1026,7 +1247,9 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
                 </ScalePressable>
               </>
             )}
-          </FadeInSlideView>
+              </Animated.View>
+            </FadeInSlideView>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </MovingBackground>
@@ -1054,10 +1277,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  responsiveShell: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  responsiveShellWide: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 24,
+  },
   heroBlock: {
     width: '100%',
     alignItems: 'center',
     marginBottom: 18,
+  },
+  heroBlockWide: {
+    flex: 0.9,
+    alignItems: 'flex-start',
+    marginBottom: 0,
+    paddingTop: 12,
+  },
+  medallionArena: {
+    width: 82,
+    height: 82,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+    position: 'relative',
+  },
+  medallionAura: {
+    position: 'absolute',
+    width: 78,
+    height: 78,
+    borderRadius: 26,
+    borderWidth: 1.5,
   },
   shieldMedallion: {
     width: 60,
@@ -1065,7 +1318,51 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    elevation: 6,
+  },
+  securityStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 14,
+    gap: 12,
+  },
+  securityStatItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  securityStatText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  securityDivider: {
+    width: 1,
+    height: 16,
+  },
+  cardShell: {
+    width: '100%',
+  },
+  cardShellWide: {
+    flex: 1.15,
+  },
+  lockedEmailBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginLeft: 8,
+  },
+  lockedEmailText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
   },
   eyebrowPill: {
     flexDirection: 'row',

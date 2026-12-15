@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -31,7 +31,9 @@ import {
   fetchAllCoupons,
   validateCouponCode,
   calculateCouponDiscount,
+  subscribeCartUpdates,
 } from '../../../shared/services/main-service';
+import { getAsyncData } from '../../../shared/utils/storage';
 import { SPACING } from '../../../design-system/tokens/spacing';
 import {
   buildImageUrl,
@@ -61,9 +63,19 @@ export const CartScreen = ({ navigation }: any) => {
 
   const loadCartData = useCallback(async () => {
     try {
-      setLoading(true);
+      const cached = await getAsyncData('cart');
+      if (Array.isArray(cached) && cached.length > 0) {
+        setCartItems(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       const items = await fetchApiCart();
-      setCartItems(items || []);
+      if (Array.isArray(items) && (items.length > 0 || !Array.isArray(cached))) {
+        setCartItems(items);
+      } else if (Array.isArray(items) && items.length === 0) {
+        setCartItems([]);
+      }
     } catch {
       if (__DEV__) {
         console.warn('loadCartData error');
@@ -71,6 +83,16 @@ export const CartScreen = ({ navigation }: any) => {
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeCartUpdates(items => {
+      if (Array.isArray(items)) {
+        setCartItems(items);
+        setLoading(false);
+      }
+    });
+    return unsub;
   }, []);
 
   useFocusEffect(
@@ -236,8 +258,13 @@ export const CartScreen = ({ navigation }: any) => {
               const nameStr = item.title || item.name || 'Product';
               const isErr = imageErrorMap[item.id];
               const resolvedImage = isErr
-                ? getFallbackImage(nameStr, 'product')
-                : buildImageUrl(item.image, nameStr, 'product');
+                ? getFallbackImage(nameStr, 'product', item.category)
+                : buildImageUrl(
+                    item.image || (Array.isArray(item.images) ? item.images[0] : ''),
+                    nameStr,
+                    'product',
+                    item.category,
+                  );
               const itemPrice = parseFloat(String(item.price ?? '0')) || 0;
 
               return (
@@ -249,9 +276,15 @@ export const CartScreen = ({ navigation }: any) => {
                     ]}
                   >
                     <BlurhashImage
-                      category={nameStr}
+                      category={item.category || nameStr}
+                      fallbackUri={getFallbackImage(
+                        nameStr,
+                        'product',
+                        item.category,
+                      )}
                       source={{ uri: resolvedImage }}
                       style={styles.itemImage}
+                      resizeMode="cover"
                       onError={() => handleImageError(item.id)}
                     />
                     <View style={styles.itemInfo}>

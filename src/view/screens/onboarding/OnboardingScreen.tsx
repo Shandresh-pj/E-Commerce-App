@@ -880,7 +880,7 @@ export const OnboardingScreen = ({ navigation }: any) => {
           <ShimmerButton
             title={
               currentIndex === SLIDES.length - 1
-                ? 'Enter SVK E-COM'
+                ? 'Enter SVK MART'
                 : 'Continue'
             }
             variant="accent"

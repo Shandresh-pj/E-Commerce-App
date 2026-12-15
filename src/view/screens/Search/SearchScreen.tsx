@@ -14,13 +14,13 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Image,
   Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import {
+  extractImageGallery,
   fetchAllProductsComplete,
   fetchCategories,
   fetchProductDetail,
@@ -100,12 +100,26 @@ const ProductCard = React.memo(
     onBuy: (id: number) => void;
   }) => {
     const { tokens, isDark } = useTheme();
-    const initialImg = buildImageUrl(item.image, item.name, 'product');
-    const [imgSrc, setImgSrc] = useState(initialImg);
+    const galleryUrls = useMemo(
+      () => extractImageGallery(item, 'product'),
+      [item],
+    );
+    const [imgIdx, setImgIdx] = useState(0);
+    const [allFailed, setAllFailed] = useState(false);
 
     useEffect(() => {
-      setImgSrc(buildImageUrl(item.image, item.name, 'product'));
-    }, [item.image, item.name]);
+      setImgIdx(0);
+      setAllFailed(false);
+    }, [item.id, item.image, galleryUrls.length]);
+
+    const fallbackUri = getFallbackImage(
+      item.name,
+      'product',
+      item.category,
+    );
+    const imgSrc = allFailed
+      ? fallbackUri
+      : galleryUrls[imgIdx] || fallbackUri;
 
     const inStock = (item.stock_in_hand ?? 1) > 0;
     const { price } = getPriceInfo(item);
@@ -141,17 +155,26 @@ const ProductCard = React.memo(
               </View>
             )}
             <BlurhashImage
-              category={item.name}
+              category={item.category || item.name}
+              fallbackUri={fallbackUri}
               source={{ uri: imgSrc }}
               style={card.img}
               resizeMode="cover"
               onError={() => {
-                const fallback = getFallbackImage(item.name, 'product');
-                if (imgSrc !== fallback) {
-                  setImgSrc(fallback);
+                if (imgIdx + 1 < galleryUrls.length) {
+                  setImgIdx(imgIdx + 1);
+                } else {
+                  setAllFailed(true);
                 }
               }}
             />
+            {galleryUrls.length > 1 && (
+              <View style={card.multiBadge}>
+                <Text style={card.multiBadgeText}>
+                  {imgIdx + 1}/{galleryUrls.length}
+                </Text>
+              </View>
+            )}
             {!inStock && (
               <View style={card.oosOverlay}>
                 <Text style={card.oosLabel}>Out of Stock</Text>
@@ -510,14 +533,35 @@ const SearchScreen = () => {
     [cartItems],
   );
 
-  const openDetail = useCallback(async (id: number) => {
-    setDetailVisible(true);
-    setDetailLoading(true);
-    setDetailProduct(null);
-    const data = await fetchProductDetail(id);
-    setDetailProduct(data);
-    setDetailLoading(false);
-  }, []);
+  const openDetail = useCallback(
+    async (id: number) => {
+      const localProd = allProducts.find(p => Number(p.id) === Number(id));
+      if (localProd) {
+        const localGallery = extractImageGallery(localProd, 'product');
+        setDetailProduct({
+          ...localProd,
+          image: localGallery[0] || localProd.image,
+          images: localGallery,
+        });
+        setDetailLoading(false);
+      } else {
+        setDetailProduct(null);
+        setDetailLoading(true);
+      }
+      setDetailVisible(true);
+      const data = await fetchProductDetail(id);
+      if (data) {
+        const mergedGallery = extractImageGallery(data, 'product');
+        setDetailProduct({
+          ...data,
+          image: mergedGallery[0] || data.image,
+          images: mergedGallery,
+        });
+      }
+      setDetailLoading(false);
+    },
+    [allProducts],
+  );
 
   const renderProduct = useCallback(
     ({ item }: { item: any }) => (
@@ -657,8 +701,11 @@ const SearchScreen = () => {
                   ]}
                 >
                   {cat.image ? (
-                    <Image
-                      source={{ uri: buildImageUrl(cat.image) }}
+                    <BlurhashImage
+                      category={cat.name}
+                      fallbackType="category"
+                      fallbackUri={getFallbackImage(cat.name, 'category')}
+                      source={{ uri: buildImageUrl(cat.image, cat.name, 'category') }}
                       style={s.catPillImg}
                       resizeMode="cover"
                     />
@@ -764,8 +811,11 @@ const SearchScreen = () => {
                     ]}
                   >
                     {cat.image ? (
-                      <Image
-                        source={{ uri: buildImageUrl(cat.image) }}
+                      <BlurhashImage
+                        category={cat.name}
+                        fallbackType="category"
+                        fallbackUri={getFallbackImage(cat.name, 'category')}
+                        source={{ uri: buildImageUrl(cat.image, cat.name, 'category') }}
                         style={s.catPillImg}
                         resizeMode="cover"
                       />
@@ -1051,6 +1101,7 @@ const card = StyleSheet.create({
     elevation: 4,
   },
   imgBox: {
+    width: '100%',
     height: 112,
     borderRadius: 14,
     justifyContent: 'center',
@@ -1068,6 +1119,22 @@ const card = StyleSheet.create({
   },
   discountText: { fontSize: 9.5, fontWeight: '900', color: '#050816' },
   img: { width: '100%', height: '100%' },
+  multiBadge: {
+    position: 'absolute',
+    bottom: 5,
+    right: 5,
+    backgroundColor: 'rgba(4, 8, 20, 0.78)',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  multiBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+  },
   oosOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(5, 8, 22, 0.78)',

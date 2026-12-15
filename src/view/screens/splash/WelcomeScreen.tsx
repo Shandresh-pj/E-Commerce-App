@@ -88,6 +88,18 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
   const ctaOpacity = useSharedValue(0);
   const screenScale = useSharedValue(1);
   const screenOpacity = useSharedValue(1);
+  const pillarSwapScale = useSharedValue(1);
+
+  useEffect(() => {
+    pillarSwapScale.value = withSequence(
+      withTiming(0.94, { duration: 110, easing: Easing.out(Easing.quad) }),
+      withSpring(1, { damping: 14, stiffness: 250 }),
+    );
+  }, [activeShowcaseIdx, pillarSwapScale]);
+
+  const pillarSwapStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pillarSwapScale.value }],
+  }));
 
   const showcaseItems: AtelierShowcaseItem[] = [
     {
@@ -475,7 +487,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
           </LinearGradient>
         </View>
 
-        <Animated.View style={[styles.spotlightPanel, badgeFloatStyle]}>
+        <Animated.View
+          style={[styles.spotlightPanel, badgeFloatStyle, pillarSwapStyle]}
+        >
           <View
             style={[
               styles.spotlightPill,
@@ -582,9 +596,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
           },
         ]}
       >
-        <SvkIcon name="sparkles" size={12} color={tokens.content.gold} />
+        <PulseAuraDot size={6} color={tokens.brand.gold} />
         <Text style={[styles.brandBadgeText, { color: tokens.content.gold }]}>
-          SVK SIGNATURE COLLECTION
+          SVK MART • SVK SIGNATURE COLLECTION
         </Text>
       </View>
 

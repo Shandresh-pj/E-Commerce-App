@@ -128,9 +128,11 @@ export const DEFAULT_BLURHASH_PRESETS: Record<string, string> = {
 };
 
 /**
- * Generate a CSS/SVG gradient data URL fallback from a Blurhash string or category
+ * Compute deterministic two-stop gradient colors from a Blurhash string or category.
  */
-export const blurhashToGradientSvg = (blurhashOrCategory?: string): string => {
+export const blurhashToGradientColors = (
+  blurhashOrCategory?: string,
+): [string, string] => {
   const bh =
     DEFAULT_BLURHASH_PRESETS[blurhashOrCategory?.toLowerCase() || ''] ||
     blurhashOrCategory ||
@@ -152,6 +154,14 @@ export const blurhashToGradientSvg = (blurhashOrCategory?: string): string => {
     .toString(16)
     .slice(1)}`;
 
+  return [hex1, hex2];
+};
+
+/**
+ * Generate a CSS/SVG gradient data URL fallback from a Blurhash string or category
+ */
+export const blurhashToGradientSvg = (blurhashOrCategory?: string): string => {
+  const [hex1, hex2] = blurhashToGradientColors(blurhashOrCategory);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${hex1}" /><stop offset="100%" stop-color="${hex2}" /></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)" /></svg>`;
 
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;

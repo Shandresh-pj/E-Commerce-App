@@ -339,7 +339,7 @@ export const InteractivePaymentCard: React.FC<InteractivePaymentCardProps> = ({
             { color: BRAND_COLORS.gold, fontSize: fs(10.5) },
           ]}
         >
-          SVK E-COM
+          SVK MART
         </Text>
       </View>
     );
@@ -693,7 +693,7 @@ export const InteractivePaymentCard: React.FC<InteractivePaymentCardProps> = ({
 
               <View style={styles.backFooterNoteRow}>
                 <Text style={styles.backSecurityNote}>
-                  SVK E-COM PCI-DSS Encrypted Vault • Tap card to flip
+                  SVK MART PCI-DSS Encrypted Vault • Tap card to flip
                 </Text>
                 {renderBrandEmblem()}
               </View>

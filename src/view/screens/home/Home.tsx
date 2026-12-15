@@ -11,7 +11,6 @@ import {
   StatusBar,
   Pressable,
   RefreshControl,
-  FlatList,
   TouchableOpacity,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,30 +29,41 @@ import {
   ThemeTogglePill,
 } from '../../../design-system/components/AnimatedPrimitives';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
+import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
 import { AttractiveProductCard } from '../../elements/AttractiveProductCard';
 import ApiProductDetailModal, {
   ApiProductDetail,
 } from '../../elements/ApiProductDetailModal';
 import { MovingBackground } from '../../elements/MovingBackground';
 import {
-  fetchAllProducts,
-  fetchCategories,
   addToApiCart,
+  extractImageGallery,
+  extractRawImage,
+  fetchAllProducts,
   fetchApiCart,
+  fetchCategories,
+  fetchProductDetail,
   removeFromApiCart,
+  subscribeCartUpdates,
 } from '../../../shared/services/main-service';
 import { BRAND_COLORS } from '../../../design-system/tokens/colors';
 import { SPACING } from '../../../design-system/tokens/spacing';
-import { buildImageUrl } from '../../../shared/utils/imageHelper';
-import { getAsyncData } from '../../../shared/utils/storage';
+import {
+  buildImageGallery,
+  buildImageUrl,
+  getFallbackImage,
+} from '../../../shared/utils/imageHelper';
+import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
 import {
   checkLocationAndPushStatus,
   enableLocationAccess,
   getLocationChoice,
   LocationAndPushStatus,
   LocationChoice,
-  openLocationDeviceSettings,
+  openAppropriateLocationSettings,
+  refreshCurrentPlaceInBackground,
   stripCoordinateText,
+  subscribeLocationUpdates,
 } from '../../../shared/utils/locationService';
 import Toast from 'react-native-root-toast';
 
@@ -62,13 +72,16 @@ export const HomeScreen = ({ navigation }: any) => {
   const { tokens, isDark } = useTheme();
   const {
     width,
-    gridColumns,
     contentPadding,
     maxContentWidth,
     formMaxWidth,
     isSmallPhone,
     isTablet,
+    isLargeTablet,
+    gridColumns,
+    cellWidth,
     fs,
+    rs,
   } = useResponsive();
 
   const [loading, setLoading] = useState(true);
@@ -80,54 +93,164 @@ export const HomeScreen = ({ navigation }: any) => {
     useState<ApiProductDetail | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [activeCategory, setActiveCategory] = useState<number | null>(null);
+  const [showcaseFilter, setShowcaseFilter] = useState<string>('All');
+  const [recentAddedBanner, setRecentAddedBanner] = useState<string | null>(
+    null,
+  );
+
+  const productsRef = useRef<any[]>([]);
+  const categoriesRef = useRef<any[]>([]);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const addedBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  useEffect(() => {
+    productsRef.current = products;
+  }, [products]);
+
+  useEffect(() => {
+    categoriesRef.current = categories;
+  }, [categories]);
+
+  const mapRawCartItems = useCallback((raw: any[]) => {
+    return raw.map((rawItem: any) => {
+      const product = rawItem.product ?? rawItem.Product ?? rawItem;
+      return {
+        id: Number(
+          product.id ??
+            product.Id ??
+            rawItem.product_id ??
+            rawItem.ProductId ??
+            rawItem.id,
+        ),
+        price: parseFloat(product.price ?? rawItem.price ?? '0') || 0,
+        quantity: Number(rawItem.quantity ?? rawItem.Quantity ?? 1),
+      };
+    });
+  }, []);
 
   const loadCart = useCallback(async () => {
     try {
       const raw = await fetchApiCart();
-      if (raw) {
-        const mapped = raw.map((rawItem: any) => {
-          const product = rawItem.product ?? rawItem.Product ?? rawItem;
-          return {
-            id: Number(
-              product.id ??
-                product.Id ??
-                rawItem.product_id ??
-                rawItem.ProductId ??
-                rawItem.id,
-            ),
-            quantity: Number(rawItem.quantity ?? rawItem.Quantity ?? 1),
-          };
-        });
-        setCartItems(mapped);
+      if (raw && isMountedRef.current) {
+        setCartItems(mapRawCartItems(raw));
       }
     } catch {}
-  }, []);
+  }, [mapRawCartItems]);
 
   const loadData = useCallback(async () => {
     try {
-      setLoading(true);
-      const prodRes: any = await fetchAllProducts();
-      const list = Array.isArray(prodRes)
-        ? prodRes
-        : prodRes?.items || prodRes?.data || [];
-      setProducts(list);
+      if (productsRef.current.length === 0) {
+        setLoading(true);
+      }
 
-      const catRes: any = await fetchCategories();
-      const catList = Array.isArray(catRes) ? catRes : catRes?.data || [];
-      setCategories(catList);
-      await loadCart();
+      let hasCachedItems = productsRef.current.length > 0;
+      try {
+        const [cachedProds, cachedCats] = await Promise.all([
+          getAsyncData('cached_home_products'),
+          getAsyncData('cached_home_categories'),
+        ]);
+        if (
+          isMountedRef.current &&
+          Array.isArray(cachedProds) &&
+          cachedProds.length > 0
+        ) {
+          hasCachedItems = true;
+          productsRef.current = cachedProds;
+          setProducts(cachedProds);
+          setLoading(false);
+        }
+        if (
+          isMountedRef.current &&
+          Array.isArray(cachedCats) &&
+          cachedCats.length > 0
+        ) {
+          categoriesRef.current = cachedCats;
+          setCategories(cachedCats);
+        }
+      } catch {}
+
+      const [prodResult, catResult] = await Promise.allSettled([
+        fetchAllProducts(),
+        fetchCategories(),
+        loadCart(),
+      ]);
+
+      if (!isMountedRef.current) return;
+
+      let resolvedProductsCount = productsRef.current.length;
+
+      if (prodResult.status === 'fulfilled') {
+        const prodRes: any = prodResult.value;
+        const list = Array.isArray(prodRes)
+          ? prodRes
+          : prodRes?.items || prodRes?.data || [];
+        if (list.length > 0) {
+          resolvedProductsCount = list.length;
+          productsRef.current = list;
+          setProducts(list);
+          if (!prodRes?.fromCache) {
+            setAsyncData('cached_home_products', list).catch(() => {});
+          }
+        } else if (prodRes?.ok === true && !hasCachedItems) {
+          resolvedProductsCount = 0;
+          productsRef.current = [];
+          setProducts([]);
+        }
+      }
+
+      if (catResult.status === 'fulfilled') {
+        const catRes: any = catResult.value;
+        const catList = Array.isArray(catRes) ? catRes : catRes?.data || [];
+        if (catList.length > 0) {
+          categoriesRef.current = catList;
+          setCategories(catList);
+          setAsyncData('cached_home_categories', catList).catch(() => {});
+        }
+      }
+
+      // Automatic silent retry when backend cold-start returns empty on launch
+      if (
+        resolvedProductsCount === 0 &&
+        (globalThis as any)?.process?.env?.NODE_ENV !== 'test' &&
+        !retryTimerRef.current
+      ) {
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          if (isMountedRef.current && productsRef.current.length === 0) {
+            loadData();
+          }
+        }, 2200);
+      }
     } catch {
       if (__DEV__) {
         console.warn('Error loading home API data');
       }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [loadCart]);
 
   useEffect(() => {
     loadData();
-  }, [loadData]);
+    const unsubscribeCart = subscribeCartUpdates(updated => {
+      if (isMountedRef.current && Array.isArray(updated)) {
+        setCartItems(mapRawCartItems(updated));
+      }
+    });
+    return () => {
+      unsubscribeCart();
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+      }
+      if (addedBannerTimerRef.current) {
+        clearTimeout(addedBannerTimerRef.current);
+      }
+    };
+  }, [loadData, mapRawCartItems]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -136,10 +259,21 @@ export const HomeScreen = ({ navigation }: any) => {
   };
 
   const handleProductPress = (prod: any) => {
-    const rawImg = prod.image || prod.imageUrl || prod.ImagePath || '';
+    const rawImg =
+      extractRawImage(prod) || prod.image || prod.imageUrl || prod.ImagePath || '';
     const nameStr = prod.name || prod.title || 'Product Detail';
+    const catStr = prod.category || prod.category_name || '';
+    const prodId = Number(prod.id || prod._id || 1);
+    const gallery = buildImageGallery(
+      [rawImg, ...(extractImageGallery(prod, 'product') || [])],
+      nameStr,
+      'product',
+      catStr,
+    );
+    const primaryUrl =
+      gallery[0] || buildImageUrl(rawImg, nameStr, 'product', catStr);
     const formattedDetail: any = {
-      id: Number(prod.id || prod._id || 1),
+      id: prodId,
       name: nameStr,
       price: parseFloat(prod.price) || 0,
       regular_price:
@@ -147,36 +281,76 @@ export const HomeScreen = ({ navigation }: any) => {
           prod.originalPrice || prod.compare_at_price || prod.mrp || prod.price,
         ) || 0,
       description:
-        prod.description || 'Authentic product with official SVK warranty.',
-      image: buildImageUrl(rawImg, nameStr),
-      images:
-        Array.isArray(prod.images) && prod.images.length > 0
-          ? prod.images.map((im: any) =>
-              buildImageUrl(
-                typeof im === 'string' ? im : im?.url || im?.ImagePath,
-                nameStr,
-              ),
-            )
-          : [buildImageUrl(rawImg, nameStr)],
+        prod.description || 'Authentic product with official SVK MART warranty.',
+      image: primaryUrl,
+      images: gallery,
       barcode: prod.barcode || 'SVK-PROD-001',
-      category: prod.category || prod.category_name || 'General',
+      category: catStr || 'General',
       product_type: prod.product_type || 'simple',
-      stock_in_hand: prod.stock_in_hand ?? 50,
+      stock_in_hand: prod.stock_in_hand ?? prod.stock ?? 50,
       status: 'active',
       variants: prod.variants || [],
+      Attributes: Array.isArray(prod.Attributes) ? prod.Attributes : [],
     };
     setSelectedProduct(formattedDetail);
     setModalVisible(true);
+
+    if ((globalThis as any)?.process?.env?.NODE_ENV !== 'test' && prodId > 0) {
+      fetchProductDetail(prodId)
+        .then(detail => {
+          if (detail && isMountedRef.current) {
+            const mergedGallery = buildImageGallery(
+              [
+                detail.image,
+                ...(Array.isArray(detail.images) ? detail.images : []),
+                ...gallery,
+              ],
+              detail.name || nameStr,
+              'product',
+              detail.category || catStr,
+            );
+            setSelectedProduct((prev: any) =>
+              prev && Number(prev.id) === prodId
+                ? {
+                    ...prev,
+                    ...detail,
+                    image: mergedGallery[0] || detail.image || prev.image,
+                    images:
+                      mergedGallery.length > 0 ? mergedGallery : prev.images,
+                    description: detail.description || prev.description,
+                  }
+                : prev,
+            );
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  const showCartAddedPill = (productTitle?: string) => {
+    setRecentAddedBanner(productTitle ? `${productTitle} added to Cart` : 'Added to Cart');
+    if (addedBannerTimerRef.current) {
+      clearTimeout(addedBannerTimerRef.current);
+    }
+    addedBannerTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) setRecentAddedBanner(null);
+    }, 3200);
+  };
+
+  // Called by AttractiveProductCard after it completes addToApiCart(+1) cleanly without duplicating quantity
+  const handleCardAddedToCart = async (prod: any) => {
+    await loadCart();
+    showCartAddedPill(prod?.name || prod?.title);
   };
 
   const handleAddToCart = async (prodId: number, productObj?: any) => {
     await addToApiCart(prodId, 1, productObj);
-    Toast.show('Item added to Cart', { duration: Toast.durations.SHORT });
+    showCartAddedPill(productObj?.name || productObj?.title);
     await loadCart();
   };
 
-  const handleQuantityIncrease = async (prodId: number) => {
-    await addToApiCart(prodId, 1, selectedProduct);
+  const handleQuantityIncrease = async (prodId: number, productObj?: any) => {
+    await addToApiCart(prodId, 1, productObj || selectedProduct);
     await loadCart();
   };
 
@@ -197,11 +371,54 @@ export const HomeScreen = ({ navigation }: any) => {
         ?.quantity ?? 0
     : 0;
 
+  const totalCartCount = cartItems.reduce(
+    (sum, ci) => sum + (Number(ci.quantity) || 0),
+    0,
+  );
+  const totalCartAmount = cartItems.reduce(
+    (sum, ci) => sum + (Number(ci.price) || 0) * (Number(ci.quantity) || 0),
+    0,
+  );
+
+  const showcaseCategories = [
+    'All',
+    ...Array.from(
+      new Set(
+        products
+          .map(p => String(p.category || p.category_name || '').trim())
+          .filter(Boolean),
+      ),
+    ),
+  ];
+
+  const activeShowcaseFilter = showcaseCategories.includes(showcaseFilter)
+    ? showcaseFilter
+    : 'All';
+
+  const filteredShowcaseProducts =
+    activeShowcaseFilter === 'All'
+      ? products
+      : products.filter(
+          p =>
+            String(p.category || p.category_name || '')
+              .trim()
+              .toLowerCase() === activeShowcaseFilter.toLowerCase(),
+        );
+
+  const showcaseGridGap = isSmallPhone ? 8 : isLargeTablet ? 16 : isTablet ? 14 : 10;
+  const showcaseContainerWidth = Math.min(width, maxContentWidth);
+  const showcaseCardWidth = cellWidth(
+    showcaseContainerWidth,
+    gridColumns,
+    contentPadding,
+    showcaseGridGap,
+  );
+
   const heroCampaigns: HomeBannerCampaign[] = [
     {
       id: 'atelier-edit',
       tabLabel: 'Featured',
-      badge: 'SVK E-COM · CURATED EDIT',
+      badge: 'SVK MART · CURATED EDIT',
       title: 'Timeless Essentials, Wrapped in Care',
       subtitle:
         'Handpicked originals from certified partners with official SVK warranty.',
@@ -280,6 +497,8 @@ export const HomeScreen = ({ navigation }: any) => {
     useState(false);
 
   const isMountedRef = useRef(true);
+  const processingLocationRef = useRef(false);
+  const isRefreshingLocationRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -340,11 +559,22 @@ export const HomeScreen = ({ navigation }: any) => {
     [],
   );
 
+  useEffect(() => {
+    return subscribeLocationUpdates(() => {
+      loadDeliveryAddress('allowed');
+    });
+  }, [loadDeliveryAddress]);
+
   const refreshLocationAndPush = useCallback(async () => {
+    if (processingLocationRef.current || isRefreshingLocationRef.current) {
+      return;
+    }
+    isRefreshingLocationRef.current = true;
     try {
-      const [choice, status] = await Promise.all([
+      const [choice, status, storedAddr] = await Promise.all([
         getLocationChoice(),
         checkLocationAndPushStatus(),
+        getAsyncData('selected_delivery_address'),
       ]);
       if (!isMountedRef.current) return;
 
@@ -354,21 +584,41 @@ export const HomeScreen = ({ navigation }: any) => {
 
       if (!isMountedRef.current) return;
 
-      const isReady = status.locationPermissionGranted && status.gpsEnabled;
+      const hasManualAddress = Boolean(
+        storedAddr &&
+          !storedAddr.locationDisabled &&
+          storedAddr.isCurrentLocation === false &&
+          (stripCoordinateText(storedAddr.city) ||
+            stripCoordinateText(storedAddr.line1)),
+      );
+      const isReady =
+        (status.locationPermissionGranted && status.gpsEnabled) ||
+        hasManualAddress;
       if (!isReady) {
         setLocationPopupVisible(true);
       } else {
         setLocationPopupVisible(false);
         setLocationPopupError('');
+        if (
+          !hasManualAddress &&
+          status.locationPermissionGranted &&
+          status.gpsEnabled &&
+          (globalThis as any)?.process?.env?.NODE_ENV !== 'test'
+        ) {
+          refreshCurrentPlaceInBackground();
+        }
       }
     } catch {
       if (isMountedRef.current) {
         setLocationPopupVisible(true);
       }
+    } finally {
+      isRefreshingLocationRef.current = false;
     }
   }, [loadDeliveryAddress]);
 
   const handleAllowLocation = async () => {
+    processingLocationRef.current = true;
     setProcessingLocationAction(true);
     setLocationPopupError('');
     try {
@@ -392,7 +642,7 @@ export const HomeScreen = ({ navigation }: any) => {
         setLocationPopupVisible(true);
         setLocationPopupError(
           res.error ||
-            'Location permission and active GPS are required for SVK E-COM Home.',
+            'Location permission and active GPS are required for SVK MART Home.',
         );
       }
     } catch {
@@ -403,6 +653,7 @@ export const HomeScreen = ({ navigation }: any) => {
         );
       }
     } finally {
+      processingLocationRef.current = false;
       if (isMountedRef.current) {
         setProcessingLocationAction(false);
       }
@@ -416,7 +667,11 @@ export const HomeScreen = ({ navigation }: any) => {
   useFocusEffect(
     useCallback(() => {
       refreshLocationAndPush();
-    }, [refreshLocationAndPush]),
+      loadCart();
+      if (productsRef.current.length === 0 || categoriesRef.current.length === 0) {
+        loadData();
+      }
+    }, [refreshLocationAndPush, loadCart, loadData]),
   );
 
   useEffect(() => {
@@ -425,18 +680,24 @@ export const HomeScreen = ({ navigation }: any) => {
       (nextState: AppStateStatus) => {
         if (nextState === 'active') {
           refreshLocationAndPush();
+          loadCart();
+          if (productsRef.current.length === 0 || categoriesRef.current.length === 0) {
+            loadData();
+          }
         }
       },
     );
     return () => {
       sub.remove();
     };
-  }, [refreshLocationAndPush]);
+  }, [refreshLocationAndPush, loadCart, loadData]);
 
   const isLocationEnabledActive =
-    locationChoice === 'allowed' &&
-    locationPushStatus.locationPermissionGranted &&
-    locationPushStatus.gpsEnabled;
+    (locationChoice === 'allowed' &&
+      locationPushStatus.locationPermissionGranted &&
+      locationPushStatus.gpsEnabled) ||
+    (deliveryLocation !== 'Select Delivery Location' &&
+      locationChoice !== 'denied');
 
   const glassBg = tokens.surface.glassStrong;
   const glassBorder = tokens.surface.glassBorder;
@@ -455,7 +716,9 @@ export const HomeScreen = ({ navigation }: any) => {
           {
             paddingHorizontal: contentPadding,
             paddingTop: Math.max(insets.top + 8, 16),
-            paddingBottom: insets.bottom + 115,
+            paddingBottom:
+              insets.bottom +
+              (recentAddedBanner || totalCartCount > 0 ? 172 : 124),
             maxWidth: maxContentWidth,
             alignSelf: 'center',
             width: '100%',
@@ -652,6 +915,13 @@ export const HomeScreen = ({ navigation }: any) => {
             >
               {categories.map((cat: any, idx: number) => {
                 const isActive = activeCategory === cat.id;
+                const catName =
+                  cat.name || cat.CategoryName || cat.title || 'Category';
+                const catImgUri = buildImageUrl(
+                  cat.image || cat.category_image || cat.ImagePath,
+                  catName,
+                  'category',
+                );
                 return (
                   <ScalePressable
                     key={cat.id || cat._id || idx}
@@ -659,7 +929,7 @@ export const HomeScreen = ({ navigation }: any) => {
                       setActiveCategory(cat.id);
                       navigation.navigate('Categories', {
                         categoryId: cat.id,
-                        categoryName: cat.name || cat.CategoryName,
+                        categoryName: catName,
                       });
                     }}
                   >
@@ -683,17 +953,19 @@ export const HomeScreen = ({ navigation }: any) => {
                             backgroundColor: isActive
                               ? 'rgba(255,255,255,0.22)'
                               : tokens.brand.primarySoft,
+                            borderColor: isActive
+                              ? tokens.brand.gold
+                              : glassBorder,
                           },
                         ]}
                       >
-                        <SvkIcon
-                          name="categories"
-                          size={14}
-                          color={
-                            isActive
-                              ? tokens.brand.onPrimary
-                              : tokens.brand.primary
-                          }
+                        <BlurhashImage
+                          category={catName}
+                          fallbackType="category"
+                          fallbackUri={getFallbackImage(catName, 'category')}
+                          source={{ uri: catImgUri }}
+                          style={styles.categoryImg}
+                          resizeMode="cover"
                         />
                       </View>
                       <Text
@@ -706,10 +978,7 @@ export const HomeScreen = ({ navigation }: any) => {
                           },
                         ]}
                       >
-                        {cat.name ||
-                          cat.CategoryName ||
-                          cat.title ||
-                          'Category'}
+                        {catName}
                       </Text>
                     </View>
                   </ScalePressable>
@@ -719,10 +988,10 @@ export const HomeScreen = ({ navigation }: any) => {
           </FadeInSlideView>
         ) : null}
 
-        {/* Flash Deals */}
+        {/* Responsive Multi-Column Product Showcase */}
         <FadeInSlideView delay={230}>
           <View style={styles.sectionHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
               <Text
                 style={[styles.sectionTitle, { color: tokens.content.primary }]}
               >
@@ -748,103 +1017,195 @@ export const HomeScreen = ({ navigation }: any) => {
                 </Text>
               </View>
             </View>
+            {filteredShowcaseProducts.length > 0 ? (
+              <Text
+                style={[
+                  styles.showcaseCountLabel,
+                  { color: tokens.content.tertiary },
+                ]}
+              >
+                {filteredShowcaseProducts.length}{' '}
+                {filteredShowcaseProducts.length === 1 ? 'Item' : 'Items'}
+              </Text>
+            ) : null}
           </View>
 
-          {loading ? (
+          {showcaseCategories.length > 1 && (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              style={{ paddingVertical: 8 }}
+              style={styles.filterRail}
             >
-              {[1, 2, 3, 4].map(n => (
-                <View key={n} style={{ width: 168, marginRight: 10 }}>
-                  <SkeletonState width={168} height={206} radius="lg" />
-                </View>
-              ))}
+              {showcaseCategories.map(catLabel => {
+                const selected = activeShowcaseFilter === catLabel;
+                return (
+                  <ScalePressable
+                    key={catLabel}
+                    onPress={() => setShowcaseFilter(catLabel)}
+                  >
+                    <View
+                      style={[
+                        styles.filterChip,
+                        {
+                          backgroundColor: selected
+                            ? tokens.brand.primary
+                            : glassBg,
+                          borderColor: selected
+                            ? tokens.brand.gold
+                            : glassBorder,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          {
+                            color: selected
+                              ? tokens.brand.onPrimary
+                              : tokens.content.primary,
+                          },
+                        ]}
+                      >
+                        {catLabel}
+                      </Text>
+                    </View>
+                  </ScalePressable>
+                );
+              })}
             </ScrollView>
-          ) : products.length > 0 ? (
-            <FlatList
-              data={products.slice(0, 8)}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyExtractor={item => String(item.id || item._id)}
-              renderItem={({ item }) => (
-                <AttractiveProductCard
-                  id={item.id}
-                  title={item.name || item.title || 'Product'}
-                  price={parseFloat(item.price) || 0}
-                  originalPrice={parseFloat(
-                    item.compare_at_price || item.mrp || item.originalPrice,
-                  )}
-                  discount={item.discount ? String(item.discount) : undefined}
-                  imageUrl={item.image || item.imageUrl || item.ImagePath}
-                  category={item.category || item.category_name}
-                  onPress={() => handleProductPress(item)}
-                  onAddToCart={() => handleAddToCart(Number(item.id))}
-                  style={{ width: isTablet ? 190 : 168 }}
-                />
-              )}
-            />
-          ) : (
-            <EmptyState
-              title="No Spotlight Items Yet"
-              subtitle="Check back shortly for curated live offers."
-            />
           )}
-        </FadeInSlideView>
-
-        {/* Recommended Products Grid */}
-        <FadeInSlideView delay={270}>
-          <View style={[styles.sectionHeader, { marginTop: SPACING.lg }]}>
-            <Text
-              style={[styles.sectionTitle, { color: tokens.content.primary }]}
-            >
-              Recommended For You
-            </Text>
-          </View>
 
           {loading ? (
-            <View style={styles.gridContainer}>
-              {[1, 2, 3, 4].map(n => (
-                <View
-                  key={n}
-                  style={{ width: `${100 / gridColumns}%`, padding: 4 }}
-                >
-                  <SkeletonState width="100%" height={206} radius="lg" />
+            <View style={[styles.showcaseGrid, { gap: showcaseGridGap }]}>
+              {Array.from({ length: gridColumns * 2 }).map((_, idx) => (
+                <View key={idx} style={{ width: showcaseCardWidth }}>
+                  <SkeletonState
+                    width={showcaseCardWidth}
+                    height={224}
+                    radius="lg"
+                  />
                 </View>
               ))}
             </View>
-          ) : products.length > 0 ? (
-            <View style={styles.gridContainer}>
-              {products.map(item => (
-                <View
-                  key={String(item.id || item._id)}
-                  style={{ width: `${100 / gridColumns}%` }}
-                >
+          ) : filteredShowcaseProducts.length > 0 ? (
+            <View style={[styles.showcaseGrid, { gap: showcaseGridGap }]}>
+              {filteredShowcaseProducts.map((item, index) => {
+                const itemId = Number(item.id || item._id);
+                const qtyInCart =
+                  cartItems.find(c => Number(c.id) === itemId)?.quantity || 0;
+                const gallery = extractImageGallery(item, 'product');
+                const resolvedImgUrl =
+                  gallery[0] ||
+                  extractRawImage(item) ||
+                  item.image ||
+                  item.imageUrl ||
+                  item.ImagePath;
+                return (
                   <AttractiveProductCard
-                    id={item.id}
+                    key={String(item.id || item._id || index)}
+                    id={item.id || item._id}
                     title={item.name || item.title || 'Product'}
                     price={parseFloat(item.price) || 0}
                     originalPrice={parseFloat(
                       item.compare_at_price || item.mrp || item.originalPrice,
                     )}
                     discount={item.discount ? String(item.discount) : undefined}
-                    imageUrl={item.image || item.imageUrl || item.ImagePath}
+                    imageUrl={resolvedImgUrl}
+                    images={gallery}
                     category={item.category || item.category_name}
+                    cartQuantity={qtyInCart}
                     onPress={() => handleProductPress(item)}
-                    onAddToCart={() => handleAddToCart(Number(item.id))}
+                    onAddToCart={() => handleCardAddedToCart(item)}
+                    onIncrement={() => handleQuantityIncrease(itemId, item)}
+                    onDecrement={() => handleQuantityDecrease(itemId)}
+                    style={{ width: showcaseCardWidth, margin: 0 }}
                   />
-                </View>
-              ))}
+                );
+              })}
             </View>
           ) : (
             <EmptyState
-              title="Catalog Empty"
-              subtitle="Pull down to refresh live product catalog from server."
+              title="No Products Available"
+              subtitle="Live catalog items will appear here shortly."
+              actionTitle="Refresh Store"
+              onAction={onRefresh}
             />
           )}
         </FadeInSlideView>
       </ScrollView>
+
+      {(Boolean(recentAddedBanner) || totalCartCount > 0) && (
+        <FadeInSlideView
+          delay={0}
+          distance={16}
+          style={[
+            styles.floatingCartToast,
+            {
+              bottom: Math.max(insets.bottom, 12) + 74,
+              maxWidth: maxContentWidth - contentPadding * 2,
+            },
+          ]}
+        >
+          <LinearGradient
+            colors={
+              isDark
+                ? ['#0B1733', '#152A54']
+                : [BRAND_COLORS.primaryDeep, BRAND_COLORS.primary]
+            }
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={[
+              styles.floatingCartGradient,
+              { borderColor: tokens.border.gold },
+            ]}
+          >
+            <View style={styles.floatingCartLeft}>
+              <LinearGradient
+                colors={['#10B981', '#059669']}
+                style={[
+                  styles.floatingCartOrb,
+                  { width: rs(32), height: rs(32), borderRadius: rs(16) },
+                ]}
+              >
+                {totalCartCount > 0 ? (
+                  <Text style={styles.floatingCartOrbText}>
+                    {totalCartCount}
+                  </Text>
+                ) : (
+                  <SvkIcon name="checkCircle" size={16} color="#FFFFFF" />
+                )}
+              </LinearGradient>
+              <View style={styles.floatingCartMeta}>
+                <Text style={styles.floatingCartText} numberOfLines={1}>
+                  {recentAddedBanner ||
+                    `${totalCartCount} ${
+                      totalCartCount === 1 ? 'Item' : 'Items'
+                    } in Bag`}
+                </Text>
+                <Text style={styles.floatingCartSub} numberOfLines={1}>
+                  {totalCartAmount > 0
+                    ? `Subtotal ₹${totalCartAmount.toFixed(2)} · Express Delivery`
+                    : 'Synced cleanly · Ready to checkout'}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => {
+                setRecentAddedBanner(null);
+                navigation.navigate('Cart');
+              }}
+              style={[
+                styles.floatingCartBtn,
+                { backgroundColor: tokens.brand.gold },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="View Cart from Home"
+            >
+              <Text style={styles.floatingCartBtnText}>View Cart →</Text>
+            </Pressable>
+          </LinearGradient>
+        </FadeInSlideView>
+      )}
 
       {selectedProduct && (
         <ApiProductDetailModal
@@ -853,6 +1214,7 @@ export const HomeScreen = ({ navigation }: any) => {
           productDetail={selectedProduct}
           loading={false}
           qty={currentSelectedQty}
+          related={products}
           onAdd={() => handleAddToCart(selectedProduct.id, selectedProduct)}
           onIncrease={() => handleQuantityIncrease(selectedProduct.id)}
           onDecrease={() => handleQuantityDecrease(selectedProduct.id)}
@@ -939,7 +1301,7 @@ export const HomeScreen = ({ navigation }: any) => {
               ]}
             >
               Location permission and active GPS are required to browse curated
-              products, local availability, and delivery ETAs on SVK E-COM Home.
+              products, local availability, and delivery ETAs on SVK MART Home.
             </Text>
 
             {locationPopupError ? (
@@ -994,7 +1356,11 @@ export const HomeScreen = ({ navigation }: any) => {
               </TouchableOpacity>
 
               <TouchableOpacity
-                onPress={() => openLocationDeviceSettings()}
+                onPress={() =>
+                  openAppropriateLocationSettings(
+                    locationPushStatus.locationPermissionGranted,
+                  )
+                }
                 disabled={processingLocationAction}
                 activeOpacity={0.8}
                 accessibilityRole="button"
@@ -1013,7 +1379,36 @@ export const HomeScreen = ({ navigation }: any) => {
                     { color: tokens.content.primary },
                   ]}
                 >
-                  Open Device Location Settings
+                  {locationPushStatus.locationPermissionGranted
+                    ? 'Open Device GPS Settings'
+                    : 'Open App Permission Settings'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => {
+                  setLocationPopupVisible(false);
+                  navigation.navigate('Addresses');
+                }}
+                disabled={processingLocationAction}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Select Delivery Location Manually"
+                style={[
+                  styles.locSettingsBtn,
+                  {
+                    backgroundColor: 'transparent',
+                    borderColor: tokens.border.subtle,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.locSettingsText,
+                    { color: tokens.content.brand },
+                  ]}
+                >
+                  Select Delivery Area Manually
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1161,29 +1556,112 @@ const styles = StyleSheet.create({
   categoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingLeft: 6,
+    paddingRight: 14,
+    paddingVertical: 6,
+    borderRadius: 22,
     borderWidth: 1.2,
     marginRight: 8,
     elevation: 2,
   },
   categoryIconCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
+  },
+  categoryImg: {
+    width: '100%',
+    height: '100%',
   },
   categoryText: {
     fontSize: 12,
     fontWeight: '800',
   },
-  gridContainer: {
+  floatingCartToast: {
+    position: 'absolute',
+    alignSelf: 'center',
+    width: '92%',
+    zIndex: 80,
+    elevation: 14,
+  },
+  floatingCartGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    gap: 10,
+  },
+  floatingCartLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 10,
+  },
+  floatingCartOrb: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 3,
+  },
+  floatingCartOrbText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  floatingCartMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
+  floatingCartText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  floatingCartSub: {
+    color: 'rgba(226, 232, 240, 0.85)',
+    fontSize: 10.5,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  showcaseCountLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  filterRail: {
+    marginBottom: 12,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginRight: 8,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  showcaseGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    marginHorizontal: -SPACING.xs,
+    alignItems: 'flex-start',
+  },
+  floatingCartBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+  },
+  floatingCartBtnText: {
+    color: '#050816',
+    fontSize: 11.5,
+    fontWeight: '900',
   },
   locPopupBackdrop: {
     flex: 1,

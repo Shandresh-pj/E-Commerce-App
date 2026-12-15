@@ -99,6 +99,7 @@ interface AppHeaderProps {
   onLeftPress?: () => void;
   right?: React.ReactNode;
   respectSafeTop?: boolean;
+  showLeft?: boolean;
 }
 
 export const AppHeader = ({
@@ -108,6 +109,7 @@ export const AppHeader = ({
   onLeftPress,
   right,
   respectSafeTop = true,
+  showLeft = true,
 }: AppHeaderProps) => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
@@ -116,7 +118,11 @@ export const AppHeader = ({
 
   const handleLeft = () => {
     if (onLeftPress) return onLeftPress();
-    navigation.goBack();
+    if (navigation.canGoBack?.()) {
+      navigation.goBack();
+    } else {
+      navigation.navigate?.('HomeTab');
+    }
   };
 
   return (
@@ -143,17 +149,19 @@ export const AppHeader = ({
           style={s.header}
         >
           <View style={s.left}>
-            <HeaderIconButton
-              onPress={handleLeft}
-              accessibilityLabel={leftIcon === 'menu' ? 'Open menu' : 'Go back'}
-            >
-              <SvkIcon
-                name={leftIcon === 'menu' ? 'menu' : 'back'}
-                size={19}
-                color={colors.textPrimary}
-              />
-            </HeaderIconButton>
-            <View style={{ flex: 1, marginLeft: 12 }}>
+            {showLeft && (
+              <HeaderIconButton
+                onPress={handleLeft}
+                accessibilityLabel={leftIcon === 'menu' ? 'Open menu' : 'Go back'}
+              >
+                <SvkIcon
+                  name={leftIcon === 'menu' ? 'menu' : 'back'}
+                  size={19}
+                  color={colors.textPrimary}
+                />
+              </HeaderIconButton>
+            )}
+            <View style={{ flex: 1, marginLeft: showLeft ? 12 : 2 }}>
               <Text
                 style={[
                   s.title,

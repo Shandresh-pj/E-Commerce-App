@@ -209,7 +209,7 @@ export const Login = ({ navigation, dispatch }: any) => {
         });
       }
 
-      Toast.show(welcomeMessage || 'Welcome to SVK E-COM', {
+      Toast.show(welcomeMessage || 'Welcome to SVK MART', {
         duration: Toast.durations.SHORT,
       });
 
@@ -398,7 +398,7 @@ export const Login = ({ navigation, dispatch }: any) => {
             await finalizeAuthenticatedSession(
               extracted,
               cleanEmail,
-              'Welcome to SVK E-COM!',
+              'Welcome to SVK MART!',
             );
             return;
           }
@@ -491,7 +491,7 @@ export const Login = ({ navigation, dispatch }: any) => {
           await finalizeAuthenticatedSession(
             extracted,
             cleanEmail,
-            'Welcome back to SVK E-COM!',
+            'Welcome back to SVK MART!',
           );
         } catch (e: any) {
           setError(
@@ -505,7 +505,9 @@ export const Login = ({ navigation, dispatch }: any) => {
     } catch (err: any) {
       setError(err?.message || 'Authentication error. Please try again.');
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -535,7 +537,7 @@ export const Login = ({ navigation, dispatch }: any) => {
       await finalizeAuthenticatedSession(
         extracted,
         cleanEmail,
-        'OTP Verified — Welcome to SVK E-COM!',
+        'OTP Verified — Welcome to SVK MART!',
       );
     } catch (e: any) {
       setError(
@@ -544,7 +546,9 @@ export const Login = ({ navigation, dispatch }: any) => {
           'Invalid OTP verification code',
       );
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -574,7 +578,7 @@ export const Login = ({ navigation, dispatch }: any) => {
       await finalizeAuthenticatedSession(
         extracted,
         cleanEmail,
-        'Welcome to SVK E-COM!',
+        'Welcome to SVK MART!',
       );
     } catch (e: any) {
       setError(
@@ -583,7 +587,9 @@ export const Login = ({ navigation, dispatch }: any) => {
           'Google Sign-In unavailable right now.',
       );
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -705,8 +711,8 @@ export const Login = ({ navigation, dispatch }: any) => {
               style={[styles.welcomeNote, { color: tokens.content.secondary }]}
             >
               {mode === 'signup'
-                ? 'Join SVK E-COM for handpicked luxury & priority care'
-                : 'Welcome back to SVK E-COM — your curated world awaits'}
+                ? 'Join SVK MART for handpicked luxury & priority care'
+                : 'Welcome back to SVK MART — your curated world awaits'}
             </Text>
             <View style={styles.customerPolicyChipWrap}>
               <View

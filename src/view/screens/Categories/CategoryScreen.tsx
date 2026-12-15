@@ -12,13 +12,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
-  fetchProductsByCategory,
-  fetchProductDetail,
-  fetchCategories,
-  fetchApiCart,
   addToApiCart,
-  removeFromApiCart,
+  extractImageGallery,
+  fetchApiCart,
+  fetchCategories,
   fetchMyWishlist,
+  fetchProductDetail,
+  fetchProductsByCategory,
+  removeFromApiCart,
+  subscribeCartUpdates,
+  subscribeWishlistUpdates,
   toggleWishlist,
 } from '../../../shared/services/main-service';
 import Toast from 'react-native-root-toast';
@@ -29,7 +32,7 @@ import ApiProductDetailModal, {
 import LinearGradient from 'react-native-linear-gradient';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
-import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
+import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { SkeletonState } from '../../../design-system/components/SkeletonState';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import { MovingBackground } from '../../elements/MovingBackground';
@@ -69,17 +72,6 @@ const FILTER_CHIPS = [
   { key: 'price_hl', label: 'Price: High' },
 ];
 
-const CATEGORY_ICONS: Record<string, SvkIconName> = {
-  Electronics: 'navigationRider',
-  Fashion: 'crown',
-  Home: 'home',
-  Beauty: 'sparkles',
-  Sports: 'star',
-  Automotive: 'truck',
-  Groceries: 'bag',
-  Beverages: 'gift',
-};
-
 const ProductCard = React.memo(
   ({
     item,
@@ -103,12 +95,26 @@ const ProductCard = React.memo(
     onToggleWishlist: (id: number) => void;
   }) => {
     const { tokens, isDark } = useTheme();
-    const initialImg = buildImageUrl(item.image, item.name, 'product');
-    const [imgSrc, setImgSrc] = useState(initialImg);
+    const galleryUrls = useMemo(
+      () => extractImageGallery(item, 'product'),
+      [item],
+    );
+    const [imgIdx, setImgIdx] = useState(0);
+    const [allFailed, setAllFailed] = useState(false);
 
     useEffect(() => {
-      setImgSrc(buildImageUrl(item.image, item.name, 'product'));
-    }, [item.image, item.name]);
+      setImgIdx(0);
+      setAllFailed(false);
+    }, [item.id, item.image, galleryUrls.length]);
+
+    const fallbackUri = getFallbackImage(
+      item.name,
+      'product',
+      item.category,
+    );
+    const imgSrc = allFailed
+      ? fallbackUri
+      : galleryUrls[imgIdx] || fallbackUri;
 
     const inStock = (item.stock_in_hand ?? 1) > 0;
     const price = parseFloat(item.price) || 0;
@@ -146,17 +152,32 @@ const ProductCard = React.memo(
                 </View>
               )}
               <BlurhashImage
-                category={item.name}
+                category={item.category || item.name}
+                fallbackUri={fallbackUri}
                 source={{ uri: imgSrc }}
                 style={cardStyles.img}
                 resizeMode="cover"
                 onError={() => {
-                  const fallback = getFallbackImage(item.name, 'product');
-                  if (imgSrc !== fallback) {
-                    setImgSrc(fallback);
+                  if (imgIdx + 1 < galleryUrls.length) {
+                    setImgIdx(imgIdx + 1);
+                  } else {
+                    setAllFailed(true);
                   }
                 }}
               />
+              {galleryUrls.length > 1 && (
+                <Pressable
+                  onPress={() =>
+                    setImgIdx(prev => (prev + 1) % galleryUrls.length)
+                  }
+                  style={cardStyles.multiPhotoPill}
+                  hitSlop={6}
+                >
+                  <Text style={cardStyles.multiPhotoText}>
+                    {imgIdx + 1}/{galleryUrls.length}
+                  </Text>
+                </Pressable>
+              )}
               {!inStock && (
                 <View style={cardStyles.oosOverlay}>
                   <Text style={cardStyles.oosLabel}>Out of Stock</Text>
@@ -371,6 +392,50 @@ export const CategoryScreen = ({ route }: any) => {
     }
   }, []);
 
+  useEffect(() => {
+    const mapRaw = (raw: any[]) =>
+      raw.map((rawItem: any) => {
+        const product = rawItem.product ?? rawItem.Product ?? rawItem;
+        const prodId = Number(
+          product.id ??
+            product.Id ??
+            rawItem.product_id ??
+            rawItem.ProductId ??
+            rawItem.id,
+        );
+        return {
+          cartItemId: rawItem.id ?? rawItem.Id,
+          id: prodId,
+          name: product.name ?? rawItem.name ?? 'Product',
+          price: parseFloat(product.price ?? rawItem.price ?? '0') || 0,
+          quantity: Number(rawItem.quantity ?? rawItem.Quantity ?? 1),
+        };
+      });
+
+    const unsubCart = subscribeCartUpdates(raw => {
+      if (Array.isArray(raw)) setCartItems(mapRaw(raw));
+    });
+    const unsubWish = subscribeWishlistUpdates(dataList => {
+      if (Array.isArray(dataList)) {
+        const ids = dataList.map((item: any) => {
+          const product = item.product ?? item.Product ?? item;
+          return Number(
+            product.id ??
+              product.Id ??
+              item.product_id ??
+              item.ProductId ??
+              item.id,
+          );
+        });
+        setWishlistProductIds(new Set(ids));
+      }
+    });
+    return () => {
+      unsubCart();
+      unsubWish();
+    };
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       showTabBar();
@@ -421,7 +486,8 @@ export const CategoryScreen = ({ route }: any) => {
 
   const handleAddToCart = async (id: number) => {
     const targetId = Number(id);
-    const success = await addToApiCart(targetId, 1);
+    const productObj = products.find(p => Number(p.id) === targetId);
+    const success = await addToApiCart(targetId, 1, productObj);
     if (success) {
       Toast.show('Item added to Cart', { duration: Toast.durations.SHORT });
       loadCart();
@@ -430,9 +496,10 @@ export const CategoryScreen = ({ route }: any) => {
 
   const handleQuantityIncrease = async (id: number) => {
     const targetId = Number(id);
+    const productObj = products.find(p => Number(p.id) === targetId);
     const existing = cartItems.find(c => Number(c.id) === targetId);
     if (existing) {
-      await addToApiCart(targetId, 1);
+      await addToApiCart(targetId, 1, productObj);
       loadCart();
     }
   };
@@ -451,12 +518,29 @@ export const CategoryScreen = ({ route }: any) => {
   };
 
   const openProductDetail = async (id: number) => {
+    const localProd = products.find(p => Number(p.id) === Number(id));
+    if (localProd) {
+      const localGallery = extractImageGallery(localProd, 'product');
+      setDetailProduct({
+        ...(localProd as any),
+        image: localGallery[0] || localProd.image,
+        images: localGallery,
+      });
+      setDetailLoading(false);
+    } else {
+      setDetailProduct(null);
+      setDetailLoading(true);
+    }
     setDetailVisible(true);
-    setDetailLoading(true);
     try {
       const detail = await fetchProductDetail(id);
       if (detail) {
-        setDetailProduct(detail);
+        const mergedGallery = extractImageGallery(detail, 'product');
+        setDetailProduct({
+          ...detail,
+          image: mergedGallery[0] || detail.image,
+          images: mergedGallery,
+        });
       }
     } finally {
       setDetailLoading(false);
@@ -510,7 +594,7 @@ export const CategoryScreen = ({ route }: any) => {
       >
         <View style={styles.headerTitleRow}>
           <Text style={[styles.headerTitle, { color: tokens.content.primary }]}>
-            Explore Catalog
+            Explore Category
           </Text>
           <View style={styles.headerActions}>
             <ThemeTogglePill compact />
@@ -545,8 +629,11 @@ export const CategoryScreen = ({ route }: any) => {
           >
             {allCategories.map(cat => {
               const isActive = activeCategory?.id === cat.id;
-              const iconName: SvkIconName =
-                CATEGORY_ICONS[cat.name] || 'sparkles';
+              const catImgUri = buildImageUrl(
+                cat.image || cat.category_image || cat.ImagePath,
+                cat.name,
+                'category',
+              );
               return (
                 <TouchableOpacity
                   key={cat.id}
@@ -560,15 +647,24 @@ export const CategoryScreen = ({ route }: any) => {
                   ]}
                   activeOpacity={0.8}
                 >
-                  <View style={{ marginBottom: 4 }}>
-                    <SvkIcon
-                      name={iconName}
-                      size={20}
-                      color={
-                        isActive
-                          ? tokens.brand.primary
-                          : tokens.content.tertiary
-                      }
+                  <View
+                    style={[
+                      styles.sidebarThumbRing,
+                      {
+                        backgroundColor: tokens.surface.glassStrong,
+                        borderColor: isActive
+                          ? tokens.brand.gold
+                          : tokens.surface.glassBorder,
+                      },
+                    ]}
+                  >
+                    <BlurhashImage
+                      category={cat.name}
+                      fallbackType="category"
+                      fallbackUri={getFallbackImage(cat.name, 'category')}
+                      source={{ uri: catImgUri }}
+                      style={styles.sidebarThumbImg}
+                      resizeMode="cover"
                     />
                   </View>
                   <Text
@@ -594,22 +690,52 @@ export const CategoryScreen = ({ route }: any) => {
         <View style={styles.productPanel}>
           {activeCategory && (
             <View style={styles.categoryBanner}>
-              <Text
-                style={[
-                  styles.categoryBannerTitle,
-                  { color: tokens.content.primary },
-                ]}
-              >
-                {activeCategory.name}
-              </Text>
-              <Text
-                style={[
-                  styles.categoryBannerCount,
-                  { color: tokens.content.tertiary },
-                ]}
-              >
-                {filteredProducts.length} Curated Items Available
-              </Text>
+              <View style={styles.categoryBannerHeader}>
+                <View
+                  style={[
+                    styles.bannerCatThumbWrap,
+                    { borderColor: tokens.border.gold },
+                  ]}
+                >
+                  <BlurhashImage
+                    category={activeCategory.name}
+                    fallbackType="category"
+                    fallbackUri={getFallbackImage(
+                      activeCategory.name,
+                      'category',
+                    )}
+                    source={{
+                      uri: buildImageUrl(
+                        activeCategory.image ||
+                          activeCategory.category_image ||
+                          activeCategory.ImagePath,
+                        activeCategory.name,
+                        'category',
+                      ),
+                    }}
+                    style={styles.bannerCatThumbImg}
+                    resizeMode="cover"
+                  />
+                </View>
+                <View style={styles.bannerCatMeta}>
+                  <Text
+                    style={[
+                      styles.categoryBannerTitle,
+                      { color: tokens.content.primary },
+                    ]}
+                  >
+                    {activeCategory.name}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.categoryBannerCount,
+                      { color: tokens.content.tertiary },
+                    ]}
+                  >
+                    {filteredProducts.length} Curated Items Available
+                  </Text>
+                </View>
+              </View>
 
               <ScrollView
                 horizontal
@@ -811,9 +937,17 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: 'transparent',
   },
-  sidebarEmoji: {
-    fontSize: 20,
-    marginBottom: 4,
+  sidebarThumbRing: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    marginBottom: 5,
+  },
+  sidebarThumbImg: {
+    width: '100%',
+    height: '100%',
   },
   sidebarLabel: {
     ...TYPOGRAPHY.caption,
@@ -822,6 +956,26 @@ const styles = StyleSheet.create({
   },
   productPanel: { flex: 1 },
   categoryBanner: { padding: SPACING.sm },
+  categoryBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  bannerCatThumbWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: 1.2,
+    overflow: 'hidden',
+  },
+  bannerCatThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  bannerCatMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
   categoryBannerTitle: {
     ...TYPOGRAPHY.headingS,
     fontWeight: '800',
@@ -909,6 +1063,7 @@ const cardStyles = StyleSheet.create({
     elevation: 4,
   },
   imgBox: {
+    width: '100%',
     height: 118,
     alignItems: 'center',
     justifyContent: 'center',
@@ -918,6 +1073,22 @@ const cardStyles = StyleSheet.create({
     overflow: 'hidden',
   },
   img: { width: '100%', height: '100%' },
+  multiPhotoPill: {
+    position: 'absolute',
+    bottom: 6,
+    right: 6,
+    backgroundColor: 'rgba(4, 8, 20, 0.78)',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  multiPhotoText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+  },
   discountBadge: {
     position: 'absolute',
     top: 6,

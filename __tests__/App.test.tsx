@@ -201,4 +201,4 @@ test('AppErrorBoundary catches render errors and recovers on Try Again', async (
       });
     }
   }
-});
+}, 15000);

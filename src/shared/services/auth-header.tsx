@@ -1,6 +1,6 @@
 import { getStoredAuthToken } from './customerSession';
 
-export async function authHeader() {
+export async function authHeader(): Promise<Record<string, string>> {
   try {
     const tok = await getStoredAuthToken();
     if (tok && tok.trim().length > 0) {

@@ -579,7 +579,7 @@ describe('Customer Auth Policy, Email Check, Token Generation & Manual Logout', 
         'OTP Verified & Customer Tokens Generated',
       );
       expect(combined).not.toContain('GENERATED ACCESS TOKEN');
-      expect(combined).not.toContain('Continue to SVK E-COM');
+      expect(combined).not.toContain('Continue to SVK MART');
     } finally {
       await act(async () => {
         tree?.unmount();

@@ -143,7 +143,7 @@ export const SvkLogo: React.FC<SvkLogoProps> = ({
             { fontSize: dimensions.fontSize, color: textColor },
           ]}
         >
-          SVK <Text style={{ color: accentTextColor }}>E-COM</Text>
+          SVK <Text style={{ color: accentTextColor }}>MART</Text>
         </Text>
         {showTagline && variant !== 'compact' && (
           <Text

@@ -33,6 +33,8 @@ import {
   PaymentSuccessReceipt,
 } from '../../../shared/context/PaymentSuccessContext';
 import PaymentSuccessModalView from '../../elements/PaymentSuccessModal';
+import { emitCartUpdate } from '../../../shared/services/main-service';
+import { setAsyncData } from '../../../shared/utils/storage';
 import { TYPOGRAPHY } from '../../../design-system/tokens/typography';
 import { SPACING } from '../../../design-system/tokens/spacing';
 
@@ -73,6 +75,8 @@ export default function PlaceOrderScreen({ navigation }: any) {
     transactionId: string,
     appLabel: string,
   ) => {
+    setAsyncData('cart', []).catch(() => {});
+    emitCartUpdate([]);
     const receipt: PaymentSuccessReceipt = {
       transactionId,
       amount: payableAmount,
@@ -105,7 +109,7 @@ export default function PlaceOrderScreen({ navigation }: any) {
         payeeVpa: DEFAULT_MERCHANT_VPA,
         amount: payableAmount,
         appLabel: 'Mobile UPI Apps',
-        transactionNote: 'SVK E-COM Checkout Order',
+        transactionNote: 'SVK MART Checkout Order',
       });
       if (result.status === 'returned') {
         completeCheckoutUpiAndRedirect(result.transactionId, result.appLabel);
@@ -132,6 +136,8 @@ export default function PlaceOrderScreen({ navigation }: any) {
       setIsPlacing(true);
       setTimeout(() => {
         setIsPlacing(false);
+        setAsyncData('cart', []).catch(() => {});
+        emitCartUpdate([]);
         navigation.navigate('OrderTracking');
       }, 1200);
     }

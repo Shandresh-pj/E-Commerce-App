@@ -17,8 +17,8 @@ export interface UpiLaunchResult {
   appLabel: string;
 }
 
-export const DEFAULT_MERCHANT_VPA = 'svkecom@okicici';
-export const DEFAULT_MERCHANT_NAME = 'SVK E-COM';
+export const DEFAULT_MERCHANT_VPA = 'svkmart@okicici';
+export const DEFAULT_MERCHANT_NAME = 'SVK MART';
 
 export interface UpiAppOption {
   id: string;
@@ -56,7 +56,7 @@ export const buildUpiPaymentUrl = ({
   payeeVpa = DEFAULT_MERCHANT_VPA,
   payeeName = DEFAULT_MERCHANT_NAME,
   amount,
-  transactionNote = 'SVK E-COM Order Payment',
+  transactionNote = 'SVK MART Order Payment',
   transactionRef,
 }: UpiPaymentParams & { transactionRef: string }): string => {
   const safeAmount = Math.max(1, Number(amount) || 1).toFixed(2);

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -21,11 +21,16 @@ import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
 import { MovingBackground } from '../../elements/MovingBackground';
 import {
   FadeInSlideView,
+  PulseAuraDot,
   ScalePressable,
 } from '../../../design-system/components/AnimatedPrimitives';
 import { buildImageUrl } from '../../../shared/utils/imageHelper';
 import { getAsyncData } from '../../../shared/utils/storage';
-import { fetchMyProfile } from '../../../shared/services/main-service';
+import {
+  fetchMyProfile,
+  fetchMyWishlist,
+  subscribeWishlistUpdates,
+} from '../../../shared/services/main-service';
 import {
   fetchUserRolePermissions,
   hasMenuPermission,
@@ -50,12 +55,14 @@ interface MenuSectionDef {
 export const ProfileScreen = ({ navigation, dispatch }: any) => {
   const insets = useSafeAreaInsets();
   const { tokens, isDark, themeMode, setTheme } = useTheme();
-  const { maxContentWidth, contentPadding } = useResponsive();
+  const { width, maxContentWidth, contentPadding, isTablet, isLandscape } =
+    useResponsive();
 
   const [refreshing, setRefreshing] = useState(false);
   const [showLogoutAlert, setShowLogoutAlert] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [rawProfile, setRawProfile] = useState<any>(null);
+  const [wishlistCount, setWishlistCount] = useState(0);
   const [permissions, setPermissions] = useState<RolePermissionItem[] | null>(
     null,
   );
@@ -70,7 +77,7 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
     avatar: string | null;
   }>({
     name: 'SVK Member',
-    email: 'member@svkecom.com',
+    email: 'member@svkmart.com',
     phone: '+1 555 000 0000',
     avatar: null,
   });
@@ -107,7 +114,7 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
         'SVK Member';
 
       const initialEmail =
-        storedUser?.email || storedUser?.Email || 'member@svkecom.com';
+        storedUser?.email || storedUser?.Email || 'member@svkmart.com';
       const initialPhone =
         storedUser?.mobilenumber ||
         storedUser?.mobileNumber ||
@@ -187,9 +194,21 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
     }
   }, []);
 
+  useEffect(() => {
+    const unsub = subscribeWishlistUpdates(list => {
+      if (Array.isArray(list)) setWishlistCount(list.length);
+    });
+    return unsub;
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       loadProfile();
+      fetchMyWishlist()
+        .then(list => {
+          if (Array.isArray(list)) setWishlistCount(list.length);
+        })
+        .catch(() => {});
     }, [loadProfile]),
   );
 
@@ -305,6 +324,7 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
   const glassBg = tokens.surface.glassStrong;
   const glassBorder = tokens.surface.glassBorder;
 
+  const useTwoColMenu = (isTablet || isLandscape) && width >= 680;
   const initials =
     user.name
       .split(' ')
@@ -513,73 +533,157 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
           </View>
         </FadeInSlideView>
 
-        {/* Menu Sections */}
-        {filteredMenuSections.map((section, sIdx) => (
-          <FadeInSlideView
-            key={sIdx}
-            delay={130 + sIdx * 45}
-            style={styles.sectionContainer}
-          >
-            <Text
-              style={[styles.sectionTitle, { color: tokens.content.secondary }]}
-            >
-              {section.title}
-            </Text>
-            <View
+        {/* Quick Settings Highlights (Wishlist, Orders, Wallet) */}
+        <FadeInSlideView delay={75} style={styles.quickAccessRow}>
+          {[
+            {
+              label: 'Wishlist',
+              value: `${wishlistCount} saved`,
+              icon: 'heartFilled' as SvkIconName,
+              accent: tokens.brand.rose,
+              route: 'WishList',
+            },
+            {
+              label: 'Orders',
+              value: 'Track & Reorder',
+              icon: 'bag' as SvkIconName,
+              accent: tokens.brand.primary,
+              route: 'MyOrders',
+            },
+            {
+              label: 'Wallet',
+              value: 'Rewards & Cash',
+              icon: 'wallet' as SvkIconName,
+              accent: tokens.brand.gold,
+              route: 'Wallet',
+            },
+          ].map(card => (
+            <ScalePressable
+              key={card.label}
+              scaleTo={0.96}
+              onPress={() => navigation.navigate(card.route)}
               style={[
-                styles.menuCard,
-                { backgroundColor: glassBg, borderColor: glassBorder },
+                styles.quickTile,
+                {
+                  backgroundColor: glassBg,
+                  borderColor: glassBorder,
+                },
               ]}
             >
-              {section.items.map((item, iIdx) => (
-                <Pressable
-                  key={iIdx}
-                  onPress={() =>
-                    navigation.navigate(item.route, { email: user.email })
-                  }
-                  style={({ pressed }) => [
-                    styles.menuItem,
-                    iIdx < section.items.length - 1 && {
-                      borderBottomWidth: 1,
-                      borderBottomColor: tokens.border.subtle,
-                    },
-                    pressed && {
-                      backgroundColor: isDark
-                        ? 'rgba(255, 255, 255, 0.05)'
-                        : 'rgba(37, 99, 235, 0.04)',
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.menuIconBox,
-                      { backgroundColor: tokens.brand.primarySoft },
+              <View
+                style={[
+                  styles.quickTileIcon,
+                  { backgroundColor: tokens.surface.secondary },
+                ]}
+              >
+                <SvkIcon name={card.icon} size={17} color={card.accent} />
+              </View>
+              <Text
+                style={[styles.quickTileLabel, { color: tokens.content.primary }]}
+                numberOfLines={1}
+              >
+                {card.label}
+              </Text>
+              <Text
+                style={[styles.quickTileSub, { color: tokens.content.tertiary }]}
+                numberOfLines={1}
+              >
+                {card.value}
+              </Text>
+            </ScalePressable>
+          ))}
+        </FadeInSlideView>
+
+        {/* Menu Sections */}
+        <View style={useTwoColMenu ? styles.menuGridWide : undefined}>
+          {filteredMenuSections.map((section, sIdx) => (
+            <FadeInSlideView
+              key={sIdx}
+              delay={130 + sIdx * 45}
+              style={[
+                styles.sectionContainer,
+                useTwoColMenu && styles.sectionWideItem,
+              ]}
+            >
+              <Text
+                style={[styles.sectionTitle, { color: tokens.content.secondary }]}
+              >
+                {section.title}
+              </Text>
+              <View
+                style={[
+                  styles.menuCard,
+                  { backgroundColor: glassBg, borderColor: glassBorder },
+                ]}
+              >
+                {section.items.map((item, iIdx) => (
+                  <Pressable
+                    key={iIdx}
+                    onPress={() =>
+                      navigation.navigate(item.route, { email: user.email })
+                    }
+                    style={({ pressed }) => [
+                      styles.menuItem,
+                      iIdx < section.items.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: tokens.border.subtle,
+                      },
+                      pressed && {
+                        backgroundColor: isDark
+                          ? 'rgba(255, 255, 255, 0.05)'
+                          : 'rgba(37, 99, 235, 0.04)',
+                      },
                     ]}
                   >
+                    <View
+                      style={[
+                        styles.menuIconBox,
+                        { backgroundColor: tokens.brand.primarySoft },
+                      ]}
+                    >
+                      <SvkIcon
+                        name={item.icon}
+                        size={17}
+                        color={tokens.brand.primary}
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.menuItemLabel,
+                        { color: tokens.content.primary },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                    {item.route === 'WishList' && wishlistCount > 0 && (
+                      <View
+                        style={[
+                          styles.menuCountPill,
+                          { backgroundColor: tokens.brand.goldSoft },
+                        ]}
+                      >
+                        <PulseAuraDot size={5} color={tokens.brand.rose} />
+                        <Text
+                          style={[
+                            styles.menuCountPillText,
+                            { color: tokens.content.gold },
+                          ]}
+                        >
+                          {wishlistCount} saved
+                        </Text>
+                      </View>
+                    )}
                     <SvkIcon
-                      name={item.icon}
-                      size={17}
-                      color={tokens.brand.primary}
+                      name="chevronRight"
+                      size={16}
+                      color={tokens.content.tertiary}
                     />
-                  </View>
-                  <Text
-                    style={[
-                      styles.menuItemLabel,
-                      { color: tokens.content.primary },
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                  <SvkIcon
-                    name="chevronRight"
-                    size={16}
-                    color={tokens.content.tertiary}
-                  />
-                </Pressable>
-              ))}
-            </View>
-          </FadeInSlideView>
-        ))}
+                  </Pressable>
+                ))}
+              </View>
+            </FadeInSlideView>
+          ))}
+        </View>
 
         {/* Sign Out */}
         <FadeInSlideView delay={280}>
@@ -782,6 +886,46 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 3,
   },
+  quickAccessRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 18,
+  },
+  quickTile: {
+    flex: 1,
+    borderRadius: 18,
+    borderWidth: 1.2,
+    padding: 12,
+    alignItems: 'center',
+  },
+  quickTileIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  quickTileLabel: { fontSize: 12.5, fontWeight: '800' },
+  quickTileSub: { fontSize: 10.5, fontWeight: '600', marginTop: 2 },
+  menuGridWide: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+  },
+  sectionWideItem: {
+    width: '48.8%',
+  },
+  menuCountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    marginRight: 6,
+  },
+  menuCountPillText: { fontSize: 10.5, fontWeight: '800' },
   themePillText: {
     fontSize: 12.5,
     fontWeight: '700',

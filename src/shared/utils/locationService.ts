@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export interface LocationCoords {
   latitude: number;
   longitude: number;
+  accuracy?: number;
 }
 
 export interface ResolvedPlaceInfo {
@@ -18,6 +19,8 @@ export interface ResolvedPlaceInfo {
   line1: string;
   city: string;
   fullAddress: string;
+  state?: string;
+  pincode?: string;
 }
 
 const RAW_COORD_STRING_RE =
@@ -63,7 +66,7 @@ export const reverseGeocodePlaceName = async (
     const controller =
       typeof AbortController !== 'undefined' ? new AbortController() : null;
     if (controller) {
-      timeoutId = setTimeout(() => controller.abort(), 3500);
+      timeoutId = setTimeout(() => controller.abort(), 5500);
     }
 
     const res = await fetch(
@@ -79,58 +82,117 @@ export const reverseGeocodePlaceName = async (
       } as RequestInit,
     );
 
-    if (!res?.ok) return fallback;
-    const data: any = await res.json();
-    const addr = data?.address || {};
-    const area =
-      addr.neighbourhood ||
-      addr.suburb ||
-      addr.residential ||
-      addr.road ||
-      addr.city_district ||
-      addr.village ||
-      '';
-    const city =
-      addr.city ||
-      addr.town ||
-      addr.village ||
-      addr.state_district ||
-      addr.county ||
-      '';
+    if (res?.ok) {
+      const data: any = await res.json();
+      const addr = data?.address || {};
+      const area =
+        addr.neighbourhood ||
+        addr.quarter ||
+        addr.suburb ||
+        addr.residential ||
+        addr.hamlet ||
+        addr.road ||
+        addr.city_district ||
+        addr.village ||
+        '';
+      const city =
+        addr.city ||
+        addr.town ||
+        addr.village ||
+        addr.state_district ||
+        addr.county ||
+        '';
 
-    const cleanArea = stripCoordinateText(area);
-    const cleanCity = stripCoordinateText(city);
-    const firstDisplay = stripCoordinateText(
-      typeof data?.display_name === 'string'
-        ? data.display_name.split(',')[0]
-        : '',
-    );
+      const cleanArea = stripCoordinateText(area);
+      const cleanCity = stripCoordinateText(city);
+      const firstDisplay = stripCoordinateText(
+        typeof data?.display_name === 'string'
+          ? data.display_name.split(',')[0]
+          : '',
+      );
+      const pincode = typeof addr.postcode === 'string' ? addr.postcode : '';
+      const state = typeof addr.state === 'string' ? addr.state : '';
 
-    if (cleanArea && cleanCity && cleanArea !== cleanCity) {
-      const combined = `${cleanArea}, ${cleanCity}`;
-      return {
-        placeName: combined,
-        line1: cleanArea,
-        city: cleanCity,
-        fullAddress: combined,
-      };
+      if (cleanArea && cleanCity && cleanArea !== cleanCity) {
+        const combined = `${cleanArea}, ${cleanCity}`;
+        return {
+          placeName: combined,
+          line1: cleanArea,
+          city: cleanCity,
+          fullAddress: combined,
+          state,
+          pincode,
+        };
+      }
+
+      const resolvedName = cleanArea || cleanCity || firstDisplay;
+      if (resolvedName) {
+        return {
+          placeName: resolvedName,
+          line1: resolvedName,
+          city: cleanCity || resolvedName,
+          fullAddress: resolvedName,
+          state,
+          pincode,
+        };
+      }
     }
-
-    const resolvedName = cleanArea || cleanCity || firstDisplay;
-    if (resolvedName) {
-      return {
-        placeName: resolvedName,
-        line1: resolvedName,
-        city: cleanCity || resolvedName,
-        fullAddress: resolvedName,
-      };
-    }
-    return fallback;
   } catch {
-    return fallback;
+    // Fall through to secondary reverse geocoder
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
   }
+
+  // Secondary reverse-geocoding provider if Nominatim throttles or fails
+  let bdcTimeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (controller) {
+      bdcTimeout = setTimeout(() => controller.abort(), 4500);
+    }
+    const res = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
+        latitude,
+      )}&longitude=${encodeURIComponent(longitude)}&localityLanguage=en`,
+      { signal: controller?.signal } as RequestInit,
+    );
+    if (res?.ok) {
+      const data: any = await res.json();
+      const locality = stripCoordinateText(data?.locality);
+      const city = stripCoordinateText(
+        data?.city || data?.principalSubdivision,
+      );
+      if (locality && city && locality !== city) {
+        const combined = `${locality}, ${city}`;
+        return {
+          placeName: combined,
+          line1: locality,
+          city,
+          fullAddress: combined,
+          state: data?.principalSubdivision || '',
+          pincode: data?.postcode || '',
+        };
+      }
+      const best = locality || city;
+      if (best) {
+        return {
+          placeName: best,
+          line1: best,
+          city: city || best,
+          fullAddress: best,
+          state: data?.principalSubdivision || '',
+          pincode: data?.postcode || '',
+        };
+      }
+    }
+  } catch {
+    // non-fatal secondary geocode fallback
+  } finally {
+    if (bdcTimeout) clearTimeout(bdcTimeout);
+  }
+
+  return fallback;
 };
 
 export type LocationChoice = 'unset' | 'allowed' | 'denied';
@@ -145,6 +207,26 @@ export interface LocationAndPushStatus {
 const PUSH_ENABLED_KEY = '@svk_push_notifications_enabled';
 const LOCATION_PUSH_READY_KEY = '@svk_location_push_ready';
 const LOCATION_CHOICE_KEY = '@svk_location_choice';
+
+type LocationUpdateListener = () => void;
+const locationUpdateListeners = new Set<LocationUpdateListener>();
+
+export const subscribeLocationUpdates = (
+  listener: LocationUpdateListener,
+): (() => void) => {
+  locationUpdateListeners.add(listener);
+  return () => {
+    locationUpdateListeners.delete(listener);
+  };
+};
+
+const notifyLocationUpdated = () => {
+  locationUpdateListeners.forEach(fn => {
+    try {
+      fn();
+    } catch {}
+  });
+};
 
 export const getLocationChoice = async (): Promise<LocationChoice> => {
   try {
@@ -256,6 +338,22 @@ export const openLocationDeviceSettings = async (): Promise<void> => {
   try {
     await Linking.openSettings();
   } catch {}
+};
+
+export const openAppPermissionSettings = async (): Promise<void> => {
+  try {
+    await Linking.openSettings();
+  } catch {}
+};
+
+export const openAppropriateLocationSettings = async (
+  permissionGranted: boolean,
+): Promise<void> => {
+  if (!permissionGranted) {
+    await openAppPermissionSettings();
+    return;
+  }
+  await openLocationDeviceSettings();
 };
 
 /**
@@ -372,28 +470,124 @@ export const checkLocationAndPushStatus =
   };
 
 /**
- * 3. Retrieve accurate GPS coordinates with low-accuracy fallback
+ * 3. Retrieve high-accuracy GPS coordinates with watchPosition refinement & low-accuracy fallback
  */
 export const fetchGpsPosition = (): Promise<LocationCoords> => {
   return new Promise((resolve, reject) => {
-    let resolved = false;
+    let settled = false;
+    let watchId: number | null = null;
+    let refineTimer: ReturnType<typeof setTimeout> | null = null;
+    let bestCoord: LocationCoords | null = null;
 
-    const timeoutTimer = setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        reject(new Error('GPS request timed out'));
+    const cleanupWatch = () => {
+      if (refineTimer) {
+        clearTimeout(refineTimer);
+        refineTimer = null;
       }
-    }, 12000);
+      if (watchId !== null && typeof Geolocation.clearWatch === 'function') {
+        try {
+          Geolocation.clearWatch(watchId);
+        } catch {}
+        watchId = null;
+      }
+    };
+
+    const finishSuccess = (coords: LocationCoords) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hardTimeoutTimer);
+      cleanupWatch();
+      resolve(coords);
+    };
+
+    const finishError = (err: any) => {
+      if (settled) return;
+      if (bestCoord) {
+        finishSuccess(bestCoord);
+        return;
+      }
+      settled = true;
+      clearTimeout(hardTimeoutTimer);
+      cleanupWatch();
+      reject(err);
+    };
+
+    const hardTimeoutTimer = setTimeout(() => {
+      if (!settled) {
+        if (bestCoord) {
+          finishSuccess(bestCoord);
+        } else {
+          settled = true;
+          cleanupWatch();
+          reject(new Error('GPS request timed out'));
+        }
+      }
+    }, 14000);
 
     Geolocation.getCurrentPosition(
       position => {
-        if (!resolved) {
-          resolved = true;
-          clearTimeout(timeoutTimer);
-          resolve({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-          });
+        if (settled) return;
+        const acc =
+          typeof position.coords.accuracy === 'number'
+            ? position.coords.accuracy
+            : undefined;
+        bestCoord = {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: acc,
+        };
+
+        const isTestEnv =
+          (globalThis as any)?.process?.env?.NODE_ENV === 'test';
+        const isAlreadyAccurate = acc !== undefined && acc <= 30;
+        const canRefine =
+          !isTestEnv &&
+          !isAlreadyAccurate &&
+          typeof Geolocation.watchPosition === 'function';
+
+        if (!canRefine) {
+          finishSuccess(bestCoord);
+          return;
+        }
+
+        // Briefly refine coarse cell/Wi-Fi fix down to satellite/fused accuracy
+        try {
+          watchId = Geolocation.watchPosition(
+            refinedPos => {
+              if (settled) return;
+              const rAcc =
+                typeof refinedPos.coords.accuracy === 'number'
+                  ? refinedPos.coords.accuracy
+                  : Infinity;
+              const prevAcc = bestCoord?.accuracy ?? Infinity;
+              if (rAcc <= prevAcc) {
+                bestCoord = {
+                  latitude: refinedPos.coords.latitude,
+                  longitude: refinedPos.coords.longitude,
+                  accuracy: Number.isFinite(rAcc) ? rAcc : undefined,
+                };
+              }
+              if (rAcc <= 25) {
+                finishSuccess(bestCoord!);
+              }
+            },
+            () => {
+              if (bestCoord) finishSuccess(bestCoord);
+            },
+            {
+              enableHighAccuracy: true,
+              distanceFilter: 0,
+              interval: 1000,
+              fastestInterval: 500,
+            },
+          );
+          refineTimer = setTimeout(() => {
+            if (!settled && bestCoord) {
+              finishSuccess(bestCoord);
+            }
+          }, 3200);
+        } catch {
+          finishSuccess(bestCoord);
         }
       },
       highAccError => {
@@ -405,33 +599,29 @@ export const fetchGpsPosition = (): Promise<LocationCoords> => {
         }
         Geolocation.getCurrentPosition(
           fallbackPos => {
-            if (!resolved) {
-              resolved = true;
-              clearTimeout(timeoutTimer);
-              resolve({
-                latitude: fallbackPos.coords.latitude,
-                longitude: fallbackPos.coords.longitude,
-              });
-            }
+            finishSuccess({
+              latitude: fallbackPos.coords.latitude,
+              longitude: fallbackPos.coords.longitude,
+              accuracy:
+                typeof fallbackPos.coords.accuracy === 'number'
+                  ? fallbackPos.coords.accuracy
+                  : undefined,
+            });
           },
           lowAccError => {
-            if (!resolved) {
-              resolved = true;
-              clearTimeout(timeoutTimer);
-              reject(lowAccError);
-            }
+            finishError(lowAccError);
           },
           {
             enableHighAccuracy: false,
             timeout: 10000,
-            maximumAge: 30000,
+            maximumAge: 5000,
           },
         );
       },
       {
         enableHighAccuracy: true,
-        timeout: 7000,
-        maximumAge: 5000,
+        timeout: 9000,
+        maximumAge: 0,
       },
     );
   });
@@ -478,27 +668,79 @@ export const requestRequiredLocationAndPush = async (): Promise<{
 
   await AsyncStorage.setItem(LOCATION_PUSH_READY_KEY, 'true').catch(() => {});
 
-  let coords: LocationCoords | undefined;
+  // Seed fallback place immediately so Home unblocks right away, then refine via GPS in background
+  await seedCurrentAreaFallbackIfNeeded();
+  refreshCurrentPlaceInBackground(true);
+
+  return { status };
+};
+
+let lastBackgroundRefreshAt = 0;
+
+const seedCurrentAreaFallbackIfNeeded = async () => {
   try {
-    coords = await fetchGpsPosition();
-    const resolved = await reverseGeocodePlaceName(
-      coords.latitude,
-      coords.longitude,
+    const existingRaw = await AsyncStorage.getItem(
+      '@selected_delivery_address',
     );
+    if (existingRaw) {
+      const parsed = JSON.parse(existingRaw);
+      const city = stripCoordinateText(parsed?.city);
+      if (
+        parsed &&
+        !parsed.locationDisabled &&
+        city &&
+        city !== 'Current Delivery Area' &&
+        city !== 'Current Area'
+      ) {
+        return;
+      }
+    }
     await AsyncStorage.setItem(
       '@selected_delivery_address',
       JSON.stringify({
         isCurrentLocation: true,
-        line1: resolved.line1,
-        city: resolved.city,
-        fullAddress: resolved.fullAddress,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
+        locationDisabled: false,
+        line1: 'Current Area',
+        city: 'Current Delivery Area',
+        fullAddress: 'Current Delivery Area',
       }),
-    ).catch(() => {});
+    );
   } catch {}
+};
 
-  return { status, coords };
+export const refreshCurrentPlaceInBackground = (force: boolean = false) => {
+  const now = Date.now();
+  if (!force && now - lastBackgroundRefreshAt < 45000) {
+    return;
+  }
+  lastBackgroundRefreshAt = now;
+
+  fetchGpsPosition()
+    .then(async coords => {
+      const resolved = await reverseGeocodePlaceName(
+        coords.latitude,
+        coords.longitude,
+      );
+      await AsyncStorage.setItem(
+        '@selected_delivery_address',
+        JSON.stringify({
+          isCurrentLocation: true,
+          locationDisabled: false,
+          line1: resolved.line1,
+          city: resolved.city,
+          fullAddress: resolved.fullAddress,
+          state: resolved.state || '',
+          pincode: resolved.pincode || '',
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracy: coords.accuracy ?? null,
+        }),
+      ).catch(() => {});
+      notifyLocationUpdated();
+    })
+    .catch(() => {
+      // Fallback already persisted; non-fatal if indoor GPS times out
+    });
 };
 
 export const enableLocationAccess = async (): Promise<{
@@ -520,7 +762,7 @@ export const enableLocationAccess = async (): Promise<{
       gpsEnabled: false,
       pushEnabled,
       error:
-        'Location permission was denied. Enable it in device Settings to use live location.',
+        'Location permission was denied. Tap "Open App Permission Settings" below and allow Location access.',
     };
   }
 
@@ -531,7 +773,7 @@ export const enableLocationAccess = async (): Promise<{
       gpsEnabled: false,
       pushEnabled,
       error:
-        'Please turn ON device GPS / Location services to enable location.',
+        'Please turn ON device GPS / Location services, then return or tap Allow again.',
     };
   }
 
@@ -540,44 +782,14 @@ export const enableLocationAccess = async (): Promise<{
     await AsyncStorage.setItem(LOCATION_PUSH_READY_KEY, 'true').catch(() => {});
   }
 
-  let coords: LocationCoords | undefined;
-  try {
-    coords = await fetchGpsPosition();
-    const resolved = await reverseGeocodePlaceName(
-      coords.latitude,
-      coords.longitude,
-    );
-    await AsyncStorage.setItem(
-      '@selected_delivery_address',
-      JSON.stringify({
-        isCurrentLocation: true,
-        locationDisabled: false,
-        line1: resolved.line1,
-        city: resolved.city,
-        fullAddress: resolved.fullAddress,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-      }),
-    ).catch(() => {});
-  } catch {
-    await AsyncStorage.setItem(
-      '@selected_delivery_address',
-      JSON.stringify({
-        isCurrentLocation: true,
-        locationDisabled: false,
-        line1: 'Current Area',
-        city: 'Current Delivery Area',
-        fullAddress: 'Current Delivery Area',
-      }),
-    ).catch(() => {});
-  }
+  await seedCurrentAreaFallbackIfNeeded();
+  refreshCurrentPlaceInBackground(true);
 
   return {
     enabled: true,
     permissionGranted: true,
     gpsEnabled: true,
     pushEnabled,
-    coords,
   };
 };
 

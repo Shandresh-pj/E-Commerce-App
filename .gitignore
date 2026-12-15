@@ -64,6 +64,53 @@ yarn-error.log
 # Temporary files created by Metro to check the health of the file watcher
 .metro-health-check*
 
+# Ruby / Bundler
+.bundle/
+
+# IDE / Editors
+.vscode/
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Android native / CMake / Kotlin / Gradle artifacts & build outputs
+**/.gradle/
+**/.cxx/
+**/.kotlin/
+android/app/.cxx/
+android/.cxx/
+*.apk
+*.ap_
+*.aab
+android/app/debug/
+android/app/release/
+android/app/src/main/assets/*.bundle*
+
+# Tooling caches, logs, crash dumps & E2E/test artifacts
+.eslintcache
+*.tsbuildinfo
+*.log
+hs_err_pid*.log
+replay_pid*.log
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.tmp
+*.bak
+*.orig
+
 # testing
 /coverage
 

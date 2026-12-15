@@ -156,7 +156,7 @@ const SAMPLE_CAMPAIGNS: HomeBannerCampaign[] = [
   {
     id: 'atelier-edit',
     tabLabel: 'Featured',
-    badge: 'SVK E-COM · CURATED EDIT',
+    badge: 'SVK MART · CURATED EDIT',
     title: 'Timeless Essentials, Wrapped in Care',
     subtitle:
       'Handpicked originals from certified partners with official SVK warranty.',
@@ -428,7 +428,7 @@ describe('Security Hardening, 3D Vector Icons, Directional Motion & Responsive H
   test('UPI Apps click opens mobile inbuilt chooser URI, redirects back, and renders Payment Success popup', async () => {
     const uri = buildUpiPaymentUrl({
       payeeVpa: 'merchant@okicici',
-      payeeName: 'SVK E-COM',
+      payeeName: 'SVK MART',
       amount: 499,
       transactionRef: 'SVK123456',
       transactionNote: 'Order Test',

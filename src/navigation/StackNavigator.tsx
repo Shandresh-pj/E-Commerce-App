@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createStackNavigator } from '@react-navigation/stack';
 import { LOGIN_SUCCESS } from '../shared/redux/constants/types';
 import { connect } from 'react-redux';
@@ -51,6 +51,10 @@ import AppLogo from '../view/elements/AppLogo';
 import { MovingBackground } from '../view/elements/MovingBackground';
 import { useTheme } from '../shared/context/ThemeContext';
 import { SvkLoader } from '../design-system/components/SvkLoader';
+import {
+  fetchAllProducts,
+  fetchCategories,
+} from '../shared/services/main-service';
 
 const Stack = createStackNavigator();
 
@@ -118,6 +122,120 @@ const SplashLoader = () => {
   );
 };
 
+const silkTransitionSpec = {
+  animation: 'timing' as const,
+  config: {
+    duration: 380,
+    easing: RNEasing.bezier(0.22, 1, 0.36, 1),
+  },
+};
+
+const luxuryParallaxInterpolator: StackCardStyleInterpolator = ({
+  current,
+  next,
+  layouts: { screen },
+}) => {
+  const translateFocused = current.progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [screen.width, 0],
+    extrapolate: 'clamp',
+  });
+  const translateUnfocused = next
+    ? next.progress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, screen.width * -0.24],
+        extrapolate: 'clamp',
+      })
+    : 0;
+  const scaleUnfocused = next
+    ? next.progress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [1, 0.96],
+        extrapolate: 'clamp',
+      })
+    : 1;
+  const overlayOpacity = current.progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 0.16],
+    extrapolate: 'clamp',
+  });
+  return {
+    cardStyle: {
+      transform: [
+        {
+          translateX: RNAnimated.add(translateFocused, translateUnfocused),
+        },
+        { scale: scaleUnfocused },
+      ],
+    },
+    overlayStyle: { opacity: overlayOpacity },
+  };
+};
+
+const silkFadeScaleInterpolator: StackCardStyleInterpolator = ({
+  current,
+}) => ({
+  cardStyle: {
+    opacity: current.progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, 1],
+      extrapolate: 'clamp',
+    }),
+    transform: [
+      {
+        scale: current.progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.95, 1],
+          extrapolate: 'clamp',
+        }),
+      },
+      {
+        translateY: current.progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [18, 0],
+          extrapolate: 'clamp',
+        }),
+      },
+    ],
+  },
+});
+
+const modalSlideRiseInterpolator: StackCardStyleInterpolator = ({
+  current,
+  layouts: { screen },
+}) => ({
+  cardStyle: {
+    opacity: current.progress.interpolate({
+      inputRange: [0, 0.25, 1],
+      outputRange: [0, 0.92, 1],
+      extrapolate: 'clamp',
+    }),
+    transform: [
+      {
+        translateY: current.progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [screen.height * 0.22, 0],
+          extrapolate: 'clamp',
+        }),
+      },
+      {
+        scale: current.progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.97, 1],
+          extrapolate: 'clamp',
+        }),
+      },
+    ],
+  },
+  overlayStyle: {
+    opacity: current.progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, 0.28],
+      extrapolate: 'clamp',
+    }),
+  },
+});
+
 const MainStackNavigator = (props: any) => {
   const { dispatch } = props;
   const { tokens } = useTheme();
@@ -125,6 +243,9 @@ const MainStackNavigator = (props: any) => {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    let isMounted = true;
+    let bootTimer: ReturnType<typeof setTimeout> | null = null;
+
     const getInitialRouteName = async () => {
       try {
         let parsedUser = await getAsyncData('user');
@@ -146,155 +267,57 @@ const MainStackNavigator = (props: any) => {
           typeof parsedUser === 'object' &&
           Object.keys(parsedUser).length > 0;
 
+        if (!isMounted) return;
+
         if (hasUser) {
           setInitialRouteName('Home');
           dispatch({
             type: LOGIN_SUCCESS,
             payload: { user: parsedUser, noRedirect: true },
           });
+          // Pre-warm catalog & categories during splash delay so cold starts render immediately
+          if ((globalThis as any)?.process?.env?.NODE_ENV !== 'test') {
+            fetchAllProducts(1, 50).catch(() => {});
+            fetchCategories().catch(() => {});
+          }
         } else {
           setInitialRouteName('Splash');
         }
       } catch {
-        setInitialRouteName('Splash');
+        if (isMounted) setInitialRouteName('Splash');
       } finally {
-        setTimeout(() => {
-          setIsLoading(false);
+        bootTimer = setTimeout(() => {
+          if (isMounted) setIsLoading(false);
         }, 950);
       }
     };
     getInitialRouteName();
+
+    return () => {
+      isMounted = false;
+      if (bootTimer) clearTimeout(bootTimer);
+    };
   }, [dispatch]);
+
+  const baseBackground = tokens.surface.base;
+  const defaultScreenOptions = useMemo(
+    () => ({
+      headerShown: false,
+      gestureEnabled: true,
+      cardOverlayEnabled: true,
+      cardStyle: { backgroundColor: baseBackground },
+      transitionSpec: {
+        open: silkTransitionSpec,
+        close: silkTransitionSpec,
+      },
+      cardStyleInterpolator: luxuryParallaxInterpolator,
+    }),
+    [baseBackground],
+  );
 
   if (isLoading) {
     return <SplashLoader />;
   }
-
-  const silkTransitionSpec = {
-    animation: 'timing' as const,
-    config: {
-      duration: 380,
-      easing: RNEasing.bezier(0.22, 1, 0.36, 1),
-    },
-  };
-
-  const luxuryParallaxInterpolator: StackCardStyleInterpolator = ({
-    current,
-    next,
-    layouts: { screen },
-  }) => {
-    const translateFocused = current.progress.interpolate({
-      inputRange: [0, 1],
-      outputRange: [screen.width, 0],
-      extrapolate: 'clamp',
-    });
-    const translateUnfocused = next
-      ? next.progress.interpolate({
-          inputRange: [0, 1],
-          outputRange: [0, screen.width * -0.24],
-          extrapolate: 'clamp',
-        })
-      : 0;
-    const scaleUnfocused = next
-      ? next.progress.interpolate({
-          inputRange: [0, 1],
-          outputRange: [1, 0.96],
-          extrapolate: 'clamp',
-        })
-      : 1;
-    const overlayOpacity = current.progress.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0, 0.16],
-      extrapolate: 'clamp',
-    });
-    return {
-      cardStyle: {
-        transform: [
-          {
-            translateX: RNAnimated.add(translateFocused, translateUnfocused),
-          },
-          { scale: scaleUnfocused },
-        ],
-      },
-      overlayStyle: { opacity: overlayOpacity },
-    };
-  };
-
-  const silkFadeScaleInterpolator: StackCardStyleInterpolator = ({
-    current,
-  }) => ({
-    cardStyle: {
-      opacity: current.progress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-      }),
-      transform: [
-        {
-          scale: current.progress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [0.95, 1],
-            extrapolate: 'clamp',
-          }),
-        },
-        {
-          translateY: current.progress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [18, 0],
-            extrapolate: 'clamp',
-          }),
-        },
-      ],
-    },
-  });
-
-  const modalSlideRiseInterpolator: StackCardStyleInterpolator = ({
-    current,
-    layouts: { screen },
-  }) => ({
-    cardStyle: {
-      opacity: current.progress.interpolate({
-        inputRange: [0, 0.25, 1],
-        outputRange: [0, 0.92, 1],
-        extrapolate: 'clamp',
-      }),
-      transform: [
-        {
-          translateY: current.progress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [screen.height * 0.22, 0],
-            extrapolate: 'clamp',
-          }),
-        },
-        {
-          scale: current.progress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [0.97, 1],
-            extrapolate: 'clamp',
-          }),
-        },
-      ],
-    },
-    overlayStyle: {
-      opacity: current.progress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, 0.28],
-        extrapolate: 'clamp',
-      }),
-    },
-  });
-
-  const defaultScreenOptions = {
-    headerShown: false,
-    gestureEnabled: true,
-    cardOverlayEnabled: true,
-    cardStyle: { backgroundColor: tokens.surface.base },
-    transitionSpec: {
-      open: silkTransitionSpec,
-      close: silkTransitionSpec,
-    },
-    cardStyleInterpolator: luxuryParallaxInterpolator,
-  };
 
   return (
     <Stack.Navigator

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AccessibilityInfo,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +16,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import Toast from 'react-native-root-toast';
 import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
 import { useTheme } from '../../../shared/context/ThemeContext';
@@ -24,6 +33,7 @@ import AppHeader from '../../elements/AppHeader';
 import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
 import {
   FadeInSlideView,
+  PulseAuraDot,
   ScalePressable,
   ShimmerButton,
 } from '../../../design-system/components/AnimatedPrimitives';
@@ -378,7 +388,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
         payeeVpa: vpa,
         amount: paymentAmount,
         appLabel,
-        transactionNote: `SVK E-COM Payment (${appLabel})`,
+        transactionNote: `SVK MART Payment (${appLabel})`,
       });
       if (result.status === 'returned') {
         completeUpiAndRedirect(result.transactionId, result.appLabel, vpa);
@@ -498,7 +508,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
         key,
         icon: 'qrCode',
         title: clean,
-        sub: 'UPI · linked to SVK E-COM',
+        sub: 'UPI · linked to SVK MART',
         removable: true,
       },
       ...methods,
@@ -525,7 +535,32 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
     }
   };
 
-  const isWideSplit = isTablet || isLandscape;
+  const isWideSplit = (isTablet || isLandscape) && width >= 680;
+  const walletShimmerX = useSharedValue(-180);
+
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(reduced => {
+        if (!active || reduced) return;
+        walletShimmerX.value = withRepeat(
+          withSequence(
+            withTiming(420, { duration: 2400, easing: Easing.inOut(Easing.ease) }),
+            withTiming(-180, { duration: 0 }),
+          ),
+          -1,
+          false,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [walletShimmerX]);
+
+  const walletShimmerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: walletShimmerX.value }, { skewX: '-22deg' }],
+  }));
 
   return (
     <MovingBackground style={s.root}>
@@ -537,7 +572,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
 
       <AppHeader
         title="Payment Methods"
-        subtitle="SVK E-COM encrypted card vault"
+        subtitle="SVK MART encrypted card vault"
       />
 
       <ScrollView
@@ -546,133 +581,145 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
           {
             paddingHorizontal: contentPadding,
             paddingBottom: insets.bottom + 36,
-            maxWidth: maxContentWidth,
+            maxWidth: isWideSplit ? Math.min(maxContentWidth, 1020) : maxContentWidth,
             alignSelf: 'center',
             width: '100%',
           },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* SVK Wallet Balance Card */}
-        <FadeInSlideView delay={40}>
-          <LinearGradient
-            colors={isDark ? ['#0E1A36', '#070E20'] : ['#1E3A8A', '#2563EB']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[
-              s.walletCard,
-              {
-                borderColor: isDark
-                  ? 'rgba(245, 196, 81, 0.35)'
-                  : 'rgba(255, 255, 255, 0.25)',
-              },
-            ]}
-          >
-            <View style={s.walletIconWrap}>
-              <SvkIcon name="wallet" color="#F5C451" size={22} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.walletLabel}>SVK E-COM Wallet Balance</Text>
-              <Text style={s.walletValue}>₹1,110</Text>
-            </View>
-            <TouchableOpacity
-              style={s.walletBtn}
-              onPress={() => navigation.navigate('Wallet')}
-              activeOpacity={0.85}
-            >
-              <Text style={s.walletBtnText}>Manage</Text>
-            </TouchableOpacity>
-          </LinearGradient>
-        </FadeInSlideView>
-
-        {/* Live Interactive Credit / Debit Card Vault Spotlight */}
-        <FadeInSlideView delay={80} style={s.spotlightSection}>
-          <View style={s.sectionHeaderRow}>
-            <Text
-              style={[
-                s.sectionLabel,
-                { color: tokens.content.secondary, marginTop: 0 },
-              ]}
-            >
-              ACTIVE CARD VAULT SHOWCASE
-            </Text>
-            <TouchableOpacity
-              onPress={() => setSpotlightFlipped(prev => !prev)}
-              accessibilityRole="button"
-              accessibilityLabel="Flip Preview Card"
-            >
-              <Text style={[s.flipHintText, { color: tokens.brand.accent }]}>
-                {spotlightFlipped ? 'Show Front ↻' : 'Flip Card ↻'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <InteractivePaymentCard
-            cardNumber={activeCardMethod?.maskedNumber || '•••• •••• •••• 4242'}
-            cardHolder={activeCardMethod?.holderName || 'SVK E-COM MEMBER'}
-            expiry={activeCardMethod?.expiry || '08/27'}
-            cvv="•••"
-            cardKind={activeCardMethod?.cardKind || 'Credit Card'}
-            networkOverride={activeCardMethod?.network}
-            flipped={spotlightFlipped}
-            maskNumber={true}
-            onToggleFlip={() => setSpotlightFlipped(prev => !prev)}
-            compact={isSmallPhone}
-          />
-
-          <View style={s.quickCardTypeRow}>
-            <ScalePressable
-              onPress={() => openAddCardStudio('Credit Card')}
-              style={{ flex: 1 }}
-            >
+        <View style={[isWideSplit && s.splitBody]}>
+          <View style={[isWideSplit && s.splitLeft]}>
+            {/* SVK Wallet Balance Card */}
+            <FadeInSlideView delay={40}>
               <LinearGradient
-                colors={tokens.gradients.accent}
+                colors={isDark ? ['#0E1A36', '#070E20'] : ['#1E3A8A', '#2563EB']}
                 start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={s.addCardQuickBtn}
-              >
-                <SvkIcon
-                  name="plus"
-                  size={15}
-                  color={tokens.brand.accentContrast}
-                />
-                <Text
-                  style={[
-                    s.addCardQuickText,
-                    { color: tokens.brand.accentContrast },
-                  ]}
-                >
-                  + Credit Card
-                </Text>
-              </LinearGradient>
-            </ScalePressable>
-
-            <ScalePressable
-              onPress={() => openAddCardStudio('Debit Card')}
-              style={{ flex: 1 }}
-            >
-              <View
+                end={{ x: 1, y: 1 }}
                 style={[
-                  s.addCardSecondaryBtn,
+                  s.walletCard,
                   {
-                    backgroundColor: tokens.surface.glassStrong,
-                    borderColor: tokens.brand.accentBorder,
+                    borderColor: isDark
+                      ? 'rgba(245, 196, 81, 0.35)'
+                      : 'rgba(255, 255, 255, 0.25)',
                   },
                 ]}
               >
-                <SvkIcon name="card" size={15} color={tokens.brand.accent} />
+                <Animated.View
+                  pointerEvents="none"
+                  style={[s.walletShimmer, walletShimmerStyle]}
+                />
+                <View style={s.walletIconWrap}>
+                  <SvkIcon name="wallet" color="#F5C451" size={22} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <PulseAuraDot size={6} color="#F5C451" />
+                    <Text style={s.walletLabel}>SVK MART Wallet Balance</Text>
+                  </View>
+                  <Text style={s.walletValue}>₹1,110</Text>
+                </View>
+                <TouchableOpacity
+                  style={s.walletBtn}
+                  onPress={() => navigation.navigate('Wallet')}
+                  activeOpacity={0.85}
+                >
+                  <Text style={s.walletBtnText}>Manage</Text>
+                </TouchableOpacity>
+              </LinearGradient>
+            </FadeInSlideView>
+
+            {/* Live Interactive Credit / Debit Card Vault Spotlight */}
+            <FadeInSlideView delay={80} style={s.spotlightSection}>
+              <View style={s.sectionHeaderRow}>
                 <Text
                   style={[
-                    s.addCardQuickText,
-                    { color: tokens.content.primary },
+                    s.sectionLabel,
+                    { color: tokens.content.secondary, marginTop: 0 },
                   ]}
                 >
-                  + Debit Card
+                  ACTIVE CARD VAULT SHOWCASE
                 </Text>
+                <TouchableOpacity
+                  onPress={() => setSpotlightFlipped(prev => !prev)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Flip Preview Card"
+                >
+                  <Text style={[s.flipHintText, { color: tokens.brand.accent }]}>
+                    {spotlightFlipped ? 'Show Front ↻' : 'Flip Card ↻'}
+                  </Text>
+                </TouchableOpacity>
               </View>
-            </ScalePressable>
+
+              <InteractivePaymentCard
+                cardNumber={activeCardMethod?.maskedNumber || '•••• •••• •••• 4242'}
+                cardHolder={activeCardMethod?.holderName || 'SVK MART MEMBER'}
+                expiry={activeCardMethod?.expiry || '08/27'}
+                cvv="•••"
+                cardKind={activeCardMethod?.cardKind || 'Credit Card'}
+                networkOverride={activeCardMethod?.network}
+                flipped={spotlightFlipped}
+                maskNumber={true}
+                onToggleFlip={() => setSpotlightFlipped(prev => !prev)}
+                compact={isSmallPhone}
+              />
+
+              <View style={s.quickCardTypeRow}>
+                <ScalePressable
+                  onPress={() => openAddCardStudio('Credit Card')}
+                  style={{ flex: 1 }}
+                >
+                  <LinearGradient
+                    colors={tokens.gradients.accent}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={s.addCardQuickBtn}
+                  >
+                    <SvkIcon
+                      name="plus"
+                      size={15}
+                      color={tokens.brand.accentContrast}
+                    />
+                    <Text
+                      style={[
+                        s.addCardQuickText,
+                        { color: tokens.brand.accentContrast },
+                      ]}
+                    >
+                      + Credit Card
+                    </Text>
+                  </LinearGradient>
+                </ScalePressable>
+
+                <ScalePressable
+                  onPress={() => openAddCardStudio('Debit Card')}
+                  style={{ flex: 1 }}
+                >
+                  <View
+                    style={[
+                      s.addCardSecondaryBtn,
+                      {
+                        backgroundColor: tokens.surface.glassStrong,
+                        borderColor: tokens.brand.accentBorder,
+                      },
+                    ]}
+                  >
+                    <SvkIcon name="card" size={15} color={tokens.brand.accent} />
+                    <Text
+                      style={[
+                        s.addCardQuickText,
+                        { color: tokens.content.primary },
+                      ]}
+                    >
+                      + Debit Card
+                    </Text>
+                  </View>
+                </ScalePressable>
+              </View>
+            </FadeInSlideView>
           </View>
-        </FadeInSlideView>
+
+          <View style={[isWideSplit && s.splitRight]}>
 
         <FadeInSlideView delay={120}>
           {/* Instant Inbuilt Mobile UPI Apps Launcher */}
@@ -904,8 +951,10 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
             size={15}
           />
           <Text style={[s.secureNote, { color: tokens.content.tertiary }]}>
-            Your SVK E-COM payment details are encrypted and protected.
+            Your SVK MART payment details are encrypted and protected.
           </Text>
+        </View>
+          </View>
         </View>
       </ScrollView>
 
@@ -945,7 +994,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
                   <Text
                     style={[s.studioEyebrow, { color: tokens.brand.accent }]}
                   >
-                    SVK E-COM CARD STUDIO
+                    SVK MART CARD STUDIO
                   </Text>
                   <Text
                     style={[s.studioTitle, { color: tokens.content.primary }]}
@@ -1330,7 +1379,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
                 { color: tokens.content.secondary, marginBottom: 14 },
               ]}
             >
-              Enter your UPI handle for instant SVK E-COM checkout.
+              Enter your UPI handle for instant SVK MART checkout.
             </Text>
             {upiError ? (
               <Text
@@ -1599,11 +1648,31 @@ const s = StyleSheet.create({
     marginTop: 4,
     borderWidth: 1.2,
     gap: 14,
+    overflow: 'hidden',
+    position: 'relative',
     shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.22,
     shadowRadius: 16,
     elevation: 8,
+  },
+  splitBody: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 24,
+  },
+  splitLeft: {
+    flex: 1,
+  },
+  splitRight: {
+    flex: 1.05,
+  },
+  walletShimmer: {
+    position: 'absolute',
+    top: -30,
+    bottom: -30,
+    width: 85,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   walletIconWrap: {
     width: 46,
