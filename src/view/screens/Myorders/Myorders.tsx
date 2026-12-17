@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,7 @@ import {
 } from '../../../design-system/components/AnimatedPrimitives';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 
 const STATUS_CONFIG: Record<
   number,
@@ -289,6 +290,17 @@ const MyOrdersScreen = ({ navigation }: any) => {
   const filters = ['All', 'Processing', 'Delivered', 'Cancelled'];
 
   const fetchMyOrders = useCallback(async (isPull = false) => {
+    const access = await authorizeClientFlow('Orders', 'READ', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      setLoading(false);
+      setRefreshing(false);
+      Toast.show(access.reason || 'Orders access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     try {
       if (!isPull) setLoading(true);
       const response = await getData('/orders');
@@ -306,14 +318,10 @@ const MyOrdersScreen = ({ navigation }: any) => {
     }
   }, []);
 
-  useEffect(() => {
-    fetchMyOrders();
-  }, [fetchMyOrders]);
-
   useFocusEffect(
     useCallback(() => {
-      fetchMyOrders(true);
-    }, [fetchMyOrders]),
+      fetchMyOrders(myOrders.length > 0);
+    }, [fetchMyOrders, myOrders.length]),
   );
 
   const deliveredCount = myOrders.filter(

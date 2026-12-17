@@ -39,6 +39,7 @@ import {
   ThemeTogglePill,
 } from '../../../design-system/components/AnimatedPrimitives';
 import authService from '../../../shared/services/auth.service';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 import {
   CUSTOMER_USER_TYPE,
   extractAuthPayload,
@@ -105,6 +106,7 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
 
   const isMountedRef = useRef(true);
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [strengthTrackWidth, setStrengthTrackWidth] = useState(180);
 
   const shieldFloatY = useSharedValue(0);
   const auraPulse = useSharedValue(1);
@@ -282,7 +284,10 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
   }));
 
   const animatedBarStyle = useAnimatedStyle(() => ({
-    width: `${Math.round(strengthAnim.value * 100)}%`,
+    width: Math.max(
+      0,
+      Math.min(strengthTrackWidth, strengthAnim.value * strengthTrackWidth),
+    ),
   }));
 
   const handleRequestVerificationCode = async () => {
@@ -319,6 +324,18 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
     Keyboard.dismiss();
     setError('');
     setSuccessInfo(null);
+
+    const access = await authorizeClientFlow(
+      'Password',
+      mode === 'set' ? 'CREATE' : 'UPDATE',
+      { requireAuth: false },
+    );
+    if (!access.allowed) {
+      setError(
+        access.reason || 'Password updates are restricted for your account.',
+      );
+      return;
+    }
 
     const cleanEmail = email.trim();
 
@@ -1081,6 +1098,10 @@ export const PasswordSecurityView: React.FC<PasswordSecurityViewProps> = ({
                           styles.strengthTrack,
                           { backgroundColor: tokens.surface.secondary },
                         ]}
+                        onLayout={e => {
+                          const w = e?.nativeEvent?.layout?.width;
+                          if (w && w > 0) setStrengthTrackWidth(w);
+                        }}
                       >
                         <Animated.View
                           style={[

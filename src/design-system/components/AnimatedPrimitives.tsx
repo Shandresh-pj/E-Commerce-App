@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import {
+  Platform,
   Pressable,
   PressableProps,
   StyleProp,
@@ -224,11 +225,7 @@ export const ShimmerButton: React.FC<ShimmerButtonProps> = ({
     variant === 'accent'
       ? tokens.gradients.accent
       : variant === 'champagne'
-      ? [
-          BRAND_COLORS.goldChampagne,
-          BRAND_COLORS.gold,
-          BRAND_COLORS.goldPressed,
-        ]
+      ? ['#1D4ED8', '#2563EB', '#4F46E5']
       : variant === 'rose'
       ? [BRAND_COLORS.rose, BRAND_COLORS.roseDeep, BRAND_COLORS.roseCrimson]
       : tokens.gradients.primary;
@@ -237,16 +234,18 @@ export const ShimmerButton: React.FC<ShimmerButtonProps> = ({
     variant === 'accent'
       ? tokens.brand.accentContrast
       : variant === 'champagne'
-      ? tokens.brand.onGold
+      ? BRAND_COLORS.white
       : tokens.brand.onPrimary;
   const shadowColor =
     variant === 'accent'
       ? tokens.brand.accentPressed
       : variant === 'champagne'
-      ? BRAND_COLORS.goldPressed
+      ? BRAND_COLORS.primaryPressed
       : variant === 'rose'
       ? BRAND_COLORS.roseDeep
       : BRAND_COLORS.primary;
+
+  const useSheen = Platform.OS !== 'android';
 
   return (
     <Animated.View
@@ -276,10 +275,23 @@ export const ShimmerButton: React.FC<ShimmerButtonProps> = ({
           end={{ x: 1, y: 0.4 }}
           style={shimmerStyles.gradient}
         >
-          <Animated.View
-            pointerEvents="none"
-            style={[shimmerStyles.sheen, shimmerStyle]}
-          />
+          {useSheen && (
+            <Animated.View
+              pointerEvents="none"
+              style={[shimmerStyles.sheen, shimmerStyle]}
+            >
+              <LinearGradient
+                colors={[
+                  'rgba(255, 255, 255, 0)',
+                  'rgba(255, 255, 255, 0.24)',
+                  'rgba(255, 255, 255, 0)',
+                ]}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={StyleSheet.absoluteFillObject}
+              />
+            </Animated.View>
+          )}
           {loading ? (
             <SvkLoader variant="inline" size="sm" color={textColor} />
           ) : (
@@ -326,8 +338,7 @@ const shimmerStyles = StyleSheet.create({
     position: 'absolute',
     top: -10,
     bottom: -10,
-    width: 72,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    width: 96,
   },
   innerRow: {
     flexDirection: 'row',

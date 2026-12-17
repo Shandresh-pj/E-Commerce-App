@@ -11,10 +11,21 @@ import {
   Share,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import {
+  checkWishlistStatus,
   extractImageGallery,
+  isProductInWishlistCache,
+  subscribeWishlistUpdates,
   toggleWishlist,
 } from '../../shared/services/main-service';
+import { authorizeClientFlow } from '../../shared/utils/permissionHelper';
 import Toast from 'react-native-root-toast';
 import {
   buildImageUrl,
@@ -164,6 +175,10 @@ const ApiProductDetailModal = ({
   const [_videoLoading, setVideoLoading] = useState(true);
   const [wished, setWished] = useState(false);
   const [wishLoading, setWishLoading] = useState(false);
+  const wishScale = useSharedValue(1);
+  const wishIconStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: wishScale.value }],
+  }));
   const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
   const lastProductIdRef = useRef<number | null>(null);
@@ -199,9 +214,32 @@ const ApiProductDetailModal = ({
       setActiveImageIndex(0);
       setVideoPlaying(false);
       setVideoLoading(true);
-      setWished(false);
+      const cachedWish = isProductInWishlistCache(Number(productDetail.id));
+      setWished(Boolean(cachedWish));
       setFailedImages({});
       setFullscreenImage(null);
+      if (productDetail.id) {
+        let active = true;
+        const targetId = Number(productDetail.id);
+        checkWishlistStatus(targetId)
+          .then(inWish => {
+            if (active && lastProductIdRef.current === productDetail.id) {
+              setWished(inWish);
+            }
+          })
+          .catch(() => {});
+        const unsubWish = subscribeWishlistUpdates(items => {
+          if (!active || lastProductIdRef.current !== productDetail.id) return;
+          const found = Array.isArray(items)
+            ? items.some(w => Number(w.product_id ?? w.ProductId ?? w.id) === targetId)
+            : false;
+          setWished(found);
+        });
+        return () => {
+          active = false;
+          unsubWish();
+        };
+      }
     }
   }, [visible, productDetail, firstVariantId]);
 
@@ -376,20 +414,54 @@ const ApiProductDetailModal = ({
                         ]}
                         onPress={async () => {
                           if (!productDetail || wishLoading) return;
-                          setWishLoading(true);
-                          try {
-                            const success = await toggleWishlist(
-                              productDetail.id,
-                              wished,
+                          const prevWished = wished;
+                          const nextTarget = !prevWished;
+                          const access = await authorizeClientFlow(
+                            'Wishlist',
+                            nextTarget ? 'CREATE' : 'DELETE',
+                            { requireAuth: true },
+                          );
+                          if (!access.allowed) {
+                            Toast.show(
+                              access.reason ||
+                                'Please sign in to save items to Wishlist.',
+                              { duration: Toast.durations.SHORT },
                             );
-                            if (success) {
-                              setWished(w => !w);
+                            return;
+                          }
+                          setWishLoading(true);
+                          wishScale.value = withSequence(
+                            withTiming(0.86, {
+                              duration: 85,
+                              easing: Easing.out(Easing.quad),
+                            }),
+                            withTiming(1.12, {
+                              duration: 165,
+                              easing: Easing.out(Easing.cubic),
+                            }),
+                            withTiming(1, {
+                              duration: 150,
+                              easing: Easing.inOut(Easing.quad),
+                            }),
+                          );
+                          try {
+                            const finalState = await toggleWishlist(
+                              Number(productDetail.id),
+                              prevWished,
+                              productDetail,
+                            );
+                            setWished(finalState);
+                            if (finalState === nextTarget) {
                               Toast.show(
-                                !wished
-                                  ? 'Added to Wishlist ♥'
+                                finalState
+                                  ? 'Saved to Wishlist'
                                   : 'Removed from Wishlist',
                                 { duration: Toast.durations.SHORT },
                               );
+                            } else {
+                              Toast.show('Could not update Wishlist.', {
+                                duration: Toast.durations.SHORT,
+                              });
                             }
                           } finally {
                             setWishLoading(false);
@@ -403,11 +475,15 @@ const ApiProductDetailModal = ({
                             color="#EF4444"
                           />
                         ) : (
-                          <SvkIcon
-                            name={wished ? 'heartFilled' : 'heart'}
-                            size={18}
-                            color={wished ? '#EF4444' : tokens.content.primary}
-                          />
+                          <Animated.View style={wishIconStyle}>
+                            <SvkIcon
+                              name={wished ? 'heartFilled' : 'heart'}
+                              size={18}
+                              color={
+                                wished ? tokens.brand.rose : tokens.content.primary
+                              }
+                            />
+                          </Animated.View>
                         )}
                       </Pressable>
 

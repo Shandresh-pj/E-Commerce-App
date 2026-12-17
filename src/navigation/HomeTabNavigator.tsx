@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
@@ -10,6 +10,14 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { TabBarProvider, useTabBar } from '../shared/context/TabBarContext';
 import PremiumTabBar from './PremiumTabBar';
+import {
+  fetchUserRolePermissions,
+  getCachedPermissions,
+  hasMenuPermission,
+  PermissionEntry,
+  subscribePermissionUpdates,
+} from '../shared/utils/permissionHelper';
+import { getAsyncData } from '../shared/utils/storage';
 
 import homeContainer from '../view/screens/home';
 import CategoryScreen from '../view/screens/Categories/CategoryScreen';
@@ -111,6 +119,40 @@ const renderAnimatedTabBar = (props: any) => (
 );
 
 const HomeBottomTabNavigatorContent = () => {
+  const [permissions, setPermissions] = useState<PermissionEntry[]>(() =>
+    getCachedPermissions(),
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    const unsub = subscribePermissionUpdates(nextPerms => {
+      if (mounted) setPermissions(Array.isArray(nextPerms) ? nextPerms : []);
+    });
+    Promise.all([getAsyncData('authToken'), getAsyncData('role_permissions')])
+      .then(([tok, cached]) => {
+        if (!mounted) return;
+        if (Array.isArray(cached) && cached.length > 0) {
+          setPermissions(cached);
+        }
+        if (tok) {
+          fetchUserRolePermissions()
+            .then(live => {
+              if (mounted && Array.isArray(live)) setPermissions(live);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  const canCategories = hasMenuPermission(permissions, 'Categories', 'READ');
+  const canOrders = hasMenuPermission(permissions, 'Orders', 'READ');
+  const canCart = hasMenuPermission(permissions, 'Cart', 'READ');
+
   return (
     <Tab.Navigator
       initialRouteName="HomeTab"
@@ -125,23 +167,29 @@ const HomeBottomTabNavigatorContent = () => {
         options={{ tabBarLabel: 'Home' }}
       />
 
-      <Tab.Screen
-        name="ProductList"
-        component={AnimatedCategoriesTab}
-        options={{ tabBarLabel: 'Category' }}
-      />
+      {canCategories && (
+        <Tab.Screen
+          name="ProductList"
+          component={AnimatedCategoriesTab}
+          options={{ tabBarLabel: 'Category' }}
+        />
+      )}
 
-      <Tab.Screen
-        name="MyOrders"
-        component={AnimatedOrdersTab}
-        options={{ tabBarLabel: 'Orders' }}
-      />
+      {canOrders && (
+        <Tab.Screen
+          name="MyOrders"
+          component={AnimatedOrdersTab}
+          options={{ tabBarLabel: 'Orders' }}
+        />
+      )}
 
-      <Tab.Screen
-        name="Cart"
-        component={AnimatedCartTab}
-        options={{ tabBarLabel: 'Cart' }}
-      />
+      {canCart && (
+        <Tab.Screen
+          name="Cart"
+          component={AnimatedCartTab}
+          options={{ tabBarLabel: 'Cart' }}
+        />
+      )}
 
       <Tab.Screen
         name="AccountTab"

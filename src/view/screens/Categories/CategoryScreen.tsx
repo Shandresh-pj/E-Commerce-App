@@ -48,6 +48,7 @@ import {
   getFallbackImage,
 } from '../../../shared/utils/imageHelper';
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 
 type ApiProduct = {
   id: number;
@@ -79,6 +80,7 @@ const ProductCard = React.memo(
     isWished,
     cardWidth,
     onAdd,
+    onBuy,
     onIncrease,
     onDecrease,
     onPress,
@@ -89,6 +91,7 @@ const ProductCard = React.memo(
     isWished: boolean;
     cardWidth: number;
     onAdd: (id: number) => void;
+    onBuy: (id: number) => void;
     onIncrease: (id: number) => void;
     onDecrease: (id: number) => void;
     onPress: (id: number) => void;
@@ -221,56 +224,72 @@ const ProductCard = React.memo(
             </Text>
 
             <View style={cardStyles.priceRow}>
-              <View>
+              <Text
+                style={[cardStyles.price, { color: tokens.content.brand }]}
+              >
+                ₹{price.toFixed(0)}
+              </Text>
+              {mrp > price && (
                 <Text
-                  style={[cardStyles.price, { color: tokens.content.brand }]}
+                  style={[cardStyles.mrp, { color: tokens.content.tertiary }]}
                 >
-                  ₹{price.toFixed(2)}
+                  ₹{mrp.toFixed(0)}
                 </Text>
-                {mrp > price && (
-                  <Text
-                    style={[cardStyles.mrp, { color: tokens.content.tertiary }]}
-                  >
-                    ₹{mrp.toFixed(2)}
-                  </Text>
-                )}
-              </View>
+              )}
+            </View>
 
-              {inStock &&
-                (qty === 0 ? (
+            {inStock && (
+              <View style={cardStyles.actionRow}>
+                <View style={cardStyles.actionLeft}>
+                  {qty === 0 ? (
+                    <TouchableOpacity
+                      style={[
+                        cardStyles.addBtn,
+                        { backgroundColor: tokens.brand.primary },
+                      ]}
+                      onPress={() => onAdd(item.id)}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={cardStyles.addTxt}>+ Add</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View
+                      style={[
+                        cardStyles.stepper,
+                        { backgroundColor: tokens.brand.primary },
+                      ]}
+                    >
+                      <TouchableOpacity
+                        style={cardStyles.stepBtn}
+                        onPress={() => onDecrease(item.id)}
+                      >
+                        <SvkIcon name="minus" size={11} color="#FFFFFF" />
+                      </TouchableOpacity>
+                      <Text style={cardStyles.stepQty}>{qty}</Text>
+                      <TouchableOpacity
+                        style={cardStyles.stepBtn}
+                        onPress={() => onIncrease(item.id)}
+                      >
+                        <SvkIcon name="plus" size={11} color="#FFFFFF" />
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+
+                <View style={cardStyles.actionRight}>
                   <TouchableOpacity
                     style={[
-                      cardStyles.addBtn,
-                      { backgroundColor: tokens.brand.primary },
+                      cardStyles.buyBtn,
+                      { backgroundColor: tokens.brand.gold },
                     ]}
-                    onPress={() => onAdd(item.id)}
+                    onPress={() => onBuy(item.id)}
                     activeOpacity={0.85}
                   >
-                    <Text style={cardStyles.addTxt}>ADD</Text>
+                    <Text style={cardStyles.buyTxt}>Buy</Text>
                   </TouchableOpacity>
-                ) : (
-                  <View
-                    style={[
-                      cardStyles.stepper,
-                      { backgroundColor: tokens.brand.primary },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={cardStyles.stepBtn}
-                      onPress={() => onDecrease(item.id)}
-                    >
-                      <SvkIcon name="minus" size={12} color="#FFFFFF" />
-                    </TouchableOpacity>
-                    <Text style={cardStyles.stepQty}>{qty}</Text>
-                    <TouchableOpacity
-                      style={cardStyles.stepBtn}
-                      onPress={() => onIncrease(item.id)}
-                    >
-                      <SvkIcon name="plus" size={12} color="#FFFFFF" />
-                    </TouchableOpacity>
-                  </View>
-                ))}
-            </View>
+                </View>
+              </View>
+            )}
           </View>
         </View>
       </ScalePressable>
@@ -467,6 +486,19 @@ export const CategoryScreen = ({ route }: any) => {
     async (id: number) => {
       const targetId = Number(id);
       const isWished = wishlistProductIds.has(targetId);
+      const access = await authorizeClientFlow(
+        'Wishlist',
+        isWished ? 'DELETE' : 'CREATE',
+        { requireAuth: true },
+      );
+      if (!access.allowed) {
+        Toast.show(
+          access.reason || 'Please sign in to save items to Wishlist.',
+          { duration: Toast.durations.SHORT },
+        );
+        return;
+      }
+
       setWishlistProductIds(prev => {
         const next = new Set(prev);
         if (isWished) next.delete(targetId);
@@ -474,9 +506,20 @@ export const CategoryScreen = ({ route }: any) => {
         return next;
       });
 
-      const success = await toggleWishlist(targetId, isWished);
-      if (success) {
-        Toast.show(isWished ? 'Removed from Wishlist' : 'Saved to Wishlist ♥', {
+      const finalState = await toggleWishlist(targetId, isWished);
+      const succeeded = isWished ? finalState === false : finalState === true;
+      if (succeeded) {
+        Toast.show(isWished ? 'Removed from Wishlist' : 'Saved to Wishlist', {
+          duration: Toast.durations.SHORT,
+        });
+      } else {
+        setWishlistProductIds(prev => {
+          const rollback = new Set(prev);
+          if (isWished) rollback.add(targetId);
+          else rollback.delete(targetId);
+          return rollback;
+        });
+        Toast.show('Could not update Wishlist right now.', {
           duration: Toast.durations.SHORT,
         });
       }
@@ -485,16 +528,56 @@ export const CategoryScreen = ({ route }: any) => {
   );
 
   const handleAddToCart = async (id: number) => {
+    const access = await authorizeClientFlow('Cart', 'CREATE', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Cart access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     const targetId = Number(id);
     const productObj = products.find(p => Number(p.id) === targetId);
     const success = await addToApiCart(targetId, 1, productObj);
     if (success) {
-      Toast.show('Item added to Cart', { duration: Toast.durations.SHORT });
       loadCart();
     }
   };
 
+  const handleBuy = async (id: number) => {
+    const access = await authorizeClientFlow('Orders', 'CREATE', {
+      requireAuth: true,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Please sign in to place an order.', {
+        duration: Toast.durations.SHORT,
+      });
+      if (access.code === 'AUTH_REQUIRED') {
+        navigation.navigate('Login');
+      }
+      return;
+    }
+    const targetId = Number(id);
+    const existing = cartItems.find(c => Number(c.id) === targetId);
+    if (!existing) {
+      const productObj = products.find(p => Number(p.id) === targetId);
+      const ok = await addToApiCart(targetId, 1, productObj);
+      if (ok) await loadCart();
+    }
+    navigation.navigate('PlaceOrder');
+  };
+
   const handleQuantityIncrease = async (id: number) => {
+    const access = await authorizeClientFlow('Cart', 'UPDATE', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Cart update is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     const targetId = Number(id);
     const productObj = products.find(p => Number(p.id) === targetId);
     const existing = cartItems.find(c => Number(c.id) === targetId);
@@ -508,6 +591,17 @@ export const CategoryScreen = ({ route }: any) => {
     const targetId = Number(id);
     const existing = cartItems.find(c => Number(c.id) === targetId);
     if (existing) {
+      const access = await authorizeClientFlow(
+        'Cart',
+        existing.quantity <= 1 ? 'DELETE' : 'UPDATE',
+        { requireAuth: false },
+      );
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart update is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       if (existing.quantity === 1) {
         await removeFromApiCart(existing.cartItemId || targetId);
       } else {
@@ -806,6 +900,7 @@ export const CategoryScreen = ({ route }: any) => {
                     isWished={isWished}
                     cardWidth={cardWidth}
                     onAdd={handleAddToCart}
+                    onBuy={handleBuy}
                     onIncrease={handleQuantityIncrease}
                     onDecrease={handleQuantityDecrease}
                     onPress={openProductDetail}
@@ -1052,24 +1147,24 @@ const styles = StyleSheet.create({
 
 const cardStyles = StyleSheet.create({
   root: {
-    borderRadius: 20,
-    borderWidth: 1.2,
+    borderRadius: 15,
+    borderWidth: 1,
     overflow: 'hidden',
     marginBottom: 4,
     shadowColor: '#1E3A8A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
   },
   imgBox: {
     width: '100%',
-    height: 118,
+    height: 94,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
     overflow: 'hidden',
   },
   img: { width: '100%', height: '100%' },
@@ -1127,27 +1222,29 @@ const cardStyles = StyleSheet.create({
     justifyContent: 'center',
     elevation: 2,
   },
-  body: { padding: 10 },
+  body: { padding: 8 },
   name: {
     ...TYPOGRAPHY.caption,
     fontWeight: '700',
-    fontSize: 12,
-    lineHeight: 16,
-    height: 32,
+    fontSize: 11.5,
+    lineHeight: 15,
+    height: 30,
   },
   unit: {
     ...TYPOGRAPHY.caption,
-    fontSize: 10,
+    fontSize: 9.5,
     marginVertical: 2,
   },
   priceRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
+    alignItems: 'baseline',
+    gap: 5,
+    marginTop: 2,
+    marginBottom: 6,
   },
   price: {
     ...TYPOGRAPHY.bodyS,
+    fontSize: 13.5,
     fontWeight: '900',
   },
   mrp: {
@@ -1155,30 +1252,65 @@ const cardStyles = StyleSheet.create({
     fontSize: 9.5,
     textDecorationLine: 'line-through',
   },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  actionLeft: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  actionRight: {
+    flex: 1,
+    alignItems: 'flex-end',
+  },
   addBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 12,
-    elevation: 3,
+    width: '100%',
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   addTxt: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 10.5,
+    fontWeight: '900',
+  },
+  buyBtn: {
+    width: '100%',
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buyTxt: {
+    color: '#050816',
+    fontSize: 10.5,
     fontWeight: '900',
   },
   stepper: {
+    width: '100%',
+    height: 28,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 12,
-    paddingHorizontal: 4,
-    paddingVertical: 3,
+    justifyContent: 'space-between',
+    borderRadius: 8,
+    paddingHorizontal: 3,
   },
-  stepBtn: { paddingHorizontal: 4 },
+  stepBtn: {
+    paddingHorizontal: 5,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   stepTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
   stepQty: {
+    flex: 1,
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '900',
-    marginHorizontal: 4,
+    textAlign: 'center',
   },
 });

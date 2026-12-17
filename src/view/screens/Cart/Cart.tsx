@@ -33,7 +33,8 @@ import {
   calculateCouponDiscount,
   subscribeCartUpdates,
 } from '../../../shared/services/main-service';
-import { getAsyncData } from '../../../shared/utils/storage';
+import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 import { SPACING } from '../../../design-system/tokens/spacing';
 import {
   buildImageUrl,
@@ -42,16 +43,24 @@ import {
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
 import Toast from 'react-native-root-toast';
 
+const getCartItemKey = (item: any, fallbackIdx?: number): string =>
+  String(
+    item?.cartItemId ?? item?.product_id ?? item?.id ?? fallbackIdx ?? 'item',
+  );
+
 export const CartScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
   const { tokens, isDark } = useTheme();
-  const { width, maxContentWidth, contentPadding } = useResponsive();
+  const { width, isSmallPhone, isTablet, maxContentWidth, contentPadding, fs } =
+    useResponsive();
   const shellWidth = Math.min(width - contentPadding * 2, maxContentWidth);
 
   const [promoCode, setPromoCode] = useState('');
   const [appliedDiscount, setAppliedDiscount] = useState(0);
   const [appliedCouponCode, setAppliedCouponCode] = useState('');
   const [cartItems, setCartItems] = useState<any[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const knownItemKeysRef = React.useRef<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [imageErrorMap, setImageErrorMap] = useState<
     Record<number | string, boolean>
@@ -62,6 +71,16 @@ export const CartScreen = ({ navigation }: any) => {
   const [loadingCoupons, setLoadingCoupons] = useState(false);
 
   const loadCartData = useCallback(async () => {
+    const access = await authorizeClientFlow('Cart', 'READ', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      setLoading(false);
+      Toast.show(access.reason || 'Cart access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     try {
       const cached = await getAsyncData('cart');
       if (Array.isArray(cached) && cached.length > 0) {
@@ -70,11 +89,38 @@ export const CartScreen = ({ navigation }: any) => {
       } else {
         setLoading(true);
       }
-      const items = await fetchApiCart();
-      if (Array.isArray(items) && (items.length > 0 || !Array.isArray(cached))) {
-        setCartItems(items);
-      } else if (Array.isArray(items) && items.length === 0) {
-        setCartItems([]);
+      const [items, savedCoupon] = await Promise.all([
+        fetchApiCart(),
+        getAsyncData('applied_coupon'),
+      ]);
+      const resolvedItems =
+        Array.isArray(items) && (items.length > 0 || !Array.isArray(cached))
+          ? items
+          : Array.isArray(items) && items.length === 0
+          ? []
+          : cached || [];
+      setCartItems(resolvedItems);
+
+      const couponCodeStr =
+        typeof savedCoupon === 'string' ? savedCoupon : savedCoupon?.code;
+      if (couponCodeStr && resolvedItems.length > 0) {
+        const sub = resolvedItems.reduce(
+          (acc: number, item: any) =>
+            acc +
+            (parseFloat(String(item.price ?? '0')) || 0) *
+              (Number(item.quantity) || 1),
+          0,
+        );
+        if (sub > 0) {
+          const disc = await calculateCouponDiscount(
+            String(couponCodeStr),
+            sub,
+            resolvedItems,
+          );
+          setAppliedCouponCode(String(couponCodeStr).toUpperCase());
+          setPromoCode(String(couponCodeStr).toUpperCase());
+          setAppliedDiscount((disc / sub) * 100);
+        }
       }
     } catch {
       if (__DEV__) {
@@ -107,22 +153,85 @@ export const CartScreen = ({ navigation }: any) => {
       const existing = cartItems.find(
         item => Number(item.id ?? item.product_id) === prodId,
       );
+      const action = existing && existing.quantity <= 1 ? 'DELETE' : 'UPDATE';
+      const access = await authorizeClientFlow('Cart', action, {
+        requireAuth: false,
+      });
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart update is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       if (existing && existing.quantity <= 1) {
-        await removeFromApiCart(prodId);
+        await removeFromApiCart(Number(existing.cartItemId ?? prodId));
       } else {
         await addToApiCart(prodId, -1);
       }
     } else {
+      const access = await authorizeClientFlow('Cart', 'UPDATE', {
+        requireAuth: false,
+      });
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart update is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       await addToApiCart(prodId, 1);
     }
-    await loadCartData();
+  };
+
+  const syncSelectionForItems = useCallback((itemsList: any[]) => {
+    setSelectedKeys(prev => {
+      const next = new Set<string>();
+      const nextKnown = new Set<string>();
+      itemsList.forEach((item, idx) => {
+        const k = getCartItemKey(item, idx);
+        nextKnown.add(k);
+        if (prev.has(k) || !knownItemKeysRef.current.has(k)) {
+          next.add(k);
+        }
+      });
+      knownItemKeysRef.current = nextKnown;
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    syncSelectionForItems(cartItems);
+  }, [cartItems, syncSelectionForItems]);
+
+  const toggleItemSelected = (key: string) => {
+    setSelectedKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const selectedItems = cartItems.filter((item, idx) =>
+    selectedKeys.has(getCartItemKey(item, idx)),
+  );
+  const allSelected =
+    cartItems.length > 0 && selectedItems.length === cartItems.length;
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedKeys(new Set());
+    } else {
+      setSelectedKeys(
+        new Set(cartItems.map((it, idx) => getCartItemKey(it, idx))),
+      );
+    }
   };
 
   const handleImageError = (id: number | string) => {
     setImageErrorMap(prev => ({ ...prev, [id]: true }));
   };
 
-  const subtotal = cartItems.reduce(
+  const subtotal = selectedItems.reduce(
     (acc, item) =>
       acc +
       (parseFloat(String(item.price ?? '0')) || 0) *
@@ -134,6 +243,15 @@ export const CartScreen = ({ navigation }: any) => {
   const total = Math.max(0, subtotal + shipping - discountAmount);
 
   const handleApplyPromoCode = async (codeToApply?: string) => {
+    const access = await authorizeClientFlow('Coupons', 'READ', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Coupon access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     const targetCode = (codeToApply || promoCode).trim();
     if (!targetCode) {
       Toast.show('Please enter a valid promo code', {
@@ -142,15 +260,24 @@ export const CartScreen = ({ navigation }: any) => {
       return;
     }
 
-    const validation = await validateCouponCode(targetCode);
-    if (validation?.valid) {
-      const disc = await calculateCouponDiscount(targetCode, subtotal);
+      const validation = await validateCouponCode(targetCode);
+      if (validation?.valid) {
+        const disc = await calculateCouponDiscount(
+          targetCode,
+          subtotal,
+          selectedItems,
+        );
       const percent = subtotal > 0 ? (disc / subtotal) * 100 : 20;
+      const upperCode = targetCode.toUpperCase();
       setAppliedDiscount(percent);
-      setAppliedCouponCode(targetCode.toUpperCase());
-      setPromoCode(targetCode.toUpperCase());
+      setAppliedCouponCode(upperCode);
+      setPromoCode(upperCode);
+      await setAsyncData('applied_coupon', {
+        code: upperCode,
+        discountAmount: disc,
+      } as any);
       setCouponsModalVisible(false);
-      Toast.show(`Coupon ${targetCode.toUpperCase()} Applied!`, {
+      Toast.show(`Coupon ${upperCode} Applied!`, {
         duration: Toast.durations.SHORT,
       });
     } else {
@@ -205,13 +332,20 @@ export const CartScreen = ({ navigation }: any) => {
         <Text style={[styles.headerTitle, { color: tokens.content.primary }]}>
           Shopping Bag
         </Text>
-        <View
-          style={[styles.countChip, { backgroundColor: tokens.brand.goldSoft }]}
-        >
-          <Text style={[styles.countChipText, { color: tokens.content.gold }]}>
-            {cartItems.length}
-          </Text>
-        </View>
+          <View
+            style={[
+              styles.countChip,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(59, 130, 246, 0.22)'
+                  : 'rgba(37, 99, 235, 0.12)',
+              },
+            ]}
+          >
+            <Text style={[styles.countChipText, { color: tokens.brand.primary }]}>
+              {selectedItems.length}/{cartItems.length}
+            </Text>
+          </View>
       </View>
 
       {loading && cartItems.length === 0 ? (
@@ -254,8 +388,62 @@ export const CartScreen = ({ navigation }: any) => {
             ]}
             showsVerticalScrollIndicator={false}
           >
+            {/* Selection Summary Bar for Selective Order Checkout */}
+            <View
+              style={[
+                styles.selectionBar,
+                {
+                  backgroundColor: glassBg,
+                  borderColor: glassBorder,
+                },
+              ]}
+            >
+              <Pressable
+                onPress={toggleSelectAll}
+                style={styles.selectAllBtn}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: allSelected }}
+              >
+                <View
+                  style={[
+                    styles.checkSquare,
+                    {
+                      backgroundColor: allSelected
+                        ? tokens.brand.primary
+                        : 'transparent',
+                      borderColor: allSelected
+                        ? tokens.brand.primary
+                        : tokens.border.strong,
+                    },
+                  ]}
+                >
+                  {allSelected && (
+                    <Text style={styles.checkMarkGlyph}>✓</Text>
+                  )}
+                </View>
+                <Text
+                  style={[
+                    styles.selectAllText,
+                    { color: tokens.content.primary },
+                  ]}
+                >
+                  {allSelected ? 'All Items Selected' : 'Select All Items'}
+                </Text>
+              </Pressable>
+              <Text
+                style={[
+                  styles.selectedBadgeText,
+                  { color: tokens.brand.primary },
+                ]}
+              >
+                {selectedItems.length} of {cartItems.length} selected
+              </Text>
+            </View>
+
             {cartItems.map((item, idx) => {
               const nameStr = item.title || item.name || 'Product';
+              const itemKey = getCartItemKey(item, idx);
+              const isSelected = selectedKeys.has(itemKey);
               const isErr = imageErrorMap[item.id];
               const resolvedImage = isErr
                 ? getFallbackImage(nameStr, 'product', item.category)
@@ -268,13 +456,45 @@ export const CartScreen = ({ navigation }: any) => {
               const itemPrice = parseFloat(String(item.price ?? '0')) || 0;
 
               return (
-                <FadeInSlideView key={item.id ?? idx} delay={idx * 45}>
+                <FadeInSlideView key={itemKey} delay={idx * 45}>
                   <View
                     style={[
                       styles.cartCard,
-                      { backgroundColor: glassBg, borderColor: glassBorder },
+                      {
+                        backgroundColor: glassBg,
+                        borderColor: isSelected
+                          ? 'rgba(37, 99, 235, 0.36)'
+                          : glassBorder,
+                        opacity: isSelected ? 1 : 0.72,
+                      },
                     ]}
                   >
+                    <Pressable
+                      onPress={() => toggleItemSelected(itemKey)}
+                      style={styles.cardCheckHit}
+                      hitSlop={8}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: isSelected }}
+                      accessibilityLabel={`Select ${nameStr} for checkout`}
+                    >
+                      <View
+                        style={[
+                          styles.checkSquare,
+                          {
+                            backgroundColor: isSelected
+                              ? tokens.brand.primary
+                              : 'transparent',
+                            borderColor: isSelected
+                              ? tokens.brand.primary
+                              : tokens.border.strong,
+                          },
+                        ]}
+                      >
+                        {isSelected && (
+                          <Text style={styles.checkMarkGlyph}>✓</Text>
+                        )}
+                      </View>
+                    </Pressable>
                     <BlurhashImage
                       category={item.category || nameStr}
                       fallbackUri={getFallbackImage(
@@ -357,7 +577,7 @@ export const CartScreen = ({ navigation }: any) => {
                   <Button
                     title="Apply"
                     onPress={() => handleApplyPromoCode()}
-                    variant="gold"
+                    variant="primary"
                     size="sm"
                     fullWidth={false}
                     style={{ marginLeft: 8, height: 48, borderRadius: 16 }}
@@ -368,14 +588,16 @@ export const CartScreen = ({ navigation }: any) => {
                   style={styles.viewCouponsBtn}
                   activeOpacity={0.75}
                 >
-                  <SvkIcon name="tag" size={13} color={tokens.content.gold} />
+                  <SvkIcon name="tag" size={13} color={tokens.brand.primary} />
                   <Text
                     style={[
                       styles.viewCouponsText,
-                      { color: tokens.content.gold },
+                      { color: tokens.brand.primary },
                     ]}
                   >
-                    View Available Promo Codes
+                    {appliedCouponCode
+                      ? `Applied: ${appliedCouponCode} · Switch Offer`
+                      : 'View Available Promo Codes'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -514,9 +736,41 @@ export const CartScreen = ({ navigation }: any) => {
                   ₹{total.toFixed(2)}
                 </Text>
               </View>
-              <ScalePressable onPress={() => navigation.navigate('PlaceOrder')}>
+              <ScalePressable
+                accessibilityLabel="Proceed to Checkout"
+                accessibilityRole="button"
+                onPress={async () => {
+                  if (selectedItems.length === 0) {
+                    Toast.show('Select at least 1 item to proceed to Checkout.', {
+                      duration: Toast.durations.SHORT,
+                    });
+                    return;
+                  }
+                  const access = await authorizeClientFlow('Orders', 'CREATE', {
+                    requireAuth: true,
+                  });
+                  if (!access.allowed) {
+                    Toast.show(
+                      access.reason || 'Please sign in to checkout.',
+                      { duration: Toast.durations.SHORT },
+                    );
+                    if (access.code === 'AUTH_REQUIRED') {
+                      navigation.navigate('Login');
+                    }
+                    return;
+                  }
+                  navigation.navigate('PlaceOrder', {
+                    cartItems: selectedItems,
+                    subtotal,
+                    discountAmount,
+                    appliedCouponCode,
+                    shipping,
+                    total,
+                  });
+                }}
+              >
                 <LinearGradient
-                  colors={tokens.gradients.gold}
+                  colors={['#2563EB', '#4F46E5']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={styles.checkoutGradient}
@@ -524,10 +778,10 @@ export const CartScreen = ({ navigation }: any) => {
                   <Text
                     style={[
                       styles.checkoutBtnText,
-                      { color: tokens.brand.onGold },
+                      { color: '#FFFFFF' },
                     ]}
                   >
-                    Checkout →
+                    Checkout ({selectedItems.length}) →
                   </Text>
                 </LinearGradient>
               </ScalePressable>
@@ -536,11 +790,12 @@ export const CartScreen = ({ navigation }: any) => {
         </View>
       )}
 
-      {/* Coupons Modal */}
+      {/* Luxury Perforated Promo Vault Modal */}
       <Modal
         visible={couponsModalVisible}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setCouponsModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
@@ -554,22 +809,48 @@ export const CartScreen = ({ navigation }: any) => {
               {
                 backgroundColor: tokens.surface.card,
                 borderColor: glassBorder,
+                maxWidth: isTablet ? 560 : '100%',
+                alignSelf: 'center',
+                width: '100%',
+                paddingBottom: Math.max(insets.bottom + 16, 22),
               },
             ]}
           >
+            <View
+              style={[
+                styles.sheetHandle,
+                { backgroundColor: tokens.border.strong },
+              ]}
+            />
             <View style={styles.modalHeader}>
-              <Text
-                style={[styles.modalTitle, { color: tokens.content.primary }]}
-              >
-                Available Promo Codes
-              </Text>
+              <View>
+                <Text
+                  style={[styles.modalEyebrow, { color: tokens.brand.primary }]}
+                >
+                  EXCLUSIVE VOUCHERS
+                </Text>
+                <Text
+                  style={[
+                    styles.modalTitle,
+                    {
+                      color: tokens.content.primary,
+                      fontSize: fs(isSmallPhone ? 16 : 18),
+                    },
+                  ]}
+                >
+                  Available Promo Codes
+                </Text>
+              </View>
               <Pressable
                 onPress={() => setCouponsModalVisible(false)}
-                style={styles.modalCloseBtn}
+                style={[
+                  styles.modalCloseBtn,
+                  { backgroundColor: tokens.surface.secondary },
+                ]}
               >
                 <SvkIcon
                   name="close"
-                  size={18}
+                  size={17}
                   color={tokens.content.primary}
                 />
               </Pressable>
@@ -579,7 +860,7 @@ export const CartScreen = ({ navigation }: any) => {
               <SvkLoader
                 variant="section"
                 size="md"
-                label="Fetching available offers..."
+                label="Unlocking active member offers..."
                 style={{ marginVertical: 28 }}
               />
             ) : availableCoupons.length === 0 ? (
@@ -592,7 +873,10 @@ export const CartScreen = ({ navigation }: any) => {
                 No promo coupons available right now.
               </Text>
             ) : (
-              <ScrollView style={{ maxHeight: 380 }}>
+              <ScrollView
+                style={{ maxHeight: 410 }}
+                showsVerticalScrollIndicator={false}
+              >
                 {availableCoupons.map((coupon: any, idx: number) => {
                   const codeStr = (
                     coupon.code ||
@@ -603,42 +887,142 @@ export const CartScreen = ({ navigation }: any) => {
                     coupon.description ||
                     coupon.title ||
                     'Get special discount on your order';
+                  const isApplied = appliedCouponCode === codeStr;
+                  const typeLower = String(coupon.type || '').toLowerCase();
+                  const isFreeShip =
+                    typeLower === 'free_shipping' || Boolean(coupon.freeShipping);
+                  const stubLabel = isFreeShip
+                    ? 'FREE'
+                    : coupon.discountPercent
+                    ? `${coupon.discountPercent}%`
+                    : coupon.discountAmount
+                    ? `₹${coupon.discountAmount}`
+                    : 'VIP';
+                  const stubSub = isFreeShip ? 'SHIP' : 'OFF';
+                  const stubColors: [string, string] = isApplied
+                    ? ['#059669', '#10B981']
+                    : idx % 3 === 1
+                    ? ['#4F46E5', '#7C3AED']
+                    : ['#1D4ED8', '#3B82F6'];
+
                   return (
-                    <View
-                      key={coupon.id || idx}
-                      style={[
-                        styles.couponCard,
-                        { backgroundColor: tokens.surface.secondary },
-                      ]}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          style={[
-                            styles.couponCodeText,
-                            { color: tokens.content.gold },
-                          ]}
-                        >
-                          {codeStr}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.couponDescText,
-                            { color: tokens.content.secondary },
-                          ]}
-                        >
-                          {descStr}
-                        </Text>
-                      </View>
-                      <Pressable
-                        onPress={() => handleApplyPromoCode(codeStr)}
-                        style={[
-                          styles.couponApplyBtn,
-                          { backgroundColor: tokens.brand.primary },
-                        ]}
+                    <FadeInSlideView key={coupon.id || idx} delay={idx * 55}>
+                      <ScalePressable
+                        onPress={() => {
+                          if (isApplied) {
+                            setAppliedCouponCode('');
+                            setAppliedDiscount(0);
+                            setPromoCode('');
+                            setAsyncData('applied_coupon', '' as any).catch(
+                              () => {},
+                            );
+                            Toast.show(`Removed ${codeStr}`, {
+                              duration: Toast.durations.SHORT,
+                            });
+                          } else {
+                            handleApplyPromoCode(codeStr);
+                          }
+                        }}
+                        scaleTo={0.98}
                       >
-                        <Text style={styles.couponApplyText}>APPLY</Text>
-                      </Pressable>
-                    </View>
+                        <View
+                          style={[
+                            styles.promoTicket,
+                            {
+                              backgroundColor: isDark
+                                ? 'rgba(19, 32, 64, 0.92)'
+                                : '#F8FAFF',
+                              borderColor: isApplied
+                                ? '#10B981'
+                                : 'rgba(37, 99, 235, 0.22)',
+                            },
+                          ]}
+                        >
+                          <LinearGradient
+                            colors={stubColors}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={styles.promoStub}
+                          >
+                            <Text style={styles.promoStubVal}>{stubLabel}</Text>
+                            <Text style={styles.promoStubSub}>{stubSub}</Text>
+                          </LinearGradient>
+
+                          {/* Perforated Notch Divider */}
+                          <View style={styles.promoSeam}>
+                            <View
+                              style={[
+                                styles.promoNotchTop,
+                                { backgroundColor: tokens.surface.card },
+                              ]}
+                            />
+                            <View
+                              style={[
+                                styles.promoDashedLine,
+                                { borderColor: tokens.border.default },
+                              ]}
+                            />
+                            <View
+                              style={[
+                                styles.promoNotchBot,
+                                { backgroundColor: tokens.surface.card },
+                              ]}
+                            />
+                          </View>
+
+                          <View style={styles.promoBody}>
+                            <View style={styles.promoTitleRow}>
+                              <View
+                                style={[
+                                  styles.promoCodeChip,
+                                  {
+                                    backgroundColor: isApplied
+                                      ? 'rgba(16, 185, 129, 0.14)'
+                                      : 'rgba(37, 99, 235, 0.1)',
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.couponCodeText,
+                                    {
+                                      color: isApplied
+                                        ? tokens.semantic.success
+                                        : tokens.brand.primary,
+                                    },
+                                  ]}
+                                >
+                                  {codeStr}
+                                </Text>
+                              </View>
+                              <View
+                                style={[
+                                  styles.couponApplyBtn,
+                                  {
+                                    backgroundColor: isApplied
+                                      ? tokens.semantic.success
+                                      : tokens.brand.primary,
+                                  },
+                                ]}
+                              >
+                                <Text style={styles.couponApplyText}>
+                                  {isApplied ? '✓ APPLIED' : 'APPLY'}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text
+                              numberOfLines={2}
+                              style={[
+                                styles.couponDescText,
+                                { color: tokens.content.secondary },
+                              ]}
+                            >
+                              {descStr}
+                            </Text>
+                          </View>
+                        </View>
+                      </ScalePressable>
+                    </FadeInSlideView>
                   );
                 })}
               </ScrollView>
@@ -705,6 +1089,7 @@ const styles = StyleSheet.create({
   },
   cartCard: {
     flexDirection: 'row',
+    alignItems: 'center',
     padding: 12,
     borderRadius: 20,
     borderWidth: 1.2,
@@ -714,6 +1099,48 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 8,
     elevation: 4,
+  },
+  selectionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderWidth: 1.1,
+    marginBottom: 12,
+  },
+  selectAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  selectAllText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  selectedBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  cardCheckHit: {
+    marginRight: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  checkSquare: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkMarkGlyph: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '900',
+    lineHeight: 14,
   },
   itemImage: {
     width: 78,
@@ -871,36 +1298,125 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   modalCloseBtn: {
-    padding: 6,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  modalEyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+    marginBottom: 2,
   },
   noCouponsText: {
     fontSize: 13,
     textAlign: 'center',
     marginVertical: 20,
   },
-  couponCard: {
+  promoTicket: {
+    flexDirection: 'row',
+    borderRadius: 18,
+    borderWidth: 1.2,
+    marginBottom: 12,
+    overflow: 'hidden',
+    minHeight: 82,
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  promoStub: {
+    width: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  promoStubVal: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  promoStubSub: {
+    color: 'rgba(255,255,255,0.86)',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginTop: 1,
+  },
+  promoSeam: {
+    width: 14,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    position: 'relative',
+  },
+  promoNotchTop: {
+    width: 14,
+    height: 7,
+    borderBottomLeftRadius: 7,
+    borderBottomRightRadius: 7,
+    marginTop: -1,
+  },
+  promoDashedLine: {
+    flex: 1,
+    width: 1,
+    borderLeftWidth: 1.2,
+    borderStyle: 'dashed',
+    marginVertical: 4,
+  },
+  promoNotchBot: {
+    width: 14,
+    height: 7,
+    borderTopLeftRadius: 7,
+    borderTopRightRadius: 7,
+    marginBottom: -1,
+  },
+  promoBody: {
+    flex: 1,
+    paddingVertical: 11,
+    paddingRight: 12,
+    paddingLeft: 4,
+    justifyContent: 'center',
+  },
+  promoTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    borderRadius: 14,
-    marginBottom: 10,
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 4,
+  },
+  promoCodeChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
   couponCodeText: {
-    fontSize: 14,
+    fontSize: 12.5,
     fontWeight: '900',
+    letterSpacing: 0.4,
   },
   couponDescText: {
     fontSize: 11.5,
-    marginTop: 2,
+    lineHeight: 16,
   },
   couponApplyBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
     borderRadius: 10,
   },
   couponApplyText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '900',
+    letterSpacing: 0.4,
   },
 });

@@ -52,6 +52,18 @@ interface HomeHeroBannerProps {
 }
 
 const AUTOPLAY_INTERVAL_MS = 4800;
+const PROGRESS_TRACK_WIDTH = 44;
+
+const withHexAlpha = (
+  color: string | undefined,
+  alphaHex: string,
+  fallback: string,
+): string => {
+  if (typeof color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(color.trim())) {
+    return `${color.trim()}${alphaHex}`;
+  }
+  return fallback;
+};
 
 const BannerSlideCard: React.FC<{
   item: HomeBannerCampaign;
@@ -80,7 +92,12 @@ const BannerSlideCard: React.FC<{
 }) => {
   const { isDark } = useTheme();
   const { fs } = useResponsive();
+  const [imgError, setImgError] = useState(false);
   const activeReveal = useSharedValue(isActive ? 1 : 0.88);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [item.bannerUrl]);
 
   useEffect(() => {
     activeReveal.value = withTiming(isActive ? 1 : 0.9, {
@@ -127,8 +144,8 @@ const BannerSlideCard: React.FC<{
   }));
 
   const canvasColors = isDark
-    ? ['#060D1F', '#0C1836', '#162750']
-    : ['#0B1736', '#162D66', '#1E40AF'];
+    ? ['#09132B', '#11224D', '#1E3A8A']
+    : ['#1D4ED8', '#2563EB', '#4F46E5'];
 
   return (
     <View
@@ -138,8 +155,8 @@ const BannerSlideCard: React.FC<{
           height: cardHeight,
           backgroundColor: canvasColors[0],
           borderColor: isDark
-            ? 'rgba(245, 196, 81, 0.42)'
-            : 'rgba(255, 255, 255, 0.24)',
+            ? 'rgba(96, 165, 250, 0.36)'
+            : 'rgba(255, 255, 255, 0.34)',
           shadowColor: isDark ? BRAND_COLORS.navy : BRAND_COLORS.primaryDeep,
         },
       ]}
@@ -154,7 +171,14 @@ const BannerSlideCard: React.FC<{
 
       {/* Ambient Dual Glow Orbs */}
       <LinearGradient
-        colors={[`${item.accentGradient[0]}44`, 'transparent']}
+        colors={[
+          withHexAlpha(
+            item.accentGradient?.[0],
+            '44',
+            'rgba(59, 130, 246, 0.27)',
+          ),
+          'transparent',
+        ]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[
@@ -164,16 +188,23 @@ const BannerSlideCard: React.FC<{
         pointerEvents="none"
       />
       <LinearGradient
-        colors={[`${item.accentGradient[1]}38`, 'transparent']}
+        colors={[
+          withHexAlpha(
+            item.accentGradient?.[1],
+            '38',
+            'rgba(245, 196, 81, 0.22)',
+          ),
+          'transparent',
+        ]}
         start={{ x: 1, y: 1 }}
         end={{ x: 0, y: 0 }}
         style={styles.ambientOrbBottom}
         pointerEvents="none"
       />
 
-      {/* Fine Champagne Top Specular Rim */}
+      {/* Fine Ice-Sapphire Top Specular Rim */}
       <LinearGradient
-        colors={['transparent', 'rgba(253, 230, 138, 0.55)', 'transparent']}
+        colors={['transparent', 'rgba(191, 219, 254, 0.58)', 'transparent']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
         style={styles.topSpecularLine}
@@ -186,11 +217,11 @@ const BannerSlideCard: React.FC<{
           <Animated.View style={[styles.splitCopyPane, copyMotionStyle]}>
             <View style={styles.badgeRow}>
               <View style={styles.heroBadge}>
-                <SvkIcon name={item.icon} size={13} color={BRAND_COLORS.gold} />
+                <SvkIcon name={item.icon} size={13} color="#BFDBFE" />
                 <Text
                   style={[
                     styles.heroBadgeText,
-                    { color: BRAND_COLORS.goldChampagne },
+                    { color: '#E0F2FE' },
                   ]}
                 >
                   {item.badge}
@@ -219,7 +250,7 @@ const BannerSlideCard: React.FC<{
                 style={[
                   styles.heroSubtitle,
                   {
-                    color: BRAND_COLORS.slate200,
+                    color: '#DBEAFE',
                     fontSize: fs(13),
                     lineHeight: fs(18.5),
                   },
@@ -233,24 +264,23 @@ const BannerSlideCard: React.FC<{
             <View style={styles.bottomActionsRow}>
               <ScalePressable onPress={onPress}>
                 <LinearGradient
-                  colors={[
-                    BRAND_COLORS.goldChampagne,
-                    BRAND_COLORS.gold,
-                    '#D97706',
-                  ]}
+                  colors={['#FFFFFF', '#EEF4FF']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={styles.heroCtaGradient}
                 >
                   <Text
-                    style={[styles.heroCtaText, { color: BRAND_COLORS.navy }]}
+                    style={[
+                      styles.heroCtaText,
+                      { color: BRAND_COLORS.primaryDeep },
+                    ]}
                   >
                     {item.cta}
                   </Text>
                   <SvkIcon
                     name="arrowUpRight"
                     size={14}
-                    color={BRAND_COLORS.navy}
+                    color={BRAND_COLORS.primaryDeep}
                   />
                 </LinearGradient>
               </ScalePressable>
@@ -272,18 +302,39 @@ const BannerSlideCard: React.FC<{
               <Animated.View
                 style={[StyleSheet.absoluteFill, parallaxMediaStyle]}
               >
-                <Image
-                  source={{ uri: item.bannerUrl }}
-                  style={styles.heroImage}
-                  resizeMode="cover"
-                />
+                {item.bannerUrl && !imgError ? (
+                  <Image
+                    source={{ uri: item.bannerUrl }}
+                    style={styles.heroImage}
+                    resizeMode="cover"
+                    onError={() => setImgError(true)}
+                  />
+                ) : (
+                  <LinearGradient
+                    colors={
+                      item.accentGradient?.length === 2
+                        ? item.accentGradient
+                        : [BRAND_COLORS.primary, BRAND_COLORS.navy]
+                    }
+                    style={[
+                      styles.heroImage,
+                      { alignItems: 'center', justifyContent: 'center' },
+                    ]}
+                  >
+                    <SvkIcon
+                      name={item.icon || 'sparkles'}
+                      size={38}
+                      color={BRAND_COLORS.gold}
+                    />
+                  </LinearGradient>
+                )}
               </Animated.View>
               <LinearGradient
                 colors={['rgba(6, 13, 31, 0.08)', 'rgba(6, 13, 31, 0.56)']}
                 style={StyleSheet.absoluteFill}
               />
               <View style={styles.cornerTag}>
-                <PulseAuraDot size={6} color={BRAND_COLORS.gold} />
+                <PulseAuraDot size={6} color="#93C5FD" />
                 <Text style={styles.cornerTagText}>
                   {item.tabLabel.toUpperCase()}
                 </Text>
@@ -295,10 +346,10 @@ const BannerSlideCard: React.FC<{
               style={[styles.floatingOrbSplit, floatingEmblemStyle]}
             >
               <LinearGradient
-                colors={['rgba(255,255,255,0.22)', 'rgba(13,23,48,0.88)']}
+                colors={['rgba(255,255,255,0.28)', 'rgba(30,58,138,0.92)']}
                 style={styles.floatingOrbInner}
               >
-                <SvkIcon name={item.icon} size={22} color={BRAND_COLORS.gold} />
+                <SvkIcon name={item.icon} size={22} color="#FFFFFF" />
               </LinearGradient>
             </Animated.View>
           </View>
@@ -313,11 +364,11 @@ const BannerSlideCard: React.FC<{
         >
           <Animated.View style={[styles.phoneCopyCol, copyMotionStyle]}>
             <View style={styles.heroBadge}>
-              <SvkIcon name={item.icon} size={12} color={BRAND_COLORS.gold} />
+              <SvkIcon name={item.icon} size={12} color="#BFDBFE" />
               <Text
                 style={[
                   styles.heroBadgeText,
-                  { color: BRAND_COLORS.goldChampagne },
+                  { color: '#E0F2FE' },
                 ]}
                 numberOfLines={1}
               >
@@ -343,7 +394,7 @@ const BannerSlideCard: React.FC<{
                 style={[
                   styles.heroSubtitle,
                   {
-                    color: BRAND_COLORS.slate200,
+                    color: '#DBEAFE',
                     fontSize: fs(isSmallPhone ? 11 : 11.8),
                     lineHeight: fs(isSmallPhone ? 15.5 : 16.8),
                   },
@@ -357,11 +408,7 @@ const BannerSlideCard: React.FC<{
             <View style={styles.phoneFooterRow}>
               <ScalePressable onPress={onPress}>
                 <LinearGradient
-                  colors={[
-                    BRAND_COLORS.goldChampagne,
-                    BRAND_COLORS.gold,
-                    '#D97706',
-                  ]}
+                  colors={['#FFFFFF', '#EEF4FF']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={[
@@ -373,7 +420,7 @@ const BannerSlideCard: React.FC<{
                     style={[
                       styles.heroCtaText,
                       {
-                        color: BRAND_COLORS.navy,
+                        color: BRAND_COLORS.primaryDeep,
                         fontSize: isSmallPhone ? 11 : 12,
                       },
                     ]}
@@ -383,7 +430,7 @@ const BannerSlideCard: React.FC<{
                   <SvkIcon
                     name="arrowUpRight"
                     size={13}
-                    color={BRAND_COLORS.navy}
+                    color={BRAND_COLORS.primaryDeep}
                   />
                 </LinearGradient>
               </ScalePressable>
@@ -401,11 +448,32 @@ const BannerSlideCard: React.FC<{
               <Animated.View
                 style={[StyleSheet.absoluteFill, parallaxMediaStyle]}
               >
-                <Image
-                  source={{ uri: item.bannerUrl }}
-                  style={styles.heroImage}
-                  resizeMode="cover"
-                />
+                {item.bannerUrl && !imgError ? (
+                  <Image
+                    source={{ uri: item.bannerUrl }}
+                    style={styles.heroImage}
+                    resizeMode="cover"
+                    onError={() => setImgError(true)}
+                  />
+                ) : (
+                  <LinearGradient
+                    colors={
+                      item.accentGradient?.length === 2
+                        ? item.accentGradient
+                        : [BRAND_COLORS.primary, BRAND_COLORS.navy]
+                    }
+                    style={[
+                      styles.heroImage,
+                      { alignItems: 'center', justifyContent: 'center' },
+                    ]}
+                  >
+                    <SvkIcon
+                      name={item.icon || 'sparkles'}
+                      size={38}
+                      color={BRAND_COLORS.gold}
+                    />
+                  </LinearGradient>
+                )}
               </Animated.View>
               <LinearGradient
                 colors={['rgba(4, 8, 20, 0.06)', 'rgba(4, 8, 20, 0.78)']}
@@ -428,13 +496,13 @@ const BannerSlideCard: React.FC<{
               style={[styles.floatingOrbPhone, floatingEmblemStyle]}
             >
               <LinearGradient
-                colors={['rgba(245,196,81,0.34)', 'rgba(9,17,36,0.92)']}
+                colors={['rgba(59,130,246,0.9)', 'rgba(30,58,138,0.95)']}
                 style={styles.floatingOrbInner}
               >
                 <SvkIcon
                   name={item.icon}
                   size={isSmallPhone ? 16 : 19}
-                  color={BRAND_COLORS.gold}
+                  color="#FFFFFF"
                 />
               </LinearGradient>
             </Animated.View>
@@ -448,7 +516,7 @@ const BannerSlideCard: React.FC<{
           pointerEvents="none"
           style={[
             styles.bannerSheen,
-            { backgroundColor: 'rgba(253, 230, 138, 0.09)' },
+            { backgroundColor: 'rgba(191, 219, 254, 0.10)' },
             sheenStyle,
           ]}
         />
@@ -517,16 +585,30 @@ export const HomeHeroBanner: React.FC<HomeHeroBannerProps> = ({
   }, [shimmerX, floatY]);
 
   useEffect(() => {
+    if (!campaigns || campaigns.length === 0) return;
+    if (activeIndex >= campaigns.length) {
+      setActiveIndex(0);
+    }
+  }, [activeIndex, campaigns]);
+
+  useEffect(() => {
+    if (!campaigns || campaigns.length === 0) return;
     progressAnim.value = 0;
     progressAnim.value = withTiming(1, {
       duration: AUTOPLAY_INTERVAL_MS,
       easing: Easing.linear,
     });
-  }, [activeIndex, progressAnim]);
+  }, [activeIndex, campaigns, progressAnim]);
 
   const progressFillStyle = useAnimatedStyle(() => ({
-    width: `${Math.round(progressAnim.value * 100)}%`,
+    width: Math.max(0, Math.min(PROGRESS_TRACK_WIDTH, progressAnim.value * PROGRESS_TRACK_WIDTH)),
   }));
+
+  if (!campaigns || campaigns.length === 0) {
+    return null;
+  }
+
+  const safeIndex = Math.max(0, Math.min(activeIndex, campaigns.length - 1));
 
   const effectiveWidth = Math.min(width, maxContentWidth);
   const heroCardWidth = Math.max(250, effectiveWidth - contentPadding * 2);
@@ -577,7 +659,7 @@ export const HomeHeroBanner: React.FC<HomeHeroBannerProps> = ({
           <Text
             style={[styles.slideCounterText, { color: tokens.brand.accent }]}
           >
-            0{activeIndex + 1} / 0{campaigns.length}
+            {String(safeIndex + 1).padStart(2, '0')} / {String(campaigns.length).padStart(2, '0')}
           </Text>
         </View>
       </View>
@@ -585,7 +667,7 @@ export const HomeHeroBanner: React.FC<HomeHeroBannerProps> = ({
       {/* Sculpted 3D Icon + Campaign Selector Tabs */}
       <View style={styles.pillsRow}>
         {campaigns.map((camp, idx) => {
-          const active = idx === activeIndex;
+          const active = idx === safeIndex;
           return (
             <Pressable
               key={camp.id}
@@ -805,8 +887,8 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     overflow: 'hidden',
     borderWidth: 1.2,
-    borderColor: 'rgba(245, 196, 81, 0.45)',
-    backgroundColor: '#0A1328',
+    borderColor: 'rgba(191, 219, 254, 0.42)',
+    backgroundColor: '#0E1C3D',
     justifyContent: 'flex-end',
   },
   heroImage: {
@@ -818,12 +900,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: 11,
-    backgroundColor: 'rgba(4, 8, 20, 0.78)',
+    backgroundColor: 'rgba(9, 17, 36, 0.80)',
     borderWidth: 1,
-    borderColor: 'rgba(245, 196, 81, 0.32)',
+    borderColor: 'rgba(147, 197, 253, 0.34)',
   },
   mediaBottomValue: {
-    color: BRAND_COLORS.gold,
+    color: '#93C5FD',
     fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 0.3,
@@ -839,9 +921,9 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     zIndex: 4,
-    shadowColor: BRAND_COLORS.gold,
+    shadowColor: BRAND_COLORS.primary,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.32,
     shadowRadius: 8,
     elevation: 6,
   },
@@ -850,9 +932,9 @@ const styles = StyleSheet.create({
     top: 14,
     left: 6,
     zIndex: 4,
-    shadowColor: BRAND_COLORS.gold,
+    shadowColor: BRAND_COLORS.primary,
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.38,
+    shadowOpacity: 0.34,
     shadowRadius: 10,
     elevation: 7,
   },
@@ -861,7 +943,7 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: 19,
     borderWidth: 1.2,
-    borderColor: 'rgba(245, 196, 81, 0.6)',
+    borderColor: 'rgba(191, 219, 254, 0.65)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -872,8 +954,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 5,
-    backgroundColor: 'rgba(245, 196, 81, 0.14)',
-    borderColor: 'rgba(245, 196, 81, 0.42)',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(191, 219, 254, 0.38)',
     borderWidth: 1,
     paddingHorizontal: 9,
     paddingVertical: 4,
@@ -906,9 +988,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 20,
-    shadowColor: BRAND_COLORS.gold,
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.2,
     shadowRadius: 8,
     elevation: 4,
   },
@@ -945,8 +1027,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     overflow: 'hidden',
     borderWidth: 1.2,
-    borderColor: 'rgba(245, 196, 81, 0.45)',
-    backgroundColor: '#0A1328',
+    borderColor: 'rgba(191, 219, 254, 0.42)',
+    backgroundColor: '#0E1C3D',
   },
   badgeRow: {
     flexDirection: 'row',
@@ -977,7 +1059,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.18)',
   },
   metricHighlightVal: {
-    color: BRAND_COLORS.gold,
+    color: '#93C5FD',
     fontSize: 11.5,
     fontWeight: '900',
   },
@@ -993,9 +1075,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(4, 8, 20, 0.78)',
+    backgroundColor: 'rgba(9, 17, 36, 0.80)',
     borderWidth: 1,
-    borderColor: 'rgba(245, 196, 81, 0.34)',
+    borderColor: 'rgba(147, 197, 253, 0.34)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 12,

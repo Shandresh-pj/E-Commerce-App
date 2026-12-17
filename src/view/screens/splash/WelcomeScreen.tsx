@@ -39,20 +39,54 @@ import {
 } from '../../../design-system/components/AnimatedPrimitives';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
-import { BRAND_COLORS } from '../../../design-system/tokens/colors';
 
 export interface WelcomeScreenProps {
   navigation: any;
 }
 
-interface AtelierShowcaseItem {
+interface FlagshipPillar {
   id: string;
+  shortTab: string;
   tag: string;
   title: string;
+  sub: string;
   metric: string;
   icon: SvkIconName;
-  accent: string;
+  chipColor: string;
 }
+
+const FLAGSHIP_PILLARS: FlagshipPillar[] = [
+  {
+    id: 'curated',
+    shortTab: 'Catalog',
+    tag: 'LIVE CATALOG',
+    title: 'Curated Originals',
+    sub: 'Instant cart sync & smart gallery',
+    metric: '2,400+ Picks · 4.9 ★',
+    icon: 'sparkles',
+    chipColor: '#60A5FA',
+  },
+  {
+    id: 'express',
+    shortTab: 'Dispatch',
+    tag: 'EXPRESS RIDER',
+    title: '10-Min Doorstep ETA',
+    sub: 'Live Google Map pin & GPS tracking',
+    metric: 'Real-Time Rider Route',
+    icon: 'navigationRider',
+    chipColor: '#34D399',
+  },
+  {
+    id: 'checkout',
+    shortTab: 'Pay',
+    tag: 'RAZORPAY & UPI',
+    title: 'One-Tap Checkout',
+    sub: 'Cards, GPay, PhonePe & Coupons',
+    metric: '256-Bit Encrypted',
+    icon: 'shieldCheck',
+    chipColor: '#93C5FD',
+  },
+];
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
@@ -71,20 +105,19 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
   const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeShowcaseIdx, setActiveShowcaseIdx] = useState(0);
 
-  // Choreographed Reanimated Shared Values
   const auraOpacity = useSharedValue(0);
-  const auraScale = useSharedValue(0.8);
+  const auraScale = useSharedValue(0.84);
   const stageOpacity = useSharedValue(0);
-  const stageY = useSharedValue(22);
+  const stageY = useSharedValue(20);
   const stageScale = useSharedValue(0.95);
   const shimmerSweep = useSharedValue(-220);
   const orbFloat = useSharedValue(0);
   const ringRotate = useSharedValue(0);
   const headerOpacity = useSharedValue(0);
-  const headerY = useSharedValue(-12);
-  const titleY = useSharedValue(20);
+  const headerY = useSharedValue(-10);
+  const titleY = useSharedValue(18);
   const titleOpacity = useSharedValue(0);
-  const ctaY = useSharedValue(22);
+  const ctaY = useSharedValue(20);
   const ctaOpacity = useSharedValue(0);
   const screenScale = useSharedValue(1);
   const screenOpacity = useSharedValue(1);
@@ -92,7 +125,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
 
   useEffect(() => {
     pillarSwapScale.value = withSequence(
-      withTiming(0.94, { duration: 110, easing: Easing.out(Easing.quad) }),
+      withTiming(0.95, { duration: 100, easing: Easing.out(Easing.quad) }),
       withSpring(1, { damping: 14, stiffness: 250 }),
     );
   }, [activeShowcaseIdx, pillarSwapScale]);
@@ -100,33 +133,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
   const pillarSwapStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pillarSwapScale.value }],
   }));
-
-  const showcaseItems: AtelierShowcaseItem[] = [
-    {
-      id: 'curated',
-      tag: 'ATELIER EDIT',
-      title: 'Handcrafted Originals',
-      metric: '4.9 ★ Rated',
-      icon: 'sparkles',
-      accent: tokens.brand.accent,
-    },
-    {
-      id: 'express',
-      tag: 'EXPRESS DISPATCH',
-      title: '10-Min Doorstep',
-      metric: 'Live GPS',
-      icon: 'navigationRider',
-      accent: tokens.brand.primary,
-    },
-    {
-      id: 'privileges',
-      tag: 'VIP TIER',
-      title: 'Signature Rewards',
-      metric: 'Member Perks',
-      icon: 'crown',
-      accent: tokens.brand.gold,
-    },
-  ];
 
   useEffect(() => {
     let active = true;
@@ -137,63 +143,63 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         if (!active) return;
         const m = reducedMotion ? 0.25 : 1;
 
-        auraOpacity.value = withTiming(1, { duration: 700 * m });
-        auraScale.value = withSpring(1, { damping: 16, stiffness: 85 });
+        auraOpacity.value = withTiming(1, { duration: 680 * m });
+        auraScale.value = withSpring(1, { damping: 16, stiffness: 90 });
 
         headerOpacity.value = withDelay(
-          70 * m,
-          withTiming(1, { duration: 480 * m }),
+          60 * m,
+          withTiming(1, { duration: 460 * m }),
         );
         headerY.value = withDelay(
-          70 * m,
+          60 * m,
           withSpring(0, { damping: 16, stiffness: 120 }),
         );
 
         stageOpacity.value = withDelay(
-          160 * m,
-          withTiming(1, { duration: 600 * m }),
+          140 * m,
+          withTiming(1, { duration: 560 * m }),
         );
         stageY.value = withDelay(
-          160 * m,
-          withSpring(0, { damping: 16, stiffness: 110 }),
+          140 * m,
+          withSpring(0, { damping: 16, stiffness: 115 }),
         );
         stageScale.value = withDelay(
-          160 * m,
-          withSpring(1, { damping: 14, stiffness: 115 }),
+          140 * m,
+          withSpring(1, { damping: 14, stiffness: 120 }),
         );
 
         titleOpacity.value = withDelay(
-          340 * m,
-          withTiming(1, { duration: 540 * m }),
+          280 * m,
+          withTiming(1, { duration: 520 * m }),
         );
         titleY.value = withDelay(
-          340 * m,
+          280 * m,
           withSpring(0, { damping: 16, stiffness: 120 }),
         );
 
         ctaOpacity.value = withDelay(
-          500 * m,
-          withTiming(1, { duration: 540 * m }),
+          420 * m,
+          withTiming(1, { duration: 520 * m }),
         );
         ctaY.value = withDelay(
-          500 * m,
+          420 * m,
           withSpring(0, { damping: 16, stiffness: 120 }),
         );
 
         if (!reducedMotion) {
           ringRotate.value = withRepeat(
-            withTiming(360, { duration: 32000, easing: Easing.linear }),
+            withTiming(360, { duration: 28000, easing: Easing.linear }),
             -1,
             false,
           );
           orbFloat.value = withRepeat(
             withSequence(
-              withTiming(-8, {
-                duration: 2600,
+              withTiming(-6, {
+                duration: 2400,
                 easing: Easing.inOut(Easing.sin),
               }),
-              withTiming(6, {
-                duration: 2600,
+              withTiming(5, {
+                duration: 2400,
                 easing: Easing.inOut(Easing.sin),
               }),
             ),
@@ -204,8 +210,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
             withSequence(
               withDelay(
                 1800,
-                withTiming(420, {
-                  duration: 1250,
+                withTiming(460, {
+                  duration: 1300,
                   easing: Easing.inOut(Easing.ease),
                 }),
               ),
@@ -215,7 +221,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
             false,
           );
           cycleTimer = setInterval(() => {
-            setActiveShowcaseIdx(prev => (prev + 1) % 3);
+            setActiveShowcaseIdx(prev => (prev + 1) % FLAGSHIP_PILLARS.length);
           }, 3400);
         }
       })
@@ -244,15 +250,15 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
   ]);
 
   const handleGetStarted = () => {
-    screenOpacity.value = withTiming(0, { duration: 250 });
-    screenScale.value = withTiming(0.975, { duration: 250 });
+    screenOpacity.value = withTiming(0, { duration: 220 });
+    screenScale.value = withTiming(0.975, { duration: 220 });
     navTimerRef.current = setTimeout(() => {
       navigation.navigate('Onboarding');
       setTimeout(() => {
         screenOpacity.value = 1;
         screenScale.value = 1;
       }, 220);
-    }, 260);
+    }, 230);
   };
 
   const handleSignIn = () => {
@@ -303,279 +309,231 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
 
   const isTwoColumn = isLandscape || isTablet;
   const stageWidth = isTwoColumn
-    ? Math.min(width * 0.44, 390)
-    : Math.min(width - contentPadding * 2, 410);
+    ? Math.min(width * 0.45, 400)
+    : Math.min(width - contentPadding * 2, 420);
   const stageHeight = isTwoColumn
-    ? Math.min(height * 0.62, 310)
+    ? Math.min(height * 0.64, 320)
     : isSmallPhone
-    ? 206
-    : Math.min(height * 0.3, 250);
+    ? 214
+    : Math.min(height * 0.31, 256);
 
-  const glassCardBg = tokens.surface.glassStrong;
-  const glassCardBorder = tokens.surface.glassBorder;
-  const activeSpotlight = showcaseItems[activeShowcaseIdx];
+  const activeSpotlight = FLAGSHIP_PILLARS[activeShowcaseIdx];
+  const topSafe = Math.max(insets.top + 8, StatusBar.currentHeight || 16);
 
   const renderShowcaseGallery = () => (
     <Animated.View
       style={[
-        styles.galleryFrame,
+        styles.galleryShadowWrap,
         {
           width: stageWidth,
           height: stageHeight,
-          backgroundColor: isDark ? tokens.surface.card : BRAND_COLORS.white,
-          borderColor: isDark ? tokens.border.gold : tokens.surface.glassBorder,
-          shadowColor: isDark ? BRAND_COLORS.navy : BRAND_COLORS.primaryDeep,
+          shadowColor: isDark ? '#020617' : '#1E3A8A',
         },
         stageAnimStyle,
       ]}
     >
-      {/* Subtle Ambient Radial Glow inside Gallery Card */}
-      <Animated.View
-        style={[styles.galleryBgGlow, auraStyle]}
-        pointerEvents="none"
-      >
-        <Svg width={stageWidth} height={stageHeight} viewBox="0 0 360 240">
-          <Defs>
-            <RadialGradient id="introStageGlow" cx="72%" cy="32%" r="65%">
-              <Stop
-                offset="0%"
-                stopColor={isDark ? BRAND_COLORS.gold : BRAND_COLORS.primary}
-                stopOpacity={isDark ? '0.26' : '0.14'}
-              />
-              <Stop
-                offset="55%"
-                stopColor={isDark ? BRAND_COLORS.primary : BRAND_COLORS.rose}
-                stopOpacity={isDark ? '0.14' : '0.07'}
-              />
-              <Stop
-                offset="100%"
-                stopColor={tokens.surface.card}
-                stopOpacity="0"
-              />
-            </RadialGradient>
-          </Defs>
-          <Rect
-            x="0"
-            y="0"
-            width="360"
-            height="240"
-            rx="28"
-            fill="url(#introStageGlow)"
-          />
-          <Line
-            x1="20"
-            y1="44"
-            x2="340"
-            y2="44"
-            stroke={isDark ? 'rgba(245,196,81,0.12)' : 'rgba(15,23,42,0.06)'}
-            strokeWidth="1"
-          />
-          <Line
-            x1="20"
-            y1="192"
-            x2="340"
-            y2="192"
-            stroke={isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.06)'}
-            strokeWidth="1"
-          />
-          <Circle
-            cx="285"
-            cy="108"
-            r="62"
-            stroke={isDark ? 'rgba(245,196,81,0.22)' : 'rgba(37,99,235,0.14)'}
-            strokeWidth="1.2"
-            strokeDasharray="5 5"
-            fill="none"
-          />
-        </Svg>
-      </Animated.View>
-
-      {/* Specular Shimmer Beam */}
-      <Animated.View
-        pointerEvents="none"
+      <LinearGradient
+        colors={
+          isDark
+            ? ['#09132B', '#11224D', '#1E3A8A']
+            : ['#0F1E46', '#1E3A8A', '#2563EB']
+        }
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
         style={[
-          styles.shimmerBeam,
+          styles.galleryFrame,
           {
-            backgroundColor: isDark
-              ? 'rgba(245, 196, 81, 0.08)'
-              : 'rgba(255, 255, 255, 0.55)',
+            borderColor: isDark
+              ? 'rgba(96, 165, 250, 0.38)'
+              : 'rgba(255, 255, 255, 0.28)',
           },
-          shimmerAnimStyle,
         ]}
-      />
-
-      {/* Top Architectural Status Strip */}
-      <View style={styles.galleryTopRow}>
-        <View style={styles.galleryEyebrowRow}>
-          <PulseAuraDot size={6} color={tokens.brand.accent} />
-          <Text
-            style={[
-              styles.gallerySeasonText,
-              { color: tokens.content.tertiary },
-            ]}
-          >
-            EDITION 2026
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.verifiedTag,
-            {
-              backgroundColor: tokens.brand.accentSoft,
-              borderColor: tokens.brand.accentBorder,
-            },
-          ]}
+      >
+        {/* Ambient Sapphire Radial Vector Mesh */}
+        <Animated.View
+          style={[styles.galleryBgGlow, auraStyle]}
+          pointerEvents="none"
         >
-          <SvkIcon name="shieldCheck" size={11} color={tokens.brand.accent} />
-          <Text
-            style={[styles.verifiedTagText, { color: tokens.brand.accent }]}
-          >
-            VERIFIED HOUSE
-          </Text>
-        </View>
-      </View>
+          <Svg width={stageWidth} height={stageHeight} viewBox="0 0 360 240">
+            <Defs>
+              <RadialGradient id="introSapphireGlow" cx="76%" cy="24%" r="68%">
+                <Stop offset="0%" stopColor="#60A5FA" stopOpacity="0.34" />
+                <Stop offset="55%" stopColor="#38BDF8" stopOpacity="0.14" />
+                <Stop offset="100%" stopColor="#0F1E46" stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Rect
+              x="0"
+              y="0"
+              width="360"
+              height="240"
+              rx="26"
+              fill="url(#introSapphireGlow)"
+            />
+            <Line
+              x1="18"
+              y1="42"
+              x2="342"
+              y2="42"
+              stroke="rgba(191, 219, 254, 0.14)"
+              strokeWidth="1"
+            />
+            <Line
+              x1="18"
+              y1="194"
+              x2="342"
+              y2="194"
+              stroke="rgba(191, 219, 254, 0.12)"
+              strokeWidth="1"
+            />
+            <Circle
+              cx="290"
+              cy="108"
+              r="64"
+              stroke="rgba(147, 197, 253, 0.18)"
+              strokeWidth="1.2"
+              strokeDasharray="5 5"
+              fill="none"
+            />
+          </Svg>
+        </Animated.View>
 
-      {/* Center Split Composition: Emblem Medallion + Rotating Orbit Ring + Live Atelier Card */}
-      <View style={styles.galleryCenterRow}>
-        <View style={styles.medallionZone}>
+        {Platform.OS !== 'android' && (
           <Animated.View
             pointerEvents="none"
             style={[
-              styles.orbitalHairline,
-              {
-                width: rs(isSmallPhone ? 96 : 112),
-                height: rs(isSmallPhone ? 96 : 112),
-                borderRadius: rs(isSmallPhone ? 48 : 56),
-                borderColor: isDark
-                  ? tokens.border.gold
-                  : tokens.brand.accentBorder,
-              },
-              ringAnimStyle,
+              styles.shimmerBeam,
+              { backgroundColor: 'rgba(191, 219, 254, 0.10)' },
+              shimmerAnimStyle,
             ]}
-          >
-            <View
-              style={[
-                styles.orbitJewel,
-                { backgroundColor: tokens.brand.gold, top: -3.5 },
-              ]}
-            />
-          </Animated.View>
+          />
+        )}
 
-          <LinearGradient
-            colors={
-              isDark
-                ? ['rgba(19, 32, 64, 0.96)', 'rgba(9, 17, 36, 0.98)']
-                : ['#FFFFFF', '#EEF4FF']
-            }
-            style={[
-              styles.centralEmblem,
-              {
-                width: rs(isSmallPhone ? 72 : 84),
-                height: rs(isSmallPhone ? 72 : 84),
-                borderRadius: rs(isSmallPhone ? 24 : 28),
-                borderColor: isDark
-                  ? tokens.border.gold
-                  : 'rgba(37, 99, 235, 0.18)',
-              },
-            ]}
-          >
-            <SvkLogo
-              variant="symbol"
-              size={isSmallPhone ? 'md' : 'lg'}
-              mode={isDark ? 'dark' : 'light'}
-            />
-          </LinearGradient>
+        {/* Top Bar inside Stage */}
+        <View style={styles.galleryTopRow}>
+          <View style={styles.galleryEyebrowRow}>
+            <PulseAuraDot size={6} color="#34D399" />
+            <Text style={styles.gallerySeasonText}>SVK FLAGSHIP · 2026</Text>
+          </View>
+          <View style={styles.verifiedTag}>
+            <SvkIcon name="shieldCheck" size={11} color="#93C5FD" />
+            <Text style={styles.verifiedTagText}>VERIFIED STORE</Text>
+          </View>
         </View>
 
-        <Animated.View
-          style={[styles.spotlightPanel, badgeFloatStyle, pillarSwapStyle]}
-        >
-          <View
-            style={[
-              styles.spotlightPill,
-              {
-                backgroundColor: isDark
-                  ? 'rgba(255, 255, 255, 0.06)'
-                  : tokens.surface.secondary,
-                borderColor: tokens.border.subtle,
-              },
-            ]}
-          >
-            <SvkIcon
-              name={activeSpotlight.icon}
-              size={13}
-              color={activeSpotlight.accent}
-            />
-            <Text
-              style={[styles.spotlightTag, { color: tokens.content.secondary }]}
-            >
-              {activeSpotlight.tag}
-            </Text>
-          </View>
-          <Text
-            style={[
-              styles.spotlightTitle,
-              { color: tokens.content.primary, fontSize: fs(15) },
-            ]}
-            numberOfLines={1}
-          >
-            {activeSpotlight.title}
-          </Text>
-          <Text
-            style={[styles.spotlightMetric, { color: tokens.brand.accent }]}
-          >
-            {activeSpotlight.metric}
-          </Text>
-        </Animated.View>
-      </View>
-
-      {/* Bottom Interactive Atelier Pillar Selector */}
-      <View style={styles.galleryBottomRow}>
-        {showcaseItems.map((item, idx) => {
-          const isCurrent = idx === activeShowcaseIdx;
-          return (
-            <ScalePressable
-              key={item.id}
-              onPress={() => setActiveShowcaseIdx(idx)}
+        {/* Center Composition: Floating SVK Crest + Live Frosted Feature Preview */}
+        <View style={styles.galleryCenterRow}>
+          <View style={styles.medallionZone}>
+            <Animated.View
+              pointerEvents="none"
               style={[
-                styles.pillarTab,
+                styles.orbitalHairline,
                 {
-                  backgroundColor: isCurrent
-                    ? tokens.brand.accentSoft
-                    : 'transparent',
-                  borderColor: isCurrent
-                    ? tokens.brand.accentBorder
-                    : tokens.border.subtle,
+                  width: rs(isSmallPhone ? 88 : 104),
+                  height: rs(isSmallPhone ? 88 : 104),
+                  borderRadius: rs(isSmallPhone ? 44 : 52),
+                },
+                ringAnimStyle,
+              ]}
+            >
+              <View style={[styles.orbitJewel, { top: -3.5 }]} />
+            </Animated.View>
+
+            <LinearGradient
+              colors={['rgba(255, 255, 255, 0.20)', 'rgba(15, 30, 70, 0.88)']}
+              style={[
+                styles.centralEmblem,
+                {
+                  width: rs(isSmallPhone ? 66 : 78),
+                  height: rs(isSmallPhone ? 66 : 78),
+                  borderRadius: rs(isSmallPhone ? 22 : 26),
                 },
               ]}
             >
-              <View
-                style={[
-                  styles.pillarDot,
-                  {
-                    backgroundColor: isCurrent
-                      ? tokens.brand.accent
-                      : tokens.content.tertiary,
-                  },
-                ]}
+              <SvkLogo
+                variant="symbol"
+                size={isSmallPhone ? 'md' : 'lg'}
+                mode="dark"
               />
-              <Text
+            </LinearGradient>
+          </View>
+
+          <Animated.View
+            style={[styles.spotlightPanel, badgeFloatStyle, pillarSwapStyle]}
+          >
+            <View style={styles.spotlightPill}>
+              <SvkIcon
+                name={activeSpotlight.icon}
+                size={12}
+                color={activeSpotlight.chipColor}
+              />
+              <Text style={styles.spotlightTag}>{activeSpotlight.tag}</Text>
+            </View>
+            <Text
+              style={[
+                styles.spotlightTitle,
+                { fontSize: fs(isSmallPhone ? 14.5 : 16) },
+              ]}
+              numberOfLines={1}
+            >
+              {activeSpotlight.title}
+            </Text>
+            <Text style={styles.spotlightSub} numberOfLines={1}>
+              {activeSpotlight.sub}
+            </Text>
+            <Text
+              style={[
+                styles.spotlightMetric,
+                { color: activeSpotlight.chipColor },
+              ]}
+            >
+              {activeSpotlight.metric}
+            </Text>
+          </Animated.View>
+        </View>
+
+        {/* Interactive Feature Switcher Bar */}
+        <View style={styles.galleryBottomRow}>
+          {FLAGSHIP_PILLARS.map((item, idx) => {
+            const isCurrent = idx === activeShowcaseIdx;
+            return (
+              <ScalePressable
+                key={item.id}
+                onPress={() => setActiveShowcaseIdx(idx)}
+                accessibilityLabel={`Show ${item.shortTab}`}
                 style={[
-                  styles.pillarLabel,
-                  {
-                    color: isCurrent
-                      ? tokens.content.primary
-                      : tokens.content.tertiary,
-                  },
+                  styles.pillarTab,
+                  isCurrent && styles.pillarTabActive,
                 ]}
-                numberOfLines={1}
               >
-                {item.title.split(' ')[0]}
-              </Text>
-            </ScalePressable>
-          );
-        })}
-      </View>
+                <View
+                  style={[
+                    styles.pillarDot,
+                    {
+                      backgroundColor: isCurrent
+                        ? '#38BDF8'
+                        : 'rgba(255,255,255,0.38)',
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.pillarLabel,
+                    {
+                      color: isCurrent
+                        ? '#FFFFFF'
+                        : 'rgba(226, 232, 240, 0.72)',
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {item.shortTab}
+                </Text>
+              </ScalePressable>
+            );
+          })}
+        </View>
+      </LinearGradient>
     </Animated.View>
   );
 
@@ -591,13 +549,17 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         style={[
           styles.brandBadgeRow,
           {
-            backgroundColor: tokens.brand.goldSoft,
-            borderColor: tokens.border.gold,
+            backgroundColor: isDark
+              ? 'rgba(59, 130, 246, 0.16)'
+              : 'rgba(37, 99, 235, 0.09)',
+            borderColor: isDark
+              ? 'rgba(96, 165, 250, 0.34)'
+              : 'rgba(37, 99, 235, 0.22)',
           },
         ]}
       >
-        <PulseAuraDot size={6} color={tokens.brand.gold} />
-        <Text style={[styles.brandBadgeText, { color: tokens.content.gold }]}>
+        <PulseAuraDot size={6} color={tokens.brand.primary} />
+        <Text style={[styles.brandBadgeText, { color: tokens.brand.primary }]}>
           SVK MART • SVK SIGNATURE COLLECTION
         </Text>
       </View>
@@ -607,14 +569,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
           styles.headline,
           {
             color: tokens.content.primary,
-            fontSize: fs(isSmallPhone ? 27 : isTablet ? 36 : 31),
-            lineHeight: fs(isSmallPhone ? 34 : isTablet ? 43 : 38),
+            fontSize: fs(isSmallPhone ? 25 : isTablet ? 34 : 29),
+            lineHeight: fs(isSmallPhone ? 31 : isTablet ? 41 : 36),
             textAlign: isTwoColumn ? 'left' : 'center',
           },
         ]}
       >
         Curated Luxury,{'\n'}
-        <Text style={{ color: tokens.brand.accent }}>Effortlessly Yours</Text>
+        <Text style={{ color: tokens.brand.primary }}>Effortlessly Yours</Text>
       </Text>
 
       <Text
@@ -622,30 +584,30 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
           styles.subtitle,
           {
             color: tokens.content.secondary,
-            fontSize: fs(13.5),
-            lineHeight: fs(20.5),
+            fontSize: fs(isSmallPhone ? 12.5 : 13.5),
+            lineHeight: fs(isSmallPhone ? 18.5 : 20.5),
             textAlign: isTwoColumn ? 'left' : 'center',
           },
         ]}
       >
-        Handpicked designer essentials, transparent authentication, and express
-        doorstep delivery in one seamless flagship experience.
+        Shop live curated collections, track your 10-minute delivery rider on
+        map, and pay cleanly with Razorpay & instant UPI.
       </Text>
 
-      {/* Architectural Metric Strip */}
+      {/* Pearl-Sapphire Frosted Trust Strip */}
       <View
         style={[
           styles.metricBar,
           {
-            backgroundColor: glassCardBg,
-            borderColor: glassCardBorder,
+            backgroundColor: tokens.surface.glassStrong,
+            borderColor: tokens.surface.glassBorder,
           },
         ]}
       >
         {[
-          { value: '100%', label: 'Authentic' },
-          { value: '10m', label: 'Express ETA' },
-          { value: '24/7', label: 'Concierge' },
+          { value: '100%', label: 'Verified Goods' },
+          { value: '10-Min', label: 'Rider Tracking' },
+          { value: '24/7', label: 'Razorpay / UPI' },
         ].map((stat, idx) => (
           <View
             key={stat.label}
@@ -657,7 +619,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
               },
             ]}
           >
-            <Text style={[styles.metricValue, { color: tokens.brand.accent }]}>
+            <Text style={[styles.metricValue, { color: tokens.brand.primary }]}>
               {stat.value}
             </Text>
             <Text
@@ -681,16 +643,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
     >
       <ShimmerButton
         title="Begin Your Journey"
-        variant="accent"
+        variant="sapphire"
         onPress={handleGetStarted}
         accessibilityLabel="Begin Your Journey"
-        rightIcon={
-          <SvkIcon
-            name="arrowUpRight"
-            size={18}
-            color={tokens.brand.accentContrast}
-          />
-        }
+        rightIcon={<SvkIcon name="arrowUpRight" size={18} color="#FFFFFF" />}
       />
 
       <ScalePressable onPress={handleSignIn} style={styles.signInBtn}>
@@ -702,9 +658,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         >
           Already a member?{' '}
           <Text
-            style={[styles.signInHighlight, { color: tokens.brand.accent }]}
+            style={[styles.signInHighlight, { color: tokens.brand.primary }]}
           >
-            Sign In
+            Sign In →
           </Text>
         </Text>
       </ScalePressable>
@@ -724,8 +680,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
           contentContainerStyle={[
             styles.scrollContent,
             {
-              paddingTop: Math.max(insets.top + 10, 20),
-              paddingBottom: Math.max(insets.bottom + 20, 28),
+              paddingTop: topSafe,
+              paddingBottom: Math.max(insets.bottom + 18, 24),
               paddingHorizontal: contentPadding,
             },
           ]}
@@ -748,7 +704,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
             <ThemeTogglePill />
           </Animated.View>
 
-          {/* Responsive Body: Split Gallery on Tablet/Landscape, Golden-Ratio Vertical Stack on Phone */}
           {isTwoColumn ? (
             <View style={[styles.splitContainer, { maxWidth: 960 }]}>
               <View style={styles.splitLeft}>{renderShowcaseGallery()}</View>
@@ -782,13 +737,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   phoneBody: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'space-evenly',
-    gap: 14,
+    gap: 12,
   },
   splitContainer: {
     flex: 1,
@@ -809,19 +764,23 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'flex-start',
     justifyContent: 'center',
-    gap: 18,
+    gap: 16,
+  },
+  galleryShadowWrap: {
+    borderRadius: 26,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.22,
+    shadowRadius: 24,
+    elevation: 10,
   },
   galleryFrame: {
-    borderRadius: 28,
+    flex: 1,
+    borderRadius: 26,
     borderWidth: 1.2,
-    padding: 16,
+    padding: 15,
     justifyContent: 'space-between',
     overflow: 'hidden',
     position: 'relative',
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.14,
-    shadowRadius: 26,
-    elevation: 10,
   },
   galleryBgGlow: {
     ...StyleSheet.absoluteFillObject,
@@ -843,29 +802,33 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   gallerySeasonText: {
+    color: '#BFDBFE',
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.5,
+    letterSpacing: 1.3,
   },
   verifiedTag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(191, 219, 254, 0.3)',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 12,
     borderWidth: 1,
   },
   verifiedTagText: {
-    fontSize: 9.5,
+    color: '#E0F2FE',
+    fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 0.9,
+    letterSpacing: 0.8,
   },
   galleryCenterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    marginVertical: 4,
+    marginVertical: 2,
   },
   medallionZone: {
     alignItems: 'center',
@@ -875,7 +838,8 @@ const styles = StyleSheet.create({
   },
   orbitalHairline: {
     position: 'absolute',
-    borderWidth: 1,
+    borderWidth: 1.1,
+    borderColor: 'rgba(147, 197, 253, 0.45)',
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
@@ -885,40 +849,52 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
+    backgroundColor: '#38BDF8',
   },
   centralEmblem: {
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.2,
+    borderColor: 'rgba(191, 219, 254, 0.42)',
     elevation: 6,
   },
   spotlightPanel: {
     flex: 1,
-    gap: 6,
+    gap: 4,
   },
   spotlightPill: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 9,
     borderWidth: 1,
   },
   spotlightTag: {
-    fontSize: 9.5,
+    color: '#E0F2FE',
+    fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 1.1,
+    letterSpacing: 1,
   },
   spotlightTitle: {
+    color: '#FFFFFF',
     fontWeight: '800',
     letterSpacing: -0.2,
   },
+  spotlightSub: {
+    color: 'rgba(226, 232, 240, 0.78)',
+    fontSize: 11,
+    fontWeight: '500',
+  },
   spotlightMetric: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
+    marginTop: 1,
   },
   galleryBottomRow: {
     flexDirection: 'row',
@@ -930,10 +906,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingVertical: 7,
+    paddingVertical: 6.5,
     paddingHorizontal: 8,
-    borderRadius: 12,
+    borderRadius: 11,
     borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  pillarTabActive: {
+    backgroundColor: 'rgba(56, 189, 248, 0.20)',
+    borderColor: 'rgba(147, 197, 253, 0.55)',
   },
   pillarDot: {
     width: 5,
@@ -942,7 +924,7 @@ const styles = StyleSheet.create({
   },
   pillarLabel: {
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   editorialSection: {
     width: '100%',
@@ -962,20 +944,20 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 20,
     borderWidth: 1,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   brandBadgeText: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 1.4,
+    letterSpacing: 1.2,
   },
   headline: {
     fontWeight: '900',
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
     fontFamily: Platform.select({ ios: undefined, android: 'DMSans-Bold' }),
   },
   subtitle: {
-    marginTop: 8,
+    marginTop: 7,
     fontWeight: '500',
     maxWidth: 370,
   },
@@ -984,9 +966,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.1,
     paddingVertical: 10,
-    marginTop: 14,
+    marginTop: 12,
   },
   metricCell: {
     flex: 1,
@@ -994,7 +976,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   metricValue: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '900',
     letterSpacing: -0.2,
   },
@@ -1002,20 +984,20 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     marginTop: 1,
-    letterSpacing: 0.4,
+    letterSpacing: 0.2,
   },
   bottomSection: {
     width: '100%',
     maxWidth: 420,
     alignItems: 'center',
-    paddingTop: 4,
+    paddingTop: 2,
   },
   bottomSectionSplit: {
     alignItems: 'flex-start',
     maxWidth: 380,
   },
   signInBtn: {
-    marginTop: 12,
+    marginTop: 10,
     paddingVertical: 6,
     paddingHorizontal: 12,
     alignSelf: 'center',

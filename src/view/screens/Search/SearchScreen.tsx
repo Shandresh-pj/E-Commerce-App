@@ -47,7 +47,9 @@ import {
   ScalePressable,
   ThemeTogglePill,
 } from '../../../design-system/components/AnimatedPrimitives';
+import Toast from 'react-native-root-toast';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 
 const GUTTER = 12;
 const RECENT_KEY = 'recent_searches';
@@ -190,19 +192,19 @@ const ProductCard = React.memo(
           <Text style={[card.unit, { color: tokens.content.tertiary }]}>
             {item.unit || item.weight || 'per unit'}
           </Text>
-          <View style={card.footer}>
-            <View>
-              <Text style={[card.price, { color: tokens.content.brand }]}>
-                ₹{price.toLocaleString('en-IN')}
+          <View style={card.priceRow}>
+            <Text style={[card.price, { color: tokens.content.brand }]}>
+              ₹{price.toLocaleString('en-IN')}
+            </Text>
+            {mrp > price && (
+              <Text style={[card.mrp, { color: tokens.content.tertiary }]}>
+                ₹{mrp.toLocaleString('en-IN')}
               </Text>
-              {mrp > price && (
-                <Text style={[card.mrp, { color: tokens.content.tertiary }]}>
-                  ₹{mrp.toLocaleString('en-IN')}
-                </Text>
-              )}
-            </View>
-            {inStock ? (
-              <View style={{ flexDirection: 'row', gap: 5 }}>
+            )}
+          </View>
+          {inStock ? (
+            <View style={card.actionRow}>
+              <View style={card.actionLeft}>
                 {qty === 0 ? (
                   <TouchableOpacity
                     style={[
@@ -212,7 +214,7 @@ const ProductCard = React.memo(
                     onPress={() => onAdd(item.id)}
                     activeOpacity={0.82}
                   >
-                    <Text style={card.addTxt}>ADD</Text>
+                    <Text style={card.addTxt}>+ Add</Text>
                   </TouchableOpacity>
                 ) : (
                   <View
@@ -236,26 +238,24 @@ const ProductCard = React.memo(
                     </TouchableOpacity>
                   </View>
                 )}
+              </View>
+              <View style={card.actionRight}>
                 <TouchableOpacity
                   style={[card.buyBtn, { backgroundColor: tokens.brand.gold }]}
                   onPress={() => onBuy(item.id)}
                   activeOpacity={0.82}
                 >
-                  <Text style={card.buyTxt}>BUY</Text>
+                  <Text style={card.buyTxt}>Buy</Text>
                 </TouchableOpacity>
               </View>
-            ) : (
-              <View
-                style={[card.notifyBtn, { borderColor: tokens.border.strong }]}
-              >
-                <Text
-                  style={[card.notifyTxt, { color: tokens.content.secondary }]}
-                >
-                  NOTIFY
-                </Text>
-              </View>
-            )}
-          </View>
+            </View>
+          ) : (
+            <View style={[card.notifyBtn, { borderColor: tokens.border.strong }]}>
+              <Text style={[card.notifyTxt, { color: tokens.content.secondary }]}>
+                OUT OF STOCK
+              </Text>
+            </View>
+          )}
         </View>
       </ScalePressable>
     );
@@ -409,6 +409,15 @@ const SearchScreen = () => {
 
   const addToCart = useCallback(
     async (id: number) => {
+      const access = await authorizeClientFlow('Cart', 'CREATE', {
+        requireAuth: false,
+      });
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart access is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       const product = allProducts.find(p => Number(p.id) === Number(id));
       if (!product) return;
       const priceVal = parseFloat(String(product.price ?? '0')) || 0;
@@ -444,6 +453,18 @@ const SearchScreen = () => {
 
   const handleBuy = useCallback(
     async (id: number) => {
+      const access = await authorizeClientFlow('Orders', 'CREATE', {
+        requireAuth: true,
+      });
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Please sign in to place an order.', {
+          duration: Toast.durations.SHORT,
+        });
+        if (access.code === 'AUTH_REQUIRED') {
+          navigation.navigate('Login');
+        }
+        return;
+      }
       const qty = getQty(id);
       if (qty === 0) {
         await addToCart(id);
@@ -455,6 +476,15 @@ const SearchScreen = () => {
 
   const increase = useCallback(
     async (id: number) => {
+      const access = await authorizeClientFlow('Cart', 'UPDATE', {
+        requireAuth: false,
+      });
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart update is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       const updated = cartItems.map(i =>
         Number(i.id) === Number(id)
           ? { ...i, quantity: (i.quantity || 1) + 1 }
@@ -478,6 +508,17 @@ const SearchScreen = () => {
     async (id: number) => {
       const item = cartItems.find(i => Number(i.id) === Number(id));
       if (!item) return;
+      const access = await authorizeClientFlow(
+        'Cart',
+        (item.quantity || 1) <= 1 ? 'DELETE' : 'UPDATE',
+        { requireAuth: false },
+      );
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart update is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       const cartItemId = item.cartItemId;
 
       const updated = cartItems
@@ -1091,19 +1132,19 @@ const s = StyleSheet.create({
 
 const card = StyleSheet.create({
   root: {
-    borderWidth: 1.2,
-    borderRadius: 20,
-    padding: 9,
+    borderWidth: 1,
+    borderRadius: 15,
+    padding: 8,
     shadowColor: '#1E3A8A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
     shadowRadius: 8,
-    elevation: 4,
+    elevation: 3,
   },
   imgBox: {
     width: '100%',
-    height: 112,
-    borderRadius: 14,
+    height: 92,
+    borderRadius: 11,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
@@ -1143,40 +1184,57 @@ const card = StyleSheet.create({
   },
   oosLabel: { fontSize: 10.5, fontWeight: '800', color: '#FFFFFF' },
   name: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
-    marginTop: 7,
-    lineHeight: 16,
-    height: 32,
+    marginTop: 6,
+    lineHeight: 15.5,
+    height: 31,
   },
-  unit: { fontSize: 10.5, marginTop: 2 },
-  footer: {
+  unit: { fontSize: 10, marginTop: 1 },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 5,
+    marginTop: 4,
+    marginBottom: 6,
+  },
+  price: { fontSize: 13.5, fontWeight: '900' },
+  mrp: {
+    fontSize: 9.5,
+    textDecorationLine: 'line-through',
+  },
+  actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 7,
+    gap: 6,
   },
-  price: { fontSize: 14.5, fontWeight: '900' },
-  mrp: {
-    fontSize: 10,
-    textDecorationLine: 'line-through',
-  },
+  actionLeft: { flex: 1, alignItems: 'flex-start' },
+  actionRight: { flex: 1, alignItems: 'flex-end' },
   addBtn: {
-    borderRadius: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    width: '100%',
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  addTxt: { fontSize: 11, fontWeight: '900', color: '#FFFFFF' },
+  addTxt: { fontSize: 10.5, fontWeight: '900', color: '#FFFFFF' },
   buyBtn: {
-    borderRadius: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    width: '100%',
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  buyTxt: { fontSize: 11, fontWeight: '900', color: '#0B1220' },
+  buyTxt: { fontSize: 10.5, fontWeight: '900', color: '#050816' },
   stepper: {
+    width: '100%',
+    height: 28,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 10,
+    justifyContent: 'space-between',
+    borderRadius: 8,
+    paddingHorizontal: 3,
     overflow: 'hidden',
   },
   stepBtn: {
@@ -1185,19 +1243,19 @@ const card = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  stepTxt: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
+  stepTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
   stepQty: {
+    flex: 1,
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '900',
-    minWidth: 14,
     textAlign: 'center',
   },
   notifyBtn: {
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 8,
+    borderRadius: 8,
     paddingVertical: 5,
+    alignItems: 'center',
   },
   notifyTxt: { fontSize: 9.5, fontWeight: '800' },
 });

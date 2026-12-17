@@ -24,7 +24,7 @@ export const SkeletonState: React.FC<SkeletonProps> = ({
   radius = 'sm',
   style,
 }) => {
-  const { tokens, isDark } = useTheme();
+  const { isDark } = useTheme();
   const opacity = useSharedValue(0.45);
 
   useEffect(() => {
@@ -34,13 +34,13 @@ export const SkeletonState: React.FC<SkeletonProps> = ({
         if (!active || reduced) return;
         opacity.value = withRepeat(
           withSequence(
-            withTiming(0.88, {
-              duration: 750,
-              easing: Easing.inOut(Easing.ease),
+            withTiming(0.74, {
+              duration: 900,
+              easing: Easing.inOut(Easing.cubic),
             }),
-            withTiming(0.38, {
-              duration: 750,
-              easing: Easing.inOut(Easing.ease),
+            withTiming(0.32, {
+              duration: 900,
+              easing: Easing.inOut(Easing.cubic),
             }),
           ),
           -1,
@@ -66,8 +66,12 @@ export const SkeletonState: React.FC<SkeletonProps> = ({
           height,
           borderRadius: RADIUS[radius],
           backgroundColor: isDark
-            ? 'rgba(255, 255, 255, 0.10)'
-            : tokens.surface.interactive,
+            ? 'rgba(255, 255, 255, 0.08)'
+            : 'rgba(15, 23, 42, 0.07)',
+          borderWidth: 1,
+          borderColor: isDark
+            ? 'rgba(255, 255, 255, 0.05)'
+            : 'rgba(15, 23, 42, 0.04)',
         },
         animStyle,
         style,

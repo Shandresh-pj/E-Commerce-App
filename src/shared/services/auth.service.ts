@@ -12,7 +12,7 @@ const HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
   ...(Defaults.apis.api_key ? { API_KEY: String(Defaults.apis.api_key) } : {}),
 };
-const REQ_CONFIG = { headers: HEADERS, timeout: 25000 };
+const REQ_CONFIG = { headers: HEADERS, timeout: 12000 };
 
 async function getAuthorizedConfig() {
   const token = await getStoredAuthToken();
@@ -86,14 +86,16 @@ class AuthService {
     password: string;
     mobilenumber: string;
     userType?: string;
+    role_id?: number;
   }) {
     const payload = {
       ...data,
       email: data.email.trim(),
       userType: data.userType || CUSTOMER_USER_TYPE,
+      role_id: data.role_id ?? 8,
     };
     return postWithRouteFallback(
-      ['/api/auth/register', '/auth/register', Defaults.apis.user.signup],
+      ['/api/auth/register', '/auth/register'],
       payload,
     );
   }
@@ -105,7 +107,7 @@ class AuthService {
       userType: data?.userType || CUSTOMER_USER_TYPE,
     };
     return postWithRouteFallback(
-      [Defaults.apis.user.login, '/api/auth/login', '/auth/login'],
+      ['/api/auth/login', '/auth/login', Defaults.apis.user.login],
       payload,
     );
   }
@@ -115,12 +117,7 @@ class AuthService {
     userType: string = CUSTOMER_USER_TYPE,
   ): Promise<EmailCheckResult> {
     const cleanEmail = email.trim();
-    const candidatePaths = [
-      '/api/auth/check-email',
-      '/auth/check-email',
-      '/api/Auth/CheckEmail',
-      '/api/Auth/check-email',
-    ];
+    const candidatePaths = ['/api/auth/check-email'];
     let lastStatus = 0;
     let lastRaw: any = null;
 
@@ -218,9 +215,9 @@ class AuthService {
   ) {
     return postWithRouteFallback(
       [
+        '/api/auth/refresh',
         '/api/auth/refresh-token',
         '/auth/refresh-token',
-        '/api/Auth/RefreshToken',
       ],
       { refreshToken, userType },
     );
@@ -234,12 +231,30 @@ class AuthService {
     };
     return postWithRouteFallback(
       [
-        Defaults.apis.user.apiPath + '/Auth/Reset/Password',
+        '/api/password/forgot-password',
         '/api/auth/forgot-password',
         '/auth/forgot-password',
+        Defaults.apis.user.apiPath + '/Auth/Reset/Password',
       ],
       payload,
     );
+  }
+
+  resetPassword(data: {
+    token: string;
+    password?: string;
+    newPassword?: string;
+    confirmPassword?: string;
+  }) {
+    const finalPassword = data.password ?? data.newPassword ?? '';
+    return postWithRouteFallback(['/api/password/reset-password'], {
+      token: String(data.token || '').trim(),
+      password: finalPassword,
+      newPassword: finalPassword,
+      ...(data.confirmPassword !== undefined
+        ? { confirmPassword: data.confirmPassword }
+        : {}),
+    });
   }
 
   async setPassword(data: {
@@ -263,6 +278,8 @@ class AuthService {
     return postWithRouteFallback(
       [
         '/api/auth/set-password',
+        '/api/password/reset-password',
+        '/api/password/change-password',
         '/auth/set-password',
         '/api/Auth/SetPassword',
         '/api/Auth/Reset/Password',
@@ -292,6 +309,8 @@ class AuthService {
     return postWithRouteFallback(
       [
         '/api/auth/change-password',
+        '/api/password/change-my-password',
+        '/api/password/change-password',
         '/auth/change-password',
         '/api/Auth/ChangePassword',
         '/api/Auth/Change/Password',
@@ -301,19 +320,66 @@ class AuthService {
     );
   }
 
+  async changeMyPassword(data: {
+    oldPassword?: string;
+    currentPassword?: string;
+    newPassword: string;
+    confirmPassword?: string;
+  }) {
+    const config = await getAuthorizedConfig();
+    const current = data.oldPassword ?? data.currentPassword ?? '';
+    return postWithRouteFallback(
+      ['/api/password/change-my-password', '/api/auth/change-password'],
+      {
+        oldPassword: current,
+        currentPassword: current,
+        current_password: current,
+        newPassword: data.newPassword,
+        new_password: data.newPassword,
+        confirmPassword: data.confirmPassword ?? data.newPassword,
+      },
+      config,
+    );
+  }
+
+  async adminChangePassword(data: {
+    userId: number;
+    newPassword: string;
+    oldPassword?: string;
+  }) {
+    const config = await getAuthorizedConfig();
+    return postWithRouteFallback(
+      ['/api/password/change-password'],
+      {
+        userId: data.userId,
+        user_id: data.userId,
+        newPassword: data.newPassword,
+        new_password: data.newPassword,
+        ...(data.oldPassword ? { oldPassword: data.oldPassword } : {}),
+      },
+      config,
+    );
+  }
+
   sendOtp(email: string, userType: string = CUSTOMER_USER_TYPE) {
-    return postWithRouteFallback(['/api/auth/send-otp', '/auth/send-otp'], {
-      email: email.trim(),
-      userType,
-    });
+    return postWithRouteFallback(
+      ['/api/auth/send-otp', '/api/otp/send', '/auth/send-otp'],
+      {
+        email: email.trim(),
+        userType,
+      },
+    );
   }
 
   verifyOtp(email: string, otp: string, userType: string = CUSTOMER_USER_TYPE) {
-    return postWithRouteFallback(['/api/auth/verify-otp', '/auth/verify-otp'], {
-      email: email.trim(),
-      otp,
-      userType,
-    });
+    return postWithRouteFallback(
+      ['/api/auth/verify-otp', '/api/otp/verify', '/auth/verify-otp'],
+      {
+        email: email.trim(),
+        otp,
+        userType,
+      },
+    );
   }
 
   googleLogin(data: {

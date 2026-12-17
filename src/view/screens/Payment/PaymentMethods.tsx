@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -56,6 +57,20 @@ import {
   PaymentSuccessReceipt,
 } from '../../../shared/context/PaymentSuccessContext';
 import PaymentSuccessModalView from '../../elements/PaymentSuccessModal';
+import { RazorpayCheckoutModal } from '../../elements/RazorpayCheckoutModal';
+import {
+  createOrderApi,
+  createRazorpayOrderApi,
+  emitCartUpdate,
+  fetchApiCart,
+  fetchPayments,
+  getData,
+  refundPaymentById,
+  removeFromApiCart,
+  verifyPaymentById,
+  verifyRazorpayPaymentApi,
+} from '../../../shared/services/main-service';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 
 type Method = {
   key: string;
@@ -306,6 +321,40 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
   const [localSuccessVisible, setLocalSuccessVisible] = useState(false);
   const [localReceipt, setLocalReceipt] =
     useState<PaymentSuccessReceipt | null>(null);
+  const [recentPayments, setRecentPayments] = useState<any[]>([]);
+  const [busyPaymentId, setBusyPaymentId] = useState<number | null>(null);
+  const [razorpayLoading, setRazorpayLoading] = useState(false);
+  const [sessionDisplayName, setSessionDisplayName] = useState<string>('');
+  const [rzpSession, setRzpSession] = useState<{
+    visible: boolean;
+    orderId: number;
+    razorpayOrderId: string;
+    razorpayKeyId?: string;
+    amount: number;
+    currency: string;
+    simulated: boolean;
+    paidCartItems: any[];
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
+  } | null>(null);
+
+  const refreshPaymentsHistory = async () => {
+    const access = await authorizeClientFlow('Payments', 'READ', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      return;
+    }
+    try {
+      const list = await fetchPayments({ page: 1, limit: 10 });
+      if (Array.isArray(list)) {
+        setRecentPayments(list);
+      }
+    } catch {
+      // non-fatal payment history refresh
+    }
+  };
 
   useEffect(() => {
     getAsyncData('saved_payment_methods').then(saved => {
@@ -330,7 +379,164 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
     getAsyncData('default_payment').then(v => {
       if (v && typeof v === 'string') setSelected(v);
     });
+    getAsyncData('user').then(stored => {
+      const u = stored?.user || stored || {};
+      const resolved = u?.name || u?.fullname || u?.fullName || '';
+      if (resolved) setSessionDisplayName(String(resolved).toUpperCase());
+    });
+    refreshPaymentsHistory();
   }, []);
+
+  const handlePayWithRazorpay = async () => {
+    if (razorpayLoading) return;
+    const access = await authorizeClientFlow('Payments', 'CREATE', {
+      requireAuth: true,
+    });
+    if (!access.allowed) {
+      Toast.show(
+        access.reason || 'Please sign in to pay using Razorpay.',
+        { duration: Toast.durations.SHORT },
+      );
+      if (access.code === 'AUTH_REQUIRED') {
+        navigation?.navigate?.('Login');
+      }
+      return;
+    }
+
+    setRazorpayLoading(true);
+    try {
+      const storedUser = await getAsyncData('user');
+      const sessionUser = storedUser?.user || storedUser || {};
+      let targetOrderId = Number(route?.params?.orderId || 0);
+      let payableTotal = Number(route?.params?.amount || 0);
+      let paidCartItems: any[] = [];
+
+      if (!targetOrderId) {
+        const cartItems = await fetchApiCart();
+        if (Array.isArray(cartItems) && cartItems.length > 0) {
+          paidCartItems = cartItems;
+          const computedSub = cartItems.reduce(
+            (sum: number, item: any) =>
+              sum +
+              (parseFloat(String(item.price ?? '0')) || 0) *
+                (Number(item.quantity) || 1),
+            0,
+          );
+          payableTotal = payableTotal > 0 ? payableTotal : computedSub || 499;
+          const ordRes = await createOrderApi({
+            company_id: cartItems[0]?.company_id || 1,
+            items: cartItems.map((item: any) => ({
+              product_id: Number(item.product_id ?? item.id),
+              price: parseFloat(String(item.price ?? '0')) || 0,
+              quantity: Number(item.quantity || 1),
+            })),
+            payment: {
+              method: 'RAZORPAY',
+              status: 'PENDING',
+              gateway: 'RAZORPAY',
+            },
+            receiver_name: sessionUser?.name || 'Customer',
+            receiver_phone: sessionUser?.mobilenumber || '',
+          });
+          targetOrderId = Number(ordRes.order?.id ?? ordRes.data?.id ?? 0);
+        }
+      }
+
+      if (!targetOrderId) {
+        const ordersRes: any = await getData('/orders');
+        const list = ordersRes?.data?.data ?? ordersRes?.data ?? [];
+        if (Array.isArray(list) && list.length > 0) {
+          const pendingOrd =
+            list.find(
+              (o: any) =>
+                String(o.payment_status || o.status || '').toUpperCase() ===
+                'PENDING',
+            ) || list[0];
+          targetOrderId = Number(pendingOrd?.id || 0);
+          if (!payableTotal) {
+            payableTotal = Number(pendingOrd?.total || pendingOrd?.amount || 499);
+          }
+        }
+      }
+
+      if (!targetOrderId) {
+        Toast.show('Add items to your cart first to initiate Razorpay payment.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+
+      const finalAmount = payableTotal > 0 ? payableTotal : paymentAmount;
+      const rzpInit = await createRazorpayOrderApi({
+        order_id: targetOrderId,
+        amount: finalAmount,
+        currency: 'INR',
+      });
+
+      if (!rzpInit.success || !rzpInit.razorpay_order_id) {
+        const errMsg =
+          rzpInit.message || 'Unable to start Razorpay checkout right now.';
+        Toast.show(errMsg, { duration: Toast.durations.SHORT });
+        Alert.alert(
+          'Razorpay Gateway Notice',
+          `${errMsg}. Please try again later or pay using Installed UPI Apps / Cash on Delivery.`,
+        );
+        return;
+      }
+
+      setRzpSession({
+        visible: true,
+        orderId: targetOrderId,
+        razorpayOrderId: rzpInit.razorpay_order_id,
+        razorpayKeyId: rzpInit.razorpay_key_id,
+        amount: Number(rzpInit.amount ?? finalAmount),
+        currency: rzpInit.currency || 'INR',
+        simulated: Boolean(rzpInit.simulated),
+        paidCartItems,
+        customerName: sessionUser?.name || 'SVK Member',
+        customerEmail: sessionUser?.email || 'customer@svkmart.com',
+        customerPhone: sessionUser?.mobilenumber || '9999999999',
+      });
+    } catch {
+      Toast.show('Could not initialize Razorpay checkout.', {
+        duration: Toast.durations.SHORT,
+      });
+    } finally {
+      setRazorpayLoading(false);
+    }
+  };
+
+  const handlePaymentRecordAction = async (
+    paymentId: number,
+    action: 'verify' | 'refund',
+  ) => {
+    const access = await authorizeClientFlow(
+      'Payments',
+      action === 'verify' ? 'UPDATE' : 'DELETE',
+      { requireAuth: false },
+    );
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Payment action is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    setBusyPaymentId(paymentId);
+    try {
+      const res =
+        action === 'verify'
+          ? await verifyPaymentById(paymentId)
+          : await refundPaymentById(paymentId, {
+              reason: 'Requested from Payment Methods',
+            });
+      Toast.show(res.message || 'Updated', { duration: Toast.durations.SHORT });
+      if (res.success) {
+        await refreshPaymentsHistory();
+      }
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
 
   const persistMethods = (nextList: Method[]) => {
     const safeList = nextList.map(item => {
@@ -592,41 +798,54 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
           <View style={[isWideSplit && s.splitLeft]}>
             {/* SVK Wallet Balance Card */}
             <FadeInSlideView delay={40}>
-              <LinearGradient
-                colors={isDark ? ['#0E1A36', '#070E20'] : ['#1E3A8A', '#2563EB']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[
-                  s.walletCard,
-                  {
-                    borderColor: isDark
-                      ? 'rgba(245, 196, 81, 0.35)'
-                      : 'rgba(255, 255, 255, 0.25)',
-                  },
-                ]}
-              >
-                <Animated.View
-                  pointerEvents="none"
-                  style={[s.walletShimmer, walletShimmerStyle]}
-                />
-                <View style={s.walletIconWrap}>
-                  <SvkIcon name="wallet" color="#F5C451" size={22} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <PulseAuraDot size={6} color="#F5C451" />
-                    <Text style={s.walletLabel}>SVK MART Wallet Balance</Text>
-                  </View>
-                  <Text style={s.walletValue}>₹1,110</Text>
-                </View>
-                <TouchableOpacity
-                  style={s.walletBtn}
-                  onPress={() => navigation.navigate('Wallet')}
-                  activeOpacity={0.85}
+                <LinearGradient
+                  colors={isDark ? ['#0F1D3D', '#091228'] : ['#1E3A8A', '#2563EB', '#4F46E5']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={[
+                    s.walletCard,
+                    {
+                      borderColor: isDark
+                        ? 'rgba(96, 165, 250, 0.35)'
+                        : 'rgba(255, 255, 255, 0.32)',
+                    },
+                  ]}
                 >
-                  <Text style={s.walletBtnText}>Manage</Text>
-                </TouchableOpacity>
-              </LinearGradient>
+                  {Platform.OS !== 'android' && (
+                    <Animated.View
+                      pointerEvents="none"
+                      style={[s.walletShimmer, walletShimmerStyle]}
+                    >
+                      <LinearGradient
+                        colors={[
+                          'rgba(255,255,255,0)',
+                          'rgba(255,255,255,0.14)',
+                          'rgba(255,255,255,0)',
+                        ]}
+                        start={{ x: 0, y: 0.5 }}
+                        end={{ x: 1, y: 0.5 }}
+                        style={StyleSheet.absoluteFillObject}
+                      />
+                    </Animated.View>
+                  )}
+                  <View style={s.walletIconWrap}>
+                    <SvkIcon name="wallet" color="#FFFFFF" size={22} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <PulseAuraDot size={6} color="#93C5FD" />
+                      <Text style={s.walletLabel}>SVK MART Wallet Balance</Text>
+                    </View>
+                    <Text style={s.walletValue}>₹1,110</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={s.walletBtn}
+                    onPress={() => navigation.navigate('Wallet')}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={s.walletBtnText}>Manage →</Text>
+                  </TouchableOpacity>
+                </LinearGradient>
             </FadeInSlideView>
 
             {/* Live Interactive Credit / Debit Card Vault Spotlight */}
@@ -653,7 +872,12 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
 
               <InteractivePaymentCard
                 cardNumber={activeCardMethod?.maskedNumber || '•••• •••• •••• 4242'}
-                cardHolder={activeCardMethod?.holderName || 'SVK MART MEMBER'}
+                cardHolder={
+                  activeCardMethod?.holderName &&
+                  activeCardMethod.holderName !== 'SVK MEMBER'
+                    ? activeCardMethod.holderName
+                    : sessionDisplayName || 'SVK MART MEMBER'
+                }
                 expiry={activeCardMethod?.expiry || '08/27'}
                 cvv="•••"
                 cardKind={activeCardMethod?.cardKind || 'Credit Card'}
@@ -721,6 +945,91 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
 
           <View style={[isWideSplit && s.splitRight]}>
 
+        <FadeInSlideView delay={105}>
+          {/* Razorpay Gateway Checkout Hero Card */}
+          <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+            RAZORPAY INSTANT GATEWAY
+          </Text>
+          <TouchableOpacity
+            activeOpacity={0.88}
+            disabled={razorpayLoading}
+            onPress={handlePayWithRazorpay}
+            accessibilityRole="button"
+            accessibilityLabel="Pay With Razorpay"
+            style={[
+              s.rzpHeroCard,
+              {
+                backgroundColor: isDark ? '#0B1733' : tokens.surface.glassStrong,
+                borderColor: 'rgba(37, 99, 235, 0.32)',
+              },
+            ]}
+          >
+            <View style={s.rzpHeroTopRow}>
+              <LinearGradient
+                colors={['#2563EB', '#4F46E5']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={s.upiLauncherIcon}
+              >
+                <SvkIcon name="shieldCheck" size={20} color="#FFFFFF" />
+              </LinearGradient>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <PulseAuraDot size={6} color="#10B981" />
+                  <Text style={[s.rzpEyebrow, { color: tokens.semantic.success }]}>
+                    SIGNATURE VERIFIED · 256-BIT SSL
+                  </Text>
+                </View>
+                <Text
+                  style={[s.upiLauncherTitle, { color: tokens.content.primary }]}
+                >
+                  Pay via Razorpay Checkout
+                </Text>
+              </View>
+              <LinearGradient
+                colors={['#2563EB', '#4F46E5']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={s.upiLauncherCta}
+              >
+                {razorpayLoading ? (
+                  <SvkLoader variant="inline" size="sm" color="#FFFFFF" />
+                ) : (
+                  <Text style={[s.upiLauncherCtaText, { color: '#FFFFFF' }]}>
+                    Pay Now
+                  </Text>
+                )}
+              </LinearGradient>
+            </View>
+            <View style={s.rzpChipsRow}>
+              {['UPI QR', 'Credit / Debit Cards', 'Wallets', 'NetBanking'].map(
+                chip => (
+                  <View
+                    key={chip}
+                    style={[
+                      s.rzpModeChip,
+                      {
+                        backgroundColor: isDark
+                          ? 'rgba(59, 130, 246, 0.14)'
+                          : 'rgba(37, 99, 235, 0.08)',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        s.rzpModeChipText,
+                        { color: tokens.brand.primary },
+                      ]}
+                    >
+                      {chip}
+                    </Text>
+                  </View>
+                ),
+              )}
+            </View>
+          </TouchableOpacity>
+        </FadeInSlideView>
+
         <FadeInSlideView delay={120}>
           {/* Instant Inbuilt Mobile UPI Apps Launcher */}
           <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
@@ -735,7 +1044,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
               s.upiLauncherCard,
               {
                 backgroundColor: tokens.surface.glassStrong,
-                borderColor: tokens.brand.gold,
+                borderColor: 'rgba(37, 99, 235, 0.24)',
               },
             ]}
           >
@@ -943,6 +1252,90 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
             </TouchableOpacity>
           </View>
         </FadeInSlideView>
+
+        {recentPayments.length > 0 && (
+          <FadeInSlideView delay={220}>
+            <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+              RECENT PAYMENT HISTORY
+            </Text>
+            <View
+              style={[
+                s.card,
+                {
+                  backgroundColor: tokens.surface.glassStrong,
+                  borderColor: tokens.surface.glassBorder,
+                  marginBottom: 14,
+                },
+              ]}
+            >
+              {recentPayments.map((tx: any, idx: number) => {
+                const statusUpper = String(tx.status || 'PENDING').toUpperCase();
+                const isBusy = busyPaymentId === tx.id;
+                return (
+                  <View
+                    key={tx.id ?? idx}
+                    style={[
+                      s.row,
+                      idx < recentPayments.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: tokens.border.subtle,
+                      },
+                    ]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[s.addTitle, { color: tokens.content.primary }]}>
+                        {tx.method || 'PAYMENT'} · ₹
+                        {(Number(tx.amount) || 0).toFixed(2)}
+                      </Text>
+                      <Text style={[s.rowSub, { color: tokens.content.secondary }]}>
+                        Order #{tx.order_id} · {statusUpper}
+                      </Text>
+                    </View>
+                    {statusUpper === 'PENDING' && (
+                      <TouchableOpacity
+                        disabled={isBusy}
+                        onPress={() => handlePaymentRecordAction(tx.id, 'verify')}
+                        style={[
+                          s.payNowMiniPill,
+                          {
+                            backgroundColor: tokens.brand.primarySoft,
+                            borderColor: tokens.brand.primary,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.payNowMiniText,
+                            { color: tokens.brand.primary },
+                          ]}
+                        >
+                          {isBusy ? '...' : 'Verify'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {statusUpper === 'SUCCESS' && tx.refund_status !== 'FULL' && (
+                      <TouchableOpacity
+                        disabled={isBusy}
+                        onPress={() => handlePaymentRecordAction(tx.id, 'refund')}
+                        style={[
+                          s.payNowMiniPill,
+                          {
+                            backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                            borderColor: '#EF4444',
+                          },
+                        ]}
+                      >
+                        <Text style={[s.payNowMiniText, { color: '#EF4444' }]}>
+                          {isBusy ? '...' : 'Refund'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          </FadeInSlideView>
+        )}
 
         <View style={s.secureRow}>
           <SvkIcon
@@ -1574,6 +1967,60 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
         />
       )}
 
+      {rzpSession?.visible && (
+        <RazorpayCheckoutModal
+          visible={rzpSession.visible}
+          orderId={rzpSession.orderId}
+          razorpayOrderId={rzpSession.razorpayOrderId}
+          razorpayKeyId={rzpSession.razorpayKeyId}
+          amount={rzpSession.amount}
+          currency={rzpSession.currency}
+          simulated={rzpSession.simulated}
+          customerName={rzpSession.customerName}
+          customerEmail={rzpSession.customerEmail}
+          customerPhone={rzpSession.customerPhone}
+          onSuccess={async rzpPayload => {
+            const active = rzpSession;
+            setRzpSession(null);
+            if (!active) return;
+            const verifyRes = await verifyRazorpayPaymentApi({
+              order_id: active.orderId,
+              razorpay_payment_id: rzpPayload.razorpay_payment_id,
+              razorpay_order_id: rzpPayload.razorpay_order_id,
+              razorpay_signature: rzpPayload.razorpay_signature,
+            });
+            if (verifyRes.success) {
+              for (const ci of active.paidCartItems) {
+                const targetId = ci.cartItemId ?? ci.id;
+                if (targetId) {
+                  await removeFromApiCart(Number(targetId)).catch(() => {});
+                }
+              }
+              if (active.paidCartItems.length > 0) {
+                await setAsyncData('cart', []).catch(() => {});
+                emitCartUpdate([]);
+              }
+              await refreshPaymentsHistory();
+              completeUpiAndRedirect(
+                verifyRes.data?.transaction_id || rzpPayload.razorpay_payment_id,
+                'Razorpay Checkout',
+              );
+            } else {
+              Toast.show(
+                verifyRes.message || 'Razorpay payment verification failed.',
+                { duration: Toast.durations.SHORT },
+              );
+            }
+          }}
+          onCancel={() => {
+            setRzpSession(null);
+            Toast.show('Razorpay checkout cancelled', {
+              duration: Toast.durations.SHORT,
+            });
+          }}
+        />
+      )}
+
       {localSuccessVisible && (
         <PaymentSuccessModalView
           visible={localSuccessVisible}
@@ -1671,37 +2118,72 @@ const s = StyleSheet.create({
     position: 'absolute',
     top: -30,
     bottom: -30,
-    width: 85,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    width: 96,
+  },
+  rzpHeroCard: {
+    borderRadius: 20,
+    borderWidth: 1.2,
+    padding: 14,
+    marginBottom: 8,
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  rzpHeroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  rzpEyebrow: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  rzpChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 10,
+  },
+  rzpModeChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  rzpModeChipText: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   walletIconWrap: {
     width: 46,
     height: 46,
     borderRadius: 14,
-    backgroundColor: 'rgba(245, 196, 81, 0.16)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(245, 196, 81, 0.35)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   walletLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.78)',
+    color: 'rgba(255, 255, 255, 0.82)',
   },
   walletValue: {
     fontSize: 26,
     fontWeight: '900',
-    color: '#F5C451',
+    color: '#FFFFFF',
     marginTop: 2,
   },
   walletBtn: {
-    backgroundColor: '#F5C451',
+    backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
-  walletBtnText: { fontSize: 13.5, fontWeight: '800', color: '#0B1220' },
+  walletBtnText: { fontSize: 13, fontWeight: '800', color: '#1E3A8A' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   miniCardThumb: {
     width: 52,

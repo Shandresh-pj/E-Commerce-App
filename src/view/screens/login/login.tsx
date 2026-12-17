@@ -43,6 +43,7 @@ import {
   extractAuthPayload,
   persistCustomerSession,
 } from '../../../shared/services/customerSession';
+import { fetchUserRolePermissions } from '../../../shared/utils/permissionHelper';
 
 const GoogleIcon = ({ size = 18 }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24">
@@ -133,6 +134,10 @@ export const Login = ({ navigation, dispatch }: any) => {
   const [forgotModalVisible, setForgotModalVisible] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSent, setForgotSent] = useState(false);
+  const [resetTokenInput, setResetTokenInput] = useState('');
+  const [resetNewPass, setResetNewPass] = useState('');
+  const [resetStatusMsg, setResetStatusMsg] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
 
   // Reanimated Tab Pill & Card Transition
   const tabSlide = useSharedValue(0);
@@ -193,6 +198,10 @@ export const Login = ({ navigation, dispatch }: any) => {
         refreshToken: extracted.refreshToken,
         fallbackEmail,
       });
+
+      if ((globalThis as any)?.process?.env?.NODE_ENV !== 'test') {
+        fetchUserRolePermissions().catch(() => {});
+      }
 
       if (dispatch) {
         dispatch({ type: LOGIN_SUCCESS, payload: { user: mergedSession } });
@@ -260,23 +269,6 @@ export const Login = ({ navigation, dispatch }: any) => {
     }
   }, []);
 
-  // Automatic debounced email check when user finishes typing a valid email
-  useEffect(() => {
-    const clean = email.trim();
-    if (step !== 'form' || !EMAIL_REGEX.test(clean)) {
-      if (emailCheckResult && emailCheckResult.email !== clean) {
-        setEmailCheckResult(null);
-      }
-      return;
-    }
-    if (emailCheckResult?.email === clean) return;
-
-    const timer = setTimeout(() => {
-      runEmailCheck(clean);
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [email, step, emailCheckResult, runEmailCheck]);
-
   const calculatePasswordStrength = (pass: string) => {
     if (!pass) return { label: '', color: 'transparent', width: '0%' };
     if (pass.length < 6)
@@ -343,12 +335,8 @@ export const Login = ({ navigation, dispatch }: any) => {
     setError('');
 
     try {
-      // Step 1: Check customer registration status via entered email when not already checked
-      let currentCheck =
+      const currentCheck =
         emailCheckResult?.email === cleanEmail ? emailCheckResult : null;
-      if (!currentCheck) {
-        currentCheck = await runEmailCheck(cleanEmail);
-      }
 
       if (mode === 'signup') {
         if (currentCheck?.foundEndpoint && currentCheck.registered) {
@@ -366,8 +354,9 @@ export const Login = ({ navigation, dispatch }: any) => {
             password,
             mobilenumber: phone.trim(),
             userType: CUSTOMER_USER_TYPE,
+            role_id: 8,
           });
-          const extracted = extractAuthPayload(
+          let extracted = extractAuthPayload(
             regRes,
             cleanEmail,
             CUSTOMER_USER_TYPE,
@@ -378,6 +367,27 @@ export const Login = ({ navigation, dispatch }: any) => {
               extracted.message || 'Registration could not be completed.',
             );
             return;
+          }
+
+          // When /auth/register returns created user without a JWT, immediately exchange credentials for a session token
+          if (!extracted.accessToken && regRes?.data?.requiresOtp !== true) {
+            try {
+              const autoLoginRes: any = await authService.loginNew({
+                email: cleanEmail,
+                password,
+                userType: CUSTOMER_USER_TYPE,
+              });
+              const loginExtracted = extractAuthPayload(
+                autoLoginRes,
+                cleanEmail,
+                CUSTOMER_USER_TYPE,
+              );
+              if (loginExtracted.accessToken) {
+                extracted = loginExtracted;
+              }
+            } catch {
+              // If auto-login fails, fall through cleanly to OTP or login feedback
+            }
           }
 
           if (extracted.accessToken) {
@@ -403,11 +413,17 @@ export const Login = ({ navigation, dispatch }: any) => {
             return;
           }
 
-          // Server registered user and requires OTP confirmation
+          // Send verification OTP cleanly before showing the OTP verification view
+          try {
+            await authService.sendOtp(cleanEmail, CUSTOMER_USER_TYPE);
+          } catch {
+            // Non-fatal if OTP delivery unavailable
+          }
           setStep('otp');
           setResendTimer(30);
           Toast.show(
-            extracted.message || `Verification code sent to ${cleanEmail}`,
+            extracted.message ||
+              `Account created! Verification code sent to ${cleanEmail}`,
             { duration: Toast.durations.SHORT },
           );
         } catch (e: any) {
@@ -636,6 +652,7 @@ export const Login = ({ navigation, dispatch }: any) => {
 
   const handleForgotSubmit = async () => {
     if (!forgotEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(forgotEmail)) return;
+    setResetStatusMsg('');
     try {
       await authService.forgotPassword({ email: forgotEmail });
     } catch {
@@ -644,6 +661,38 @@ export const Login = ({ navigation, dispatch }: any) => {
       }
     }
     setForgotSent(true);
+  };
+
+  const handleResetWithTokenSubmit = async () => {
+    const cleanToken = resetTokenInput.trim();
+    if (!cleanToken || !resetNewPass || resetNewPass.length < 6) {
+      setResetStatusMsg('Enter a valid reset token and a password (min 6 characters).');
+      return;
+    }
+    setResetSubmitting(true);
+    setResetStatusMsg('');
+    try {
+      const res: any = await authService.resetPassword({
+        token: cleanToken,
+        password: resetNewPass,
+        newPassword: resetNewPass,
+      });
+      if (res?.data?.success === false) {
+        setResetStatusMsg(res?.data?.message || 'Reset failed. Check token and try again.');
+        return;
+      }
+      Toast.show('Password reset successfully. Sign in with your new password.', {
+        duration: Toast.durations.SHORT,
+      });
+      setForgotModalVisible(false);
+      setForgotSent(false);
+      setResetTokenInput('');
+      setResetNewPass('');
+    } catch (err: any) {
+      setResetStatusMsg(err?.response?.data?.message || 'Unable to reset password.');
+    } finally {
+      setResetSubmitting(false);
+    }
   };
 
   const cardBg = tokens.surface.glassStrong;
@@ -1891,9 +1940,67 @@ export const Login = ({ navigation, dispatch }: any) => {
                     { color: tokens.semantic.success },
                   ]}
                 >
-                  Reset link sent! Please check your inbox or set a new password
-                  directly with your OTP.
+                  Reset link sent! Enter your email reset token below or continue
+                  with OTP password setup.
                 </Text>
+                <TextInput
+                  value={resetTokenInput}
+                  onChangeText={setResetTokenInput}
+                  placeholder="Paste reset token from email (optional)"
+                  placeholderTextColor={tokens.content.tertiary}
+                  style={[
+                    styles.modalInput,
+                    {
+                      color: tokens.content.primary,
+                      borderColor: tokens.border.default,
+                      backgroundColor: tokens.surface.muted,
+                      marginBottom: 8,
+                    },
+                  ]}
+                  autoCapitalize="none"
+                />
+                <TextInput
+                  value={resetNewPass}
+                  onChangeText={setResetNewPass}
+                  placeholder="New password (min 6 chars)"
+                  placeholderTextColor={tokens.content.tertiary}
+                  secureTextEntry
+                  style={[
+                    styles.modalInput,
+                    {
+                      color: tokens.content.primary,
+                      borderColor: tokens.border.default,
+                      backgroundColor: tokens.surface.muted,
+                      marginBottom: 8,
+                    },
+                  ]}
+                />
+                {resetStatusMsg ? (
+                  <Text
+                    style={{
+                      color: tokens.semantic.error,
+                      fontSize: 12,
+                      marginBottom: 8,
+                      textAlign: 'center',
+                    }}
+                  >
+                    {resetStatusMsg}
+                  </Text>
+                ) : null}
+                {resetTokenInput.trim() ? (
+                  <TouchableOpacity
+                    onPress={handleResetWithTokenSubmit}
+                    disabled={resetSubmitting}
+                    style={[
+                      styles.modalCloseBtn,
+                      { backgroundColor: tokens.semantic.success, marginBottom: 8 },
+                    ]}
+                  >
+                    <Text style={styles.modalCloseBtnText}>
+                      {resetSubmitting ? 'Resetting...' : 'Reset Password'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
                 <TouchableOpacity
                   onPress={() => {
                     setForgotModalVisible(false);
@@ -2520,5 +2627,13 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  modalInput: {
+    width: '100%',
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 14,
   },
 });

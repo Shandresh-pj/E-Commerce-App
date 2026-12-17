@@ -8,19 +8,10 @@ import {
   StatusBar,
   View,
   StyleSheet,
-  Text,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAsyncData } from '../shared/utils/storage';
 import { StackCardStyleInterpolator } from '@react-navigation/stack';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withRepeat,
-  withSequence,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
 import splashContainer from '../view/screens/splash';
 import OnboardingScreen from '../view/screens/onboarding/OnboardingScreen';
 import loginContainer from '../view/screens/login';
@@ -53,39 +44,16 @@ import { useTheme } from '../shared/context/ThemeContext';
 import { SvkLoader } from '../design-system/components/SvkLoader';
 import {
   fetchAllProducts,
+  fetchApiCart,
   fetchCategories,
+  fetchWishlist,
 } from '../shared/services/main-service';
+import { fetchUserRolePermissions } from '../shared/utils/permissionHelper';
 
 const Stack = createStackNavigator();
 
 const SplashLoader = () => {
-  const { isDark, tokens } = useTheme();
-  const pulseScale = useSharedValue(0.95);
-  const pulseOpacity = useSharedValue(0.45);
-
-  useEffect(() => {
-    pulseScale.value = withRepeat(
-      withSequence(
-        withTiming(1.12, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.95, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      true,
-    );
-    pulseOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0.85, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.35, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      true,
-    );
-  }, [pulseOpacity, pulseScale]);
-
-  const haloStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulseScale.value }],
-    opacity: pulseOpacity.value,
-  }));
+  const { isDark } = useTheme();
 
   return (
     <MovingBackground style={loadingStyles.container}>
@@ -95,27 +63,12 @@ const SplashLoader = () => {
         translucent={true}
       />
       <View style={loadingStyles.centerBox}>
-        <Animated.View
-          style={[
-            loadingStyles.haloRing,
-            {
-              borderColor: tokens.border.gold,
-              backgroundColor: tokens.brand.primarySoft,
-            },
-            haloStyle,
-          ]}
-        />
-        <AppLogo size="lg" showText={true} theme="auto" animated={true} />
-        <Text
-          style={[loadingStyles.tagline, { color: tokens.content.secondary }]}
-        >
-          Curated Luxury, Effortlessly Yours
-        </Text>
+        <AppLogo size="lg" showText={true} theme="auto" animated={false} />
         <SvkLoader
-          variant="section"
-          size="md"
-          label="Curating your store..."
-          style={{ marginTop: 12 }}
+          variant="inline"
+          size="sm"
+          label="Loading store..."
+          style={{ marginTop: 22 }}
         />
       </View>
     </MovingBackground>
@@ -244,7 +197,6 @@ const MainStackNavigator = (props: any) => {
 
   useEffect(() => {
     let isMounted = true;
-    let bootTimer: ReturnType<typeof setTimeout> | null = null;
 
     const getInitialRouteName = async () => {
       try {
@@ -275,27 +227,30 @@ const MainStackNavigator = (props: any) => {
             type: LOGIN_SUCCESS,
             payload: { user: parsedUser, noRedirect: true },
           });
-          // Pre-warm catalog & categories during splash delay so cold starts render immediately
+          // Pre-warm catalog, categories, cart & wishlist immediately without blocking boot
           if ((globalThis as any)?.process?.env?.NODE_ENV !== 'test') {
             fetchAllProducts(1, 50).catch(() => {});
             fetchCategories().catch(() => {});
+            fetchApiCart().catch(() => {});
+            fetchWishlist().catch(() => {});
+            fetchUserRolePermissions().catch(() => {});
           }
         } else {
           setInitialRouteName('Splash');
+          if ((globalThis as any)?.process?.env?.NODE_ENV !== 'test') {
+            fetchCategories().catch(() => {});
+          }
         }
       } catch {
         if (isMounted) setInitialRouteName('Splash');
       } finally {
-        bootTimer = setTimeout(() => {
-          if (isMounted) setIsLoading(false);
-        }, 950);
+        if (isMounted) setIsLoading(false);
       }
     };
     getInitialRouteName();
 
     return () => {
       isMounted = false;
-      if (bootTimer) clearTimeout(bootTimer);
     };
   }, [dispatch]);
 
@@ -433,19 +388,6 @@ const loadingStyles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 24,
-  },
-  haloRing: {
-    position: 'absolute',
-    width: 190,
-    height: 190,
-    borderRadius: 95,
-    borderWidth: 1,
-  },
-  tagline: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    letterSpacing: 0.6,
-    marginTop: 14,
   },
 });
 
