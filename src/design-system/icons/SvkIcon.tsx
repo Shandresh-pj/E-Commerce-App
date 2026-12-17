@@ -76,7 +76,14 @@ export type SvkIconName =
   | 'sun'
   | 'moon'
   | 'mapPin'
-  | 'navigationRider';
+  | 'navigationRider'
+  | 'play'
+  | 'pause'
+  | 'volume'
+  | 'volumeMute'
+  | 'video'
+  | 'zap'
+  | 'maximize';
 
 export interface SvkIconProps {
   name: SvkIconName;
@@ -1871,6 +1878,172 @@ export const SvkIcon: React.FC<SvkIconProps> = ({
               strokeWidth="0.9"
             />
             <Circle cx="8.1" cy="6.6" r="1.2" fill={specular} />
+          </>
+        );
+
+      case 'play':
+        return (
+          <>
+            <Polygon
+              points="7.6,5.6 19.6,12.5 7.6,19.4"
+              fill={shadowColor}
+            />
+            <Polygon
+              points="7,5 19,12 7,19"
+              fill={bodyGrad}
+              stroke={rimTone}
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
+          </>
+        );
+
+      case 'pause':
+        return (
+          <>
+            <Rect x="7.5" y="5.6" width="3.8" height="14" rx="1.4" fill={shadowColor} />
+            <Rect x="14.1" y="5.6" width="3.8" height="14" rx="1.4" fill={shadowColor} />
+            <Rect
+              x="7"
+              y="5"
+              width="3.8"
+              height="14"
+              rx="1.4"
+              fill={bodyGrad}
+              stroke={rimTone}
+              strokeWidth="0.9"
+            />
+            <Rect
+              x="13.6"
+              y="5"
+              width="3.8"
+              height="14"
+              rx="1.4"
+              fill={bodyGrad}
+              stroke={rimTone}
+              strokeWidth="0.9"
+            />
+          </>
+        );
+
+      case 'volume':
+        return (
+          <>
+            <Polygon
+              points="4,10 8.2,10 13.5,5.5 13.5,18.5 8.2,14 4,14"
+              fill={bodyGrad}
+              stroke={rimTone}
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
+            <Path
+              d="M16.5 8.8C17.8 10.1 17.8 13.9 16.5 15.2"
+              stroke={lightTone}
+              strokeWidth={sw}
+              strokeLinecap="round"
+              fill="none"
+            />
+            <Path
+              d="M19 6.5C21.2 8.8 21.2 15.2 19 17.5"
+              stroke={baseColor}
+              strokeWidth={sw}
+              strokeLinecap="round"
+              fill="none"
+            />
+          </>
+        );
+
+      case 'volumeMute':
+        return (
+          <>
+            <Polygon
+              points="4,10 8.2,10 13.5,5.5 13.5,18.5 8.2,14 4,14"
+              fill={bodyGrad}
+              stroke={rimTone}
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
+            <Line
+              x1="16.5"
+              y1="9.2"
+              x2="21"
+              y2="14.8"
+              stroke={lightTone}
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <Line
+              x1="21"
+              y1="9.2"
+              x2="16.5"
+              y2="14.8"
+              stroke={lightTone}
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </>
+        );
+
+      case 'video':
+        return (
+          <>
+            <Rect
+              x="2.8"
+              y="6.4"
+              width="14.2"
+              height="12.2"
+              rx="3"
+              fill={shadowColor}
+            />
+            <Rect
+              x="2.4"
+              y="5.8"
+              width="14"
+              height="12.2"
+              rx="3"
+              fill={bodyGrad}
+              stroke={rimTone}
+              strokeWidth="0.9"
+            />
+            <Polygon
+              points="16.4,9.6 21.6,7.1 21.6,16.9 16.4,14.4"
+              fill={goldGrad}
+              stroke={rimTone}
+              strokeWidth="0.8"
+              strokeLinejoin="round"
+            />
+            <Circle cx="7.4" cy="10" r="1.4" fill={specular} />
+          </>
+        );
+
+      case 'zap':
+        return (
+          <>
+            <Polygon
+              points="13.5,3 6.2,13.8 11.8,13.8 10.6,21.5 18.2,10.2 12.6,10.2"
+              fill={shadowColor}
+            />
+            <Polygon
+              points="13,2.4 5.6,13.2 11.2,13.2 10,20.8 17.6,9.6 12,9.6"
+              fill={goldGrad}
+              stroke={rimTone}
+              strokeWidth="0.9"
+              strokeLinejoin="round"
+            />
+          </>
+        );
+
+      case 'maximize':
+        return (
+          <>
+            <Path
+              d="M8.5 4H5a1 1 0 00-1 1v3.5M15.5 4H19a1 1 0 011 1v3.5M8.5 20H5a1 1 0 01-1-1v-3.5M15.5 20H19a1 1 0 001-1v-3.5"
+              stroke={baseColor}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
           </>
         );
 

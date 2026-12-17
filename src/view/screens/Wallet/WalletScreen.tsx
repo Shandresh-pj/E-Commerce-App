@@ -33,55 +33,39 @@ import {
 } from '../../../design-system/components/AnimatedPrimitives';
 import { TYPOGRAPHY } from '../../../design-system/tokens/typography';
 import { SPACING } from '../../../design-system/tokens/spacing';
-
-type WalletTxn = {
-  id: string;
-  title: string;
-  date: string;
-  amount: string;
-  type: 'credit' | 'debit';
-  icon: 'coins' | 'bag' | 'card';
-};
-
-const INITIAL_TRANSACTIONS: WalletTxn[] = [
-  {
-    id: '1',
-    title: 'Cashback Received',
-    date: 'May 18, 2026',
-    amount: '+₹250.00',
-    type: 'credit',
-    icon: 'coins',
-  },
-  {
-    id: '2',
-    title: 'Payment to Order #SVK-8823',
-    date: 'May 16, 2026',
-    amount: '-₹990.00',
-    type: 'debit',
-    icon: 'bag',
-  },
-  {
-    id: '3',
-    title: 'Money Added via Card',
-    date: 'May 10, 2026',
-    amount: '+₹1,000.00',
-    type: 'credit',
-    icon: 'card',
-  },
-];
+import {
+  creditWalletBalance,
+  DEFAULT_WALLET_BALANCE,
+  DEFAULT_WALLET_TRANSACTIONS,
+  getWalletState,
+  WalletTxn,
+} from '../../../shared/services/orderService';
 
 export const WalletScreen = () => {
   const insets = useSafeAreaInsets();
   const { tokens, isDark } = useTheme();
   const { width, maxContentWidth, contentPadding, isTablet, isLandscape } =
     useResponsive();
-  const [balance, setBalance] = useState(2500.0);
-  const [transactions, setTransactions] =
-    useState<WalletTxn[]>(INITIAL_TRANSACTIONS);
+  const [balance, setBalance] = useState(DEFAULT_WALLET_BALANCE);
+  const [transactions, setTransactions] = useState<WalletTxn[]>(
+    DEFAULT_WALLET_TRANSACTIONS,
+  );
   const [txnFilter, setTxnFilter] = useState<'all' | 'credit' | 'debit'>('all');
 
   const shimmerX = useSharedValue(-200);
   const balanceScale = useSharedValue(1);
+
+  useEffect(() => {
+    let mounted = true;
+    getWalletState().then(state => {
+      if (!mounted) return;
+      setBalance(state.balance);
+      setTransactions(state.transactions);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -111,23 +95,14 @@ export const WalletScreen = () => {
     transform: [{ scale: balanceScale.value }],
   }));
 
-  const handleTopUp = (amt: number) => {
-    setBalance(b => b + amt);
+  const handleTopUp = async (amt: number) => {
+    const updated = await creditWalletBalance(amt, 'Instant Wallet Top-Up');
+    setBalance(updated.balance);
+    setTransactions(updated.transactions);
     balanceScale.value = withSequence(
       withTiming(1.08, { duration: 130 }),
       withSpring(1, { damping: 12, stiffness: 260 }),
     );
-    setTransactions(prev => [
-      {
-        id: String(Date.now()),
-        title: 'Instant Wallet Top-Up',
-        date: 'Just now',
-        amount: `+₹${amt.toFixed(2)}`,
-        type: 'credit',
-        icon: 'card',
-      },
-      ...prev,
-    ]);
     Toast.show(`+₹${amt} added to SVK MART Wallet`, {
       duration: Toast.durations.SHORT,
     });

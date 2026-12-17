@@ -17,6 +17,7 @@ import {
 } from '../../../shared/utils/imageHelper';
 import {
   addToApiCart,
+  extractImageGallery,
   extractRawImage,
   fetchMyWishlist,
   subscribeWishlistUpdates,
@@ -55,12 +56,14 @@ const WishCard = ({
   const [removing, setRemoving] = useState(false);
   const [moving, setMoving] = useState(false);
 
-  const imageUrl = buildImageUrl(
-    product.image || (product.images && product.images[0]),
-    product.name,
-    'product',
-    product.category,
-  );
+  const imageUrl =
+    extractImageGallery(product, 'product')[0] ||
+    buildImageUrl(
+      product.image || (product.images && product.images[0]),
+      product.name,
+      'product',
+      product.category,
+    );
   const fallbackImg = getFallbackImage(
     product.name,
     'product',
@@ -240,8 +243,8 @@ export default function WishListScreen() {
 
   const removeItem = useCallback(async (productId: number) => {
     try {
-      const success = await toggleWishlist(productId, true);
-      if (success) {
+      const nextWished = await toggleWishlist(productId, true);
+      if (!nextWished) {
         setWishlistItems(prev => prev.filter(item => item.id !== productId));
         Toast.show('Removed from wishlist', {
           duration: Toast.durations.SHORT,

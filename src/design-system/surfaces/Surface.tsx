@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, ViewStyle, Pressable } from 'react-native';
+import { View, ViewStyle, Pressable, AccessibilityRole } from 'react-native';
 import { useTheme } from '../../hooks/useTheme';
 import { ELEVATION, ElevationLevel } from '../tokens/elevation';
 import { RADIUS, RadiusValue } from '../tokens/radius';
@@ -19,6 +19,8 @@ export interface SurfaceProps {
   bordered?: boolean;
   onPress?: () => void;
   disabled?: boolean;
+  accessibilityLabel?: string;
+  accessibilityRole?: AccessibilityRole;
   style?: any;
   children?: React.ReactNode;
 }
@@ -30,6 +32,8 @@ export const Surface: React.FC<SurfaceProps> = ({
   bordered = false,
   onPress,
   disabled = false,
+  accessibilityLabel,
+  accessibilityRole,
   style,
   children,
 }) => {
@@ -79,6 +83,8 @@ export const Surface: React.FC<SurfaceProps> = ({
       <Pressable
         onPress={onPress}
         disabled={disabled}
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole={accessibilityRole || 'button'}
         style={({ pressed }) => [
           surfaceStyle,
           pressed && { opacity: 0.88, transform: [{ scale: 0.99 }] },
@@ -90,5 +96,9 @@ export const Surface: React.FC<SurfaceProps> = ({
     );
   }
 
-  return <View style={[surfaceStyle, style]}>{children}</View>;
+  return (
+    <View accessibilityLabel={accessibilityLabel} style={[surfaceStyle, style]}>
+      {children}
+    </View>
+  );
 };

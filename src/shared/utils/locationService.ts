@@ -75,7 +75,7 @@ export const reverseGeocodePlaceName = async (
       )}&lon=${encodeURIComponent(longitude)}&zoom=18&addressdetails=1`,
       {
         headers: {
-          'User-Agent': 'FutureBelieveECommerceApp/1.0',
+          'User-Agent': 'SVKMARTECommerceApp/1.0',
           'Accept-Language': 'en',
         },
         signal: controller?.signal,
@@ -677,7 +677,7 @@ export const requestRequiredLocationAndPush = async (): Promise<{
 
 let lastBackgroundRefreshAt = 0;
 
-const seedCurrentAreaFallbackIfNeeded = async () => {
+export const seedCurrentAreaFallbackIfNeeded = async () => {
   try {
     const existingRaw = await AsyncStorage.getItem(
       '@selected_delivery_address',

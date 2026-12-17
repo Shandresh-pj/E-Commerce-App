@@ -252,6 +252,7 @@ export function AnimatedCarousel<T>({
   const commitOffsetIndex = (offsetX: number) => {
     const idx = Math.round(offsetX / snapInterval);
     const bounded = Math.max(0, Math.min(idx, data.length - 1));
+    prevControlledIndexRef.current = bounded;
     if (bounded !== activeIndexRef.current) {
       setActiveIndex(bounded);
       onIndexChange?.(bounded);

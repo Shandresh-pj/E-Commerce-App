@@ -540,6 +540,7 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
             style={{ flex: 1 }}
             onPress={() =>
               navigation.navigate('OrderTracking', {
+                order,
                 orderNumber: order.invoice_no ?? order.OrderNumber ?? orderId,
               })
             }

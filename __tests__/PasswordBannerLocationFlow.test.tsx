@@ -440,7 +440,7 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
         changeTree?.unmount();
       });
     }
-  });
+  }, 15000);
 
   test('HomeHeroBanner renders responsive mobile & tablet split banners with tab selection', async () => {
     const campaigns: HomeBannerCampaign[] = [

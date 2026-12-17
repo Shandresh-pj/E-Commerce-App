@@ -2,6 +2,8 @@
  * @format
  */
 
+import fs from 'fs';
+import path from 'path';
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
@@ -202,3 +204,30 @@ test('AppErrorBoundary catches render errors and recovers on Try Again', async (
     }
   }
 }, 15000);
+
+test('app.json registered component name matches Android MainActivity and iOS AppDelegate', () => {
+  const rootDir = path.resolve(__dirname, '..');
+  const appJson = JSON.parse(
+    fs.readFileSync(path.join(rootDir, 'app.json'), 'utf8'),
+  );
+  const mainActivity = fs.readFileSync(
+    path.join(
+      rootDir,
+      'android/app/src/main/java/com/futurebelieve/MainActivity.kt',
+    ),
+    'utf8',
+  );
+  const appDelegate = fs.readFileSync(
+    path.join(rootDir, 'ios/FutureBelieve/AppDelegate.swift'),
+    'utf8',
+  );
+
+  const androidMatch = mainActivity.match(
+    /getMainComponentName\(\)\s*:\s*String\s*=\s*"([^"]+)"/,
+  );
+  const iosMatch = appDelegate.match(/withModuleName:\s*"([^"]+)"/);
+
+  expect(appJson.name).toBe('SVKMART');
+  expect(androidMatch?.[1]).toBe(appJson.name);
+  expect(iosMatch?.[1]).toBe(appJson.name);
+});

@@ -26,6 +26,7 @@ import {
   toggleWishlist,
 } from '../../shared/services/main-service';
 import { BlurhashImage } from '../../design-system/components/BlurhashImage';
+import { AddToCartButton } from '../../design-system/components/AddToCartButton';
 
 export interface ProductCardProps {
   id: string | number;
@@ -38,10 +39,14 @@ export interface ProductCardProps {
   imageUrl?: string;
   images?: string[];
   category?: string;
+  unit?: string;
+  hasVideo?: boolean;
+  stock?: number;
   onPress?: () => void;
   onAddToCart?: () => void;
   onIncrement?: () => void;
   onDecrement?: () => void;
+  onBuyNow?: () => void;
   onToggleWishlist?: () => void;
   isWishlisted?: boolean;
   cartQuantity?: number;
@@ -59,17 +64,21 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   imageUrl,
   images,
   category,
+  unit,
+  hasVideo = false,
+  stock,
   onPress,
   onAddToCart,
   onIncrement,
   onDecrement,
+  onBuyNow,
   onToggleWishlist,
   isWishlisted = false,
   cartQuantity = 0,
   style,
 }) => {
   const { tokens, isDark } = useTheme();
-  const { isSmallPhone, isTablet, isLargeTablet, fs, rs } = useResponsive();
+  const { isSmallPhone, isTablet, isLargeTablet, fs } = useResponsive();
   const [wishlisted, setWishlisted] = useState(isWishlisted);
   const [failedGalleryIndices, setFailedGalleryIndices] = useState<
     Record<number, boolean>
@@ -112,73 +121,38 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
 
   const numPrice =
     typeof price === 'number' ? price : parseFloat(String(price)) || 0;
-  const numOrigPrice =
+  const parsedOrigPrice =
     originalPrice != null
       ? typeof originalPrice === 'number'
         ? originalPrice
-        : parseFloat(String(originalPrice)) || 0
+        : parseFloat(String(originalPrice))
+      : undefined;
+  const numOrigPrice =
+    parsedOrigPrice != null && Number.isFinite(parsedOrigPrice)
+      ? parsedOrigPrice
       : undefined;
 
   const scaleAnim = useSharedValue(1);
   const wishAnim = useSharedValue(1);
-  const plusAnim = useSharedValue(1);
   const confirmGlow = useSharedValue(0);
-  const burstRingScale = useSharedValue(0.8);
-  const burstRingOpacity = useSharedValue(0);
-  const outerHaloScale = useSharedValue(0.8);
-  const outerHaloOpacity = useSharedValue(0);
-  const floatTagY = useSharedValue(6);
-  const floatTagOpacity = useSharedValue(0);
-  const qtyPulse = useSharedValue(1);
 
   const baseBorderColor = isDark
     ? tokens.border.default
     : tokens.surface.glassBorder;
+  const successBorderColor = tokens.semantic.success;
 
   const cardAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scaleAnim.value }],
     borderColor: interpolateColor(
       confirmGlow.value,
       [0, 1],
-      [baseBorderColor, tokens.semantic.success],
+      [baseBorderColor, successBorderColor],
     ),
   }));
 
   const wishAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: wishAnim.value }],
   }));
-
-  const plusAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: plusAnim.value }],
-  }));
-
-  const burstRingStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: burstRingScale.value }],
-    opacity: burstRingOpacity.value,
-  }));
-
-  const outerHaloStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: outerHaloScale.value }],
-    opacity: outerHaloOpacity.value,
-  }));
-
-  const floatTagStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: floatTagY.value }],
-    opacity: floatTagOpacity.value,
-  }));
-
-  const qtyPulseStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: qtyPulse.value }],
-  }));
-
-  useEffect(() => {
-    if (cartQuantity > 0) {
-      qtyPulse.value = withSequence(
-        withSpring(1.24, { damping: 10, stiffness: 320 }),
-        withSpring(1, { damping: 14, stiffness: 240 }),
-      );
-    }
-  }, [cartQuantity, qtyPulse]);
 
   const fallbackImage = getFallbackImage(title || '', 'product', category);
   const safeGalleryIndex = Math.min(
@@ -200,42 +174,19 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
       withTiming(1, { duration: 150 }),
       withTiming(0, { duration: 850 }),
     );
-    plusAnim.value = withSequence(
-      withTiming(0.84, { duration: 75, easing: Easing.out(Easing.quad) }),
-      withSpring(1.22, { damping: 9, stiffness: 340 }),
-      withSpring(1, { damping: 13, stiffness: 240 }),
-    );
-    burstRingScale.value = 0.88;
-    burstRingOpacity.value = 0.9;
-    burstRingScale.value = withTiming(1.9, {
-      duration: 460,
-      easing: Easing.out(Easing.cubic),
-    });
-    burstRingOpacity.value = withTiming(0, { duration: 460 });
-
-    outerHaloScale.value = 0.9;
-    outerHaloOpacity.value = 0.55;
-    outerHaloScale.value = withTiming(2.35, {
-      duration: 620,
-      easing: Easing.out(Easing.cubic),
-    });
-    outerHaloOpacity.value = withTiming(0, { duration: 620 });
-
-    floatTagY.value = 4;
-    floatTagOpacity.value = 1;
-    floatTagY.value = withTiming(-32, {
-      duration: 680,
-      easing: Easing.out(Easing.cubic),
-    });
-    floatTagOpacity.value = withSequence(
-      withTiming(1, { duration: 140 }),
-      withTiming(0, { duration: 540 }),
-    );
 
     if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
     addedTimerRef.current = setTimeout(() => {
       if (isMountedRef.current) setAdded(false);
-    }, 1150);
+    }, 950);
+  };
+
+  const handleCardPressIn = () => {
+    scaleAnim.value = withSpring(0.968, { damping: 16, stiffness: 290 });
+  };
+
+  const handleCardPressOut = () => {
+    scaleAnim.value = withSpring(1, { damping: 14, stiffness: 220 });
   };
 
   const handleWishlistPress = async () => {
@@ -267,10 +218,8 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   };
 
   const handleAddPress = async () => {
-    triggerCartFeedbackAnimation();
-
     if (cartQuantity > 0 && onIncrement) {
-      onIncrement();
+      await onIncrement();
       return;
     }
 
@@ -333,12 +282,12 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   const glassBg = tokens.surface.glassStrong;
   const glassBorder = tokens.surface.glassBorder;
   const imageHeight = isLargeTablet
-    ? 188
+    ? 192
     : isTablet
-    ? 168
+    ? 172
     : isSmallPhone
-    ? 126
-    : 150;
+    ? 130
+    : 154;
   const bodyPad = isSmallPhone ? 10 : isTablet ? 14 : 12;
   const hasMultipleImages = galleryUrls.length > 1;
 
@@ -358,18 +307,7 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
         style,
       ]}
     >
-      <Pressable
-        onPress={onPress}
-        onPressIn={() => {
-          scaleAnim.value = withSpring(0.968, { damping: 16, stiffness: 290 });
-        }}
-        onPressOut={() => {
-          scaleAnim.value = withSpring(1, { damping: 14, stiffness: 220 });
-        }}
-        style={styles.cardInner}
-        accessibilityRole="button"
-        accessibilityLabel={title}
-      >
+      <View style={styles.cardInner}>
         {/* Top Specular Bevel Highlight */}
         <View
           pointerEvents="none"
@@ -394,28 +332,37 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
             },
           ]}
         >
-          <BlurhashImage
-            category={category || title}
-            fallbackUri={fallbackImage}
-            source={{ uri: resolvedImage }}
-            style={styles.image}
-            resizeMode="cover"
-            onError={() =>
-              setFailedGalleryIndices(prev => ({
-                ...prev,
-                [safeGalleryIndex]: true,
-              }))
-            }
-          />
+          <Pressable
+            onPress={onPress}
+            onPressIn={handleCardPressIn}
+            onPressOut={handleCardPressOut}
+            style={StyleSheet.absoluteFill}
+            accessibilityRole="button"
+            accessibilityLabel={title}
+          >
+            <BlurhashImage
+              category={category || title}
+              fallbackUri={fallbackImage}
+              source={{ uri: resolvedImage }}
+              style={styles.image}
+              resizeMode="cover"
+              onError={() =>
+                setFailedGalleryIndices(prev => ({
+                  ...prev,
+                  [safeGalleryIndex]: true,
+                }))
+              }
+            />
 
-          {/* Bottom Media Depth Scrim */}
-          <LinearGradient
-            colors={['transparent', 'rgba(4, 8, 20, 0.48)']}
-            start={{ x: 0.5, y: 0.45 }}
-            end={{ x: 0.5, y: 1 }}
-            style={styles.mediaBottomScrim}
-            pointerEvents="none"
-          />
+            {/* Bottom Media Depth Scrim */}
+            <LinearGradient
+              colors={['transparent', 'rgba(4, 8, 20, 0.48)']}
+              start={{ x: 0.5, y: 0.45 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.mediaBottomScrim}
+              pointerEvents="none"
+            />
+          </Pressable>
 
           {discountPercent ? (
             <LinearGradient
@@ -423,6 +370,7 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.discountBadge}
+              pointerEvents="none"
             >
               <Text style={styles.discountText}>{discountPercent}</Text>
             </LinearGradient>
@@ -453,10 +401,17 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
           </Animated.View>
 
           {category ? (
-            <View style={styles.categoryOverlayTag}>
+            <View style={styles.categoryOverlayTag} pointerEvents="none">
               <Text style={styles.categoryOverlayText} numberOfLines={1}>
                 {String(category).toUpperCase()}
               </Text>
+            </View>
+          ) : null}
+
+          {hasVideo ? (
+            <View style={styles.videoTagPill} pointerEvents="none">
+              <SvkIcon name="play" size={9} color="#FDE68A" />
+              <Text style={styles.videoTagText}>VIDEO</Text>
             </View>
           ) : null}
 
@@ -470,8 +425,12 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
             >
               <View style={styles.galleryDotsRow}>
                 {galleryUrls.slice(0, 4).map((_, dotIdx) => (
-                  <View
+                  <Pressable
                     key={dotIdx}
+                    onPress={() => setActiveImageIndex(dotIdx)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Preview photo ${dotIdx + 1} for ${title}`}
                     style={[
                       styles.galleryDot,
                       dotIdx === safeGalleryIndex && styles.galleryDotActive,
@@ -487,89 +446,79 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
         </View>
 
         <View style={[styles.content, { padding: bodyPad }]}>
-          {hasMultipleImages ? (
-            <View style={styles.thumbStripRow}>
-              {galleryUrls.slice(0, 4).map((thumbUri, thumbIdx) => {
-                const isSelected = thumbIdx === safeGalleryIndex;
-                return (
-                  <Pressable
-                    key={`${thumbUri}-${thumbIdx}`}
-                    onPress={() => setActiveImageIndex(thumbIdx)}
-                    hitSlop={4}
-                    style={[
-                      styles.thumbMiniBox,
-                      {
-                        borderColor: isSelected
-                          ? tokens.brand.gold
-                          : isDark
-                          ? 'rgba(255,255,255,0.16)'
-                          : 'rgba(15,23,42,0.12)',
-                      },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Preview photo ${thumbIdx + 1} for ${title}`}
-                  >
-                    <BlurhashImage
-                      category={category || title}
-                      fallbackUri={fallbackImage}
-                      source={{
-                        uri: failedGalleryIndices[thumbIdx]
-                          ? fallbackImage
-                          : thumbUri,
-                      }}
-                      style={styles.thumbMiniImg}
-                      resizeMode="cover"
-                      onError={() =>
-                        setFailedGalleryIndices(prev => ({
-                          ...prev,
-                          [thumbIdx]: true,
-                        }))
-                      }
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-
-          <Text
-            numberOfLines={2}
-            style={[
-              styles.title,
-              {
-                color: tokens.content.primary,
-                fontSize: fs(isSmallPhone ? 12 : 13.5),
-                lineHeight: fs(isSmallPhone ? 16 : 18),
-                height: fs(isSmallPhone ? 32 : 36),
-              },
-            ]}
+          <Pressable
+            onPress={onPress}
+            onPressIn={handleCardPressIn}
+            onPressOut={handleCardPressOut}
           >
-            {title}
-          </Text>
-
-          <View style={styles.ratingRow}>
-            <View
+            <Text
+              numberOfLines={2}
               style={[
-                styles.ratingBadge,
-                { backgroundColor: tokens.brand.goldSoft },
+                styles.title,
+                {
+                  color: tokens.content.primary,
+                  fontSize: fs(isSmallPhone ? 12 : 13.5),
+                  lineHeight: fs(isSmallPhone ? 16 : 18.5),
+                  minHeight: fs(isSmallPhone ? 32 : 37),
+                },
               ]}
             >
-              <SvkIcon name="star" size={11} color={tokens.brand.gold} />
-              <Text style={[styles.ratingText, { color: tokens.content.gold }]}>
-                {rating}
-              </Text>
-            </View>
-            {reviewCount != null && reviewCount > 0 ? (
-              <Text
-                style={[styles.reviewCount, { color: tokens.content.tertiary }]}
+              {title}
+            </Text>
+
+            <View style={styles.ratingRow}>
+              <View
+                style={[
+                  styles.ratingBadge,
+                  { backgroundColor: tokens.brand.goldSoft },
+                ]}
               >
-                ({reviewCount})
-              </Text>
-            ) : null}
-          </View>
+                <SvkIcon name="star" size={11} color={tokens.brand.gold} />
+                <Text
+                  style={[styles.ratingText, { color: tokens.content.gold }]}
+                >
+                  {rating}
+                </Text>
+              </View>
+              {unit ? (
+                <View
+                  style={[
+                    styles.unitChip,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(255,255,255,0.08)'
+                        : 'rgba(15,23,42,0.06)',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.unitChipText,
+                      { color: tokens.content.secondary },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {unit}
+                  </Text>
+                </View>
+              ) : null}
+              {reviewCount != null && reviewCount > 0 ? (
+                <Text
+                  style={[styles.reviewCount, { color: tokens.content.tertiary }]}
+                >
+                  ({reviewCount})
+                </Text>
+              ) : null}
+            </View>
+          </Pressable>
 
           <View style={styles.priceRow}>
-            <View style={styles.priceBlock}>
+            <Pressable
+              onPress={onPress}
+              onPressIn={handleCardPressIn}
+              onPressOut={handleCardPressOut}
+              style={styles.priceBlock}
+            >
               <Text
                 style={[
                   styles.price,
@@ -591,149 +540,51 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
                   ₹{numOrigPrice.toFixed(2)}
                 </Text>
               ) : null}
-            </View>
+            </Pressable>
 
-            <View style={styles.addBtnHost}>
-              <Animated.View
-                pointerEvents="none"
-                style={[styles.floatPlusOne, floatTagStyle]}
+            <AddToCartButton
+              variant="card"
+              quantity={cartQuantity}
+              inStock={stock == null ? true : Number(stock) > 0}
+              onAdd={handleAddPress}
+              onIncrement={handleAddPress}
+              onDecrement={handleDecrementPress}
+              onFeedbackTrigger={triggerCartFeedbackAnimation}
+              addAccessibilityLabel={`Add ${title} to cart`}
+              decrementAccessibilityLabel={`Decrease quantity of ${title}`}
+            />
+          </View>
+
+          {onBuyNow && (stock == null || Number(stock) > 0) ? (
+            <Pressable
+              onPress={onBuyNow}
+              style={({ pressed }) => [
+                styles.buyNowCardBtn,
+                pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Buy Now ${title}`}
+            >
+              <LinearGradient
+                colors={tokens.gradients.gold}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.buyNowCardGradient}
               >
-                <LinearGradient
-                  colors={['#10B981', '#059669']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.floatPlusPill}
-                >
-                  <Text style={styles.floatPlusText}>+1 Added ✓</Text>
-                </LinearGradient>
-              </Animated.View>
-
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.burstRing,
-                  {
-                    width: rs(66),
-                    height: rs(32),
-                    borderRadius: rs(16),
-                    borderColor: tokens.brand.gold,
-                  },
-                  outerHaloStyle,
-                ]}
-              />
-
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.burstRing,
-                  {
-                    width: rs(64),
-                    height: rs(32),
-                    borderRadius: rs(16),
-                    borderColor: added
-                      ? tokens.semantic.success
-                      : tokens.brand.gold,
-                  },
-                  burstRingStyle,
-                ]}
-              />
-
-              {cartQuantity > 0 ? (
-                <Animated.View
+                <SvkIcon name="zap" size={12} color={tokens.brand.onGold} />
+                <Text
                   style={[
-                    styles.stepperCapsule,
-                    {
-                      height: rs(32),
-                      borderRadius: rs(16),
-                      backgroundColor: isDark
-                        ? '#102242'
-                        : BRAND_COLORS.primaryDeep,
-                      borderColor: added
-                        ? tokens.semantic.success
-                        : tokens.brand.gold,
-                    },
-                    plusAnimStyle,
+                    styles.buyNowCardText,
+                    { color: tokens.brand.onGold },
                   ]}
                 >
-                  <Pressable
-                    onPress={handleDecrementPress}
-                    style={[styles.stepperTap, { width: rs(24) }]}
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Decrease quantity of ${title}`}
-                  >
-                    <SvkIcon name="minus" size={11} color="#FFFFFF" />
-                  </Pressable>
-                  <Animated.Text
-                    style={[
-                      styles.stepperQtyText,
-                      { fontSize: fs(12) },
-                      qtyPulseStyle,
-                    ]}
-                  >
-                    {cartQuantity > 99 ? '99+' : cartQuantity}
-                  </Animated.Text>
-                  <Pressable
-                    onPress={handleAddPress}
-                    style={[styles.stepperTap, { width: rs(24) }]}
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Add ${title} to cart`}
-                  >
-                    <SvkIcon name="plus" size={11} color={tokens.brand.gold} />
-                  </Pressable>
-                </Animated.View>
-              ) : (
-                <Animated.View style={plusAnimStyle}>
-                  <Pressable
-                    onPress={handleAddPress}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Add ${title} to cart`}
-                    style={({ pressed }) => [pressed && { opacity: 0.88 }]}
-                  >
-                    <LinearGradient
-                      colors={
-                        added
-                          ? [tokens.semantic.success, '#059669']
-                          : tokens.gradients.accent
-                      }
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={[
-                        styles.addCapsuleBtn,
-                        {
-                          height: rs(32),
-                          borderRadius: rs(16),
-                          paddingHorizontal: rs(isSmallPhone ? 10 : 12),
-                        },
-                      ]}
-                    >
-                      <SvkIcon
-                        name={added ? 'checkCircle' : 'plus'}
-                        size={13}
-                        color={added ? '#FFFFFF' : tokens.brand.accentContrast}
-                      />
-                      <Text
-                        style={[
-                          styles.addCapsuleText,
-                          {
-                            color: added
-                              ? '#FFFFFF'
-                              : tokens.brand.accentContrast,
-                            fontSize: fs(isSmallPhone ? 11 : 11.5),
-                          },
-                        ]}
-                      >
-                        {added ? 'Added' : 'Add'}
-                      </Text>
-                    </LinearGradient>
-                  </Pressable>
-                </Animated.View>
-              )}
-            </View>
-          </View>
+                  Buy Now
+                </Text>
+              </LinearGradient>
+            </Pressable>
+          ) : null}
         </View>
-      </Pressable>
+      </View>
     </Animated.View>
   );
 };
@@ -743,7 +594,7 @@ const styles = StyleSheet.create({
     margin: SPACING.xs,
     borderRadius: 22,
     borderWidth: 1.25,
-    overflow: 'hidden',
+    overflow: 'visible',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.14,
     shadowRadius: 16,
@@ -921,60 +772,56 @@ const styles = StyleSheet.create({
     textDecorationLine: 'line-through',
     marginTop: -1,
   },
-  addBtnHost: {
-    position: 'relative',
+  videoTagPill: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  burstRing: {
-    position: 'absolute',
-    borderWidth: 2,
-  },
-  floatPlusOne: {
-    position: 'absolute',
-    top: -16,
-    right: 0,
-    zIndex: 12,
-  },
-  floatPlusPill: {
-    paddingHorizontal: 8,
+    gap: 3,
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(246, 196, 83, 0.45)',
+    paddingHorizontal: 6,
     paddingVertical: 2.5,
-    borderRadius: 10,
-    elevation: 4,
+    borderRadius: 8,
   },
-  floatPlusText: {
-    color: '#FFFFFF',
-    fontSize: 9.5,
+  videoTagText: {
+    color: '#FDE68A',
+    fontSize: 8.5,
     fontWeight: '900',
+    letterSpacing: 0.4,
   },
-  addCapsuleBtn: {
+  unitChip: {
+    marginLeft: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 7,
+  },
+  unitChipText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+  },
+  buyNowCardBtn: {
+    marginTop: 9,
+  },
+  buyNowCardGradient: {
+    height: 31,
+    borderRadius: 11,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    elevation: 4,
+    gap: 5,
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  addCapsuleText: {
+  buyNowCardText: {
+    fontSize: 11.5,
     fontWeight: '900',
     letterSpacing: 0.2,
-  },
-  stepperCapsule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1.2,
-    paddingHorizontal: 4,
-    elevation: 4,
-  },
-  stepperTap: {
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepperQtyText: {
-    color: '#FFFFFF',
-    fontWeight: '900',
-    paddingHorizontal: 4,
-    textAlign: 'center',
   },
 });

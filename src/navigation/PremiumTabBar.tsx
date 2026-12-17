@@ -67,7 +67,7 @@ export const PremiumTabBar: React.FC<BottomTabBarProps> = ({
       if (!isMountedRef.current) return;
       if (Array.isArray(items)) {
         const total = items.reduce(
-          (sum, item) => sum + Math.max(1, Number(item?.quantity || 1)),
+          (sum, item) => sum + Math.max(0, Number(item?.quantity ?? 1) || 0),
           0,
         );
         setCartCount(total);

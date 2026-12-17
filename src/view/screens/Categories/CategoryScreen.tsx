@@ -33,7 +33,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
-import { SkeletonState } from '../../../design-system/components/SkeletonState';
+import { ProductCardSkeleton } from '../../../design-system/components/SkeletonState';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import { MovingBackground } from '../../elements/MovingBackground';
 import {
@@ -44,10 +44,12 @@ import {
 import { TYPOGRAPHY } from '../../../design-system/tokens/typography';
 import { SPACING } from '../../../design-system/tokens/spacing';
 import {
+  buildImageGallery,
   buildImageUrl,
   getFallbackImage,
 } from '../../../shared/utils/imageHelper';
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
+import { AddToCartButton } from '../../../design-system/components/AddToCartButton';
 
 type ApiProduct = {
   id: number;
@@ -236,40 +238,17 @@ const ProductCard = React.memo(
                 )}
               </View>
 
-              {inStock &&
-                (qty === 0 ? (
-                  <TouchableOpacity
-                    style={[
-                      cardStyles.addBtn,
-                      { backgroundColor: tokens.brand.primary },
-                    ]}
-                    onPress={() => onAdd(item.id)}
-                    activeOpacity={0.85}
-                  >
-                    <Text style={cardStyles.addTxt}>ADD</Text>
-                  </TouchableOpacity>
-                ) : (
-                  <View
-                    style={[
-                      cardStyles.stepper,
-                      { backgroundColor: tokens.brand.primary },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={cardStyles.stepBtn}
-                      onPress={() => onDecrease(item.id)}
-                    >
-                      <SvkIcon name="minus" size={12} color="#FFFFFF" />
-                    </TouchableOpacity>
-                    <Text style={cardStyles.stepQty}>{qty}</Text>
-                    <TouchableOpacity
-                      style={cardStyles.stepBtn}
-                      onPress={() => onIncrease(item.id)}
-                    >
-                      <SvkIcon name="plus" size={12} color="#FFFFFF" />
-                    </TouchableOpacity>
-                  </View>
-                ))}
+              <AddToCartButton
+                variant="compact"
+                quantity={qty}
+                inStock={inStock}
+                onAdd={() => onAdd(item.id)}
+                onIncrement={() => onIncrease(item.id)}
+                onDecrement={() => onDecrease(item.id)}
+                showFloatingFeedback={false}
+                addAccessibilityLabel={`Add ${item.name} to cart`}
+                decrementAccessibilityLabel={`Decrease quantity of ${item.name}`}
+              />
             </View>
           </View>
         </View>
@@ -463,6 +442,37 @@ export const CategoryScreen = ({ route }: any) => {
     if (activeCategory) loadProducts();
   }, [activeCategory, loadProducts]);
 
+  const handleBuyNowFromDetail = async (
+    product: ApiProductDetail,
+    selectedVariant?: any,
+    desiredQty = 1,
+  ) => {
+    const qtyToUse = Math.max(1, Number(desiredQty) || 1);
+    const targetId = Number(product.id);
+    const unitPrice = selectedVariant
+      ? parseFloat(String(selectedVariant.Price ?? '0')) || 0
+      : parseFloat(String(product.price ?? '0')) || 0;
+    const buyNowItem = {
+      id: targetId,
+      name: product.name,
+      title: product.name,
+      price: unitPrice,
+      image: product.image,
+      images: product.images,
+      category: product.category,
+      unit: product.base_unit || product.unit || '',
+      quantity: qtyToUse,
+      variantId: selectedVariant?.Id ?? null,
+      variantLabel:
+        selectedVariant?.ProductAttributeValue?.Name ||
+        selectedVariant?.ProductAttribute?.Name ||
+        null,
+      barcode: selectedVariant?.Barcode || product.barcode || '',
+    };
+    setDetailVisible(false);
+    navigation.navigate('PlaceOrder', { buyNowItem });
+  };
+
   const toggleWish = useCallback(
     async (id: number) => {
       const targetId = Number(id);
@@ -508,8 +518,8 @@ export const CategoryScreen = ({ route }: any) => {
     const targetId = Number(id);
     const existing = cartItems.find(c => Number(c.id) === targetId);
     if (existing) {
-      if (existing.quantity === 1) {
-        await removeFromApiCart(existing.cartItemId || targetId);
+      if (existing.quantity <= 1) {
+        await removeFromApiCart(existing.cartItemId || targetId, targetId);
       } else {
         await addToApiCart(targetId, -1);
       }
@@ -519,10 +529,13 @@ export const CategoryScreen = ({ route }: any) => {
 
   const openProductDetail = async (id: number) => {
     const localProd = products.find(p => Number(p.id) === Number(id));
+    const localGallery = localProd
+      ? extractImageGallery(localProd, 'product')
+      : [];
     if (localProd) {
-      const localGallery = extractImageGallery(localProd, 'product');
       setDetailProduct({
         ...(localProd as any),
+        stock_in_hand: localProd.stock_in_hand ?? localProd.stock ?? 50,
         image: localGallery[0] || localProd.image,
         images: localGallery,
       });
@@ -535,9 +548,25 @@ export const CategoryScreen = ({ route }: any) => {
     try {
       const detail = await fetchProductDetail(id);
       if (detail) {
-        const mergedGallery = extractImageGallery(detail, 'product');
+        const mergedGallery = buildImageGallery(
+          [
+            detail.image,
+            ...(Array.isArray(detail.images) ? detail.images : []),
+            ...extractImageGallery(detail, 'product'),
+            ...localGallery,
+          ],
+          detail.name || localProd?.name,
+          'product',
+          detail.category || localProd?.category,
+        );
         setDetailProduct({
+          ...(localProd || {}),
           ...detail,
+          stock_in_hand:
+            detail.stock_in_hand ??
+            detail.stock ??
+            localProd?.stock_in_hand ??
+            50,
           image: mergedGallery[0] || detail.image,
           images: mergedGallery,
         });
@@ -779,8 +808,8 @@ export const CategoryScreen = ({ route }: any) => {
           {loadingProducts ? (
             <View style={styles.loadingGrid}>
               {[1, 2, 3, 4].map(n => (
-                <View key={n} style={{ width: cardWidth, marginBottom: 10 }}>
-                  <SkeletonState width="100%" height={180} radius="lg" />
+                <View key={n} style={{ marginBottom: 10 }}>
+                  <ProductCardSkeleton width={cardWidth} imageHeight={112} />
                 </View>
               ))}
             </View>
@@ -876,9 +905,13 @@ export const CategoryScreen = ({ route }: any) => {
           productDetail={detailProduct}
           loading={detailLoading}
           qty={cartItems.find(c => c.id === detailProduct.id)?.quantity || 0}
+          isWishlisted={wishlistProductIds.has(Number(detailProduct.id))}
+          related={products}
+          onSelectRelated={openProductDetail}
           onAdd={() => handleAddToCart(detailProduct.id)}
           onIncrease={() => handleQuantityIncrease(detailProduct.id)}
           onDecrease={() => handleQuantityDecrease(detailProduct.id)}
+          onBuyNow={handleBuyNowFromDetail}
           onViewCart={() => {
             setDetailVisible(false);
             navigation.navigate('Cart');
@@ -1154,31 +1187,5 @@ const cardStyles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     fontSize: 9.5,
     textDecorationLine: 'line-through',
-  },
-  addBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 12,
-    elevation: 3,
-  },
-  addTxt: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '900',
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 12,
-    paddingHorizontal: 4,
-    paddingVertical: 3,
-  },
-  stepBtn: { paddingHorizontal: 4 },
-  stepTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
-  stepQty: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '900',
-    marginHorizontal: 4,
   },
 });

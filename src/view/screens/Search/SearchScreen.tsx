@@ -27,12 +27,14 @@ import {
   fetchApiCart,
   addToApiCart,
   removeFromApiCart,
+  subscribeCartUpdates,
 } from '../../../shared/services/main-service';
 import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
 import ApiProductDetailModal, {
   ApiProductDetail,
 } from '../../elements/ApiProductDetailModal';
 import {
+  buildImageGallery,
   buildImageUrl,
   getFallbackImage,
 } from '../../../shared/utils/imageHelper';
@@ -42,6 +44,7 @@ import { MovingBackground } from '../../elements/MovingBackground';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
+import { AddToCartButton } from '../../../design-system/components/AddToCartButton';
 import {
   FadeInSlideView,
   ScalePressable,
@@ -201,66 +204,34 @@ const ProductCard = React.memo(
                 </Text>
               )}
             </View>
-            {inStock ? (
-              <View style={{ flexDirection: 'row', gap: 5 }}>
-                {qty === 0 ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <AddToCartButton
+                  variant="compact"
+                  quantity={qty}
+                  inStock={inStock}
+                  onAdd={() => onAdd(item.id)}
+                  onIncrement={() => onIncrease(item.id)}
+                  onDecrement={() => onDecrease(item.id)}
+                  showFloatingFeedback={false}
+                  addAccessibilityLabel={`Add ${item.name} to cart`}
+                  decrementAccessibilityLabel={`Decrease quantity of ${item.name}`}
+                />
+                {inStock && (
                   <TouchableOpacity
-                    style={[
-                      card.addBtn,
-                      { backgroundColor: tokens.brand.primary },
-                    ]}
-                    onPress={() => onAdd(item.id)}
+                    style={[card.buyBtn, { backgroundColor: tokens.brand.gold }]}
+                    onPress={() => onBuy(item.id)}
                     activeOpacity={0.82}
                   >
-                    <Text style={card.addTxt}>ADD</Text>
+                    <Text style={card.buyTxt}>BUY</Text>
                   </TouchableOpacity>
-                ) : (
-                  <View
-                    style={[
-                      card.stepper,
-                      { backgroundColor: tokens.brand.primary },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={card.stepBtn}
-                      onPress={() => onDecrease(item.id)}
-                    >
-                      <Text style={card.stepTxt}>−</Text>
-                    </TouchableOpacity>
-                    <Text style={card.stepQty}>{qty}</Text>
-                    <TouchableOpacity
-                      style={card.stepBtn}
-                      onPress={() => onIncrease(item.id)}
-                    >
-                      <Text style={card.stepTxt}>+</Text>
-                    </TouchableOpacity>
-                  </View>
                 )}
-                <TouchableOpacity
-                  style={[card.buyBtn, { backgroundColor: tokens.brand.gold }]}
-                  onPress={() => onBuy(item.id)}
-                  activeOpacity={0.82}
-                >
-                  <Text style={card.buyTxt}>BUY</Text>
-                </TouchableOpacity>
               </View>
-            ) : (
-              <View
-                style={[card.notifyBtn, { borderColor: tokens.border.strong }]}
-              >
-                <Text
-                  style={[card.notifyTxt, { color: tokens.content.secondary }]}
-                >
-                  NOTIFY
-                </Text>
-              </View>
-            )}
+            </View>
           </View>
-        </View>
-      </ScalePressable>
-    );
-  },
-);
+        </ScalePressable>
+      );
+    },
+  );
 
 const SearchScreen = () => {
   const insets = useSafeAreaInsets();
@@ -348,8 +319,39 @@ const SearchScreen = () => {
 
   useEffect(() => {
     load();
+    const unsubCart = subscribeCartUpdates(raw => {
+      if (Array.isArray(raw)) {
+        const mapped = raw.map((rawItem: any) => {
+          const product = rawItem.product ?? rawItem.Product ?? rawItem;
+          return {
+            cartItemId: rawItem.cartItemId ?? rawItem.id ?? rawItem.Id,
+            id:
+              product.id ??
+              product.Id ??
+              rawItem.product_id ??
+              rawItem.ProductId ??
+              rawItem.id,
+            name: product.name ?? rawItem.name ?? 'Product',
+            image: product.image ?? rawItem.image ?? '',
+            images: product.images ?? rawItem.images ?? [],
+            unit: product.unit ?? product.weight ?? rawItem.unit ?? '',
+            points: parseFloat(product.price ?? rawItem.price ?? '0') || 0,
+            quantity: rawItem.quantity ?? rawItem.Quantity ?? 1,
+            variantId:
+              rawItem.variant_id ??
+              rawItem.VariantId ??
+              product.variant_id ??
+              null,
+          };
+        });
+        setCartItems(mapped);
+      }
+    });
     const t = setTimeout(() => inputRef.current?.focus(), 350);
-    return () => clearTimeout(t);
+    return () => {
+      unsubCart();
+      clearTimeout(t);
+    };
   }, [load]);
 
   const trimmed = query.trim().toLowerCase();
@@ -431,7 +433,7 @@ const SearchScreen = () => {
       setCartItems(updated);
       await setAsyncData('cart_items', updated as any);
 
-      const success = await addToApiCart(id, 1);
+      const success = await addToApiCart(id, 1, product);
       if (success) {
         await loadCart();
       } else {
@@ -444,17 +446,62 @@ const SearchScreen = () => {
 
   const handleBuy = useCallback(
     async (id: number) => {
+      const product = allProducts.find(p => Number(p.id) === Number(id));
       const qty = getQty(id);
       if (qty === 0) {
         await addToCart(id);
       }
-      navigation.navigate('PlaceOrder');
+      const buyNowItem = product
+        ? {
+            id: Number(product.id),
+            name: product.name,
+            title: product.name,
+            price: parseFloat(String(product.price ?? '0')) || 0,
+            image: product.image,
+            images: product.images,
+            category: product.category,
+            unit: product.base_unit || product.unit || '',
+            quantity: Math.max(1, qty || 1),
+          }
+        : undefined;
+      navigation.navigate('PlaceOrder', buyNowItem ? { buyNowItem } : undefined);
     },
-    [getQty, navigation, addToCart],
+    [allProducts, getQty, navigation, addToCart],
+  );
+
+  const handleBuyNowFromModal = useCallback(
+    async (prod: any, selectedVariant?: any, desiredQty?: number) => {
+      const targetId = Number(prod.id);
+      const unitPrice = selectedVariant
+        ? parseFloat(String(selectedVariant.Price ?? '0')) || 0
+        : parseFloat(String(prod.price ?? '0')) || 0;
+      const buyNowItem = {
+        id: targetId,
+        name: prod.name,
+        title: prod.name,
+        price: unitPrice,
+        image: prod.image,
+        images: prod.images,
+        category: prod.category,
+        unit: prod.base_unit || prod.unit || '',
+        quantity: Math.max(1, Number(desiredQty) || 1),
+        variantId: selectedVariant?.Id ?? null,
+        variantLabel:
+          selectedVariant?.ProductAttributeValue?.Name ||
+          selectedVariant?.ProductAttribute?.Name ||
+          null,
+      };
+      setDetailVisible(false);
+      navigation.navigate('PlaceOrder', { buyNowItem });
+    },
+    [navigation],
   );
 
   const increase = useCallback(
     async (id: number) => {
+      const product =
+        allProducts.find(p => Number(p.id) === Number(id)) ||
+        cartItems.find(i => Number(i.id) === Number(id));
       const updated = cartItems.map(i =>
         Number(i.id) === Number(id)
           ? { ...i, quantity: (i.quantity || 1) + 1 }
@@ -463,7 +510,7 @@ const SearchScreen = () => {
       setCartItems(updated);
       await setAsyncData('cart_items', updated as any);
 
-      const success = await addToApiCart(id, 1);
+      const success = await addToApiCart(id, 1, product);
       if (success) {
         await loadCart();
       } else {
@@ -471,7 +518,7 @@ const SearchScreen = () => {
         setCartItems(Array.isArray(stored) ? stored : []);
       }
     },
-    [cartItems, loadCart],
+    [allProducts, cartItems, loadCart],
   );
 
   const decrease = useCallback(
@@ -493,18 +540,17 @@ const SearchScreen = () => {
       let success = false;
       if ((item.quantity || 1) <= 1) {
         if (cartItemId) {
-          success = await removeFromApiCart(cartItemId);
+          success = await removeFromApiCart(cartItemId, id);
         } else {
           const raw = await fetchApiCart();
           const match = raw?.find(
-            (r: any) => Number(r.product?.id ?? r.product_id) === Number(id),
+            (r: any) =>
+              Number(r.product?.id ?? r.product_id ?? r.id) === Number(id),
           );
-          if (match?.id) {
-            success = await removeFromApiCart(match.id);
-          }
+          success = await removeFromApiCart(match?.cartItemId ?? match?.id ?? id, id);
         }
       } else {
-        success = await addToApiCart(id, -1);
+        success = await addToApiCart(id, -1, item);
       }
 
       if (success) {
@@ -536,10 +582,13 @@ const SearchScreen = () => {
   const openDetail = useCallback(
     async (id: number) => {
       const localProd = allProducts.find(p => Number(p.id) === Number(id));
+      const localGallery = localProd
+        ? extractImageGallery(localProd, 'product')
+        : [];
       if (localProd) {
-        const localGallery = extractImageGallery(localProd, 'product');
         setDetailProduct({
           ...localProd,
+          stock_in_hand: localProd.stock_in_hand ?? localProd.stock ?? 50,
           image: localGallery[0] || localProd.image,
           images: localGallery,
         });
@@ -551,9 +600,25 @@ const SearchScreen = () => {
       setDetailVisible(true);
       const data = await fetchProductDetail(id);
       if (data) {
-        const mergedGallery = extractImageGallery(data, 'product');
+        const mergedGallery = buildImageGallery(
+          [
+            data.image,
+            ...(Array.isArray(data.images) ? data.images : []),
+            ...extractImageGallery(data, 'product'),
+            ...localGallery,
+          ],
+          data.name || localProd?.name,
+          'product',
+          data.category || localProd?.category,
+        );
         setDetailProduct({
+          ...(localProd || {}),
           ...data,
+          stock_in_hand:
+            data.stock_in_hand ??
+            data.stock ??
+            localProd?.stock_in_hand ??
+            50,
           image: mergedGallery[0] || data.image,
           images: mergedGallery,
         });
@@ -872,6 +937,7 @@ const SearchScreen = () => {
         onAdd={addToCart}
         onIncrease={increase}
         onDecrease={decrease}
+        onBuyNow={handleBuyNowFromModal}
         related={allProducts}
         onSelectRelated={openDetail}
         onViewCart={() => navigation.navigate('Cart')}
@@ -1161,45 +1227,12 @@ const card = StyleSheet.create({
     fontSize: 10,
     textDecorationLine: 'line-through',
   },
-  addBtn: {
-    borderRadius: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-  },
-  addTxt: { fontSize: 11, fontWeight: '900', color: '#FFFFFF' },
   buyBtn: {
     borderRadius: 10,
     paddingHorizontal: 9,
     paddingVertical: 6,
   },
   buyTxt: { fontSize: 11, fontWeight: '900', color: '#0B1220' },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
-  stepBtn: {
-    width: 22,
-    height: 28,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  stepTxt: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
-  stepQty: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '900',
-    minWidth: 14,
-    textAlign: 'center',
-  },
-  notifyBtn: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-  },
-  notifyTxt: { fontSize: 9.5, fontWeight: '800' },
 });
 
 export default SearchScreen;

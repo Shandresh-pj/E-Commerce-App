@@ -413,7 +413,7 @@ const AddressScreen = () => {
         )}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`,
         {
           headers: {
-            'User-Agent': 'FutureBelieveECommerceApp/1.0',
+            'User-Agent': 'SVKMARTECommerceApp/1.0',
             'Accept-Language': 'en',
           },
           signal: controller?.signal,
@@ -692,7 +692,7 @@ const AddressScreen = () => {
           )}&limit=6&addressdetails=1&countrycodes=in`,
           {
             headers: {
-              'User-Agent': 'FutureBelieveECommerceApp/1.0',
+              'User-Agent': 'SVKMARTECommerceApp/1.0',
             },
           },
         );

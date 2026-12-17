@@ -14,6 +14,7 @@ import {
   emitCartUpdate,
   getData,
 } from '../../../shared/services/main-service';
+import { getLocalOrders } from '../../../shared/services/orderService';
 import { setAsyncData } from '../../../shared/utils/storage';
 import Toast from 'react-native-root-toast';
 import { useTheme } from '../../../shared/context/ThemeContext';
@@ -291,11 +292,39 @@ const MyOrdersScreen = ({ navigation }: any) => {
   const fetchMyOrders = useCallback(async (isPull = false) => {
     try {
       if (!isPull) setLoading(true);
-      const response = await getData('/orders');
-      if (response && response.status) {
-        const data = response.data?.data ?? response.data ?? [];
-        setMyOrders(Array.isArray(data) ? data : []);
-      }
+      const [localList, response] = await Promise.all([
+        getLocalOrders(),
+        getData('/orders').catch(() => null),
+      ]);
+      const remoteData = response?.status
+        ? response.data?.data ?? response.data ?? []
+        : [];
+      const remoteArr = Array.isArray(remoteData) ? remoteData : [];
+      const mappedLocal = localList.map(lo => ({
+        ...lo,
+        Id: lo.id,
+        OrderNumber: lo.orderNumber,
+        invoice_no: lo.invoice_no,
+        total_amount: lo.totalAmount,
+        created_at: lo.createdAt,
+        delivery_address: lo.address?.fullAddress,
+        orderItems: lo.items.map(it => ({
+          ProductId: it.id,
+          ProductName: it.name,
+          Quantity: it.quantity,
+          Price: it.price,
+          product: it,
+        })),
+      }));
+      const seenNums = new Set(mappedLocal.map(m => String(m.orderNumber)));
+      const merged = [
+        ...mappedLocal,
+        ...remoteArr.filter(
+          (r: any) =>
+            !seenNums.has(String(r.invoice_no || r.OrderNumber || r.id || '')),
+        ),
+      ];
+      setMyOrders(merged);
     } catch {
       if (__DEV__) {
         console.warn('MyOrders fetch failed');

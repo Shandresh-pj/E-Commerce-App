@@ -5,8 +5,12 @@ import { getAsyncData, setAsyncData } from '../utils/storage';
 import {
   buildImageGallery,
   buildImageUrl,
+  buildMediaUrl,
   collectRawImageInputs,
+  collectRawVideoInputs,
   getFallbackImage,
+  isFallbackImageUrl,
+  isVideoMediaUrl,
 } from '../utils/imageHelper';
 import { Alert } from 'react-native';
 import RootNavigation from '../../navigation/RootNavigation';
@@ -264,17 +268,108 @@ export const emitWishlistUpdate = (items: any[]) => {
   });
 };
 
+const collectPrimaryFlaggedInputs = (source: unknown): string[] => {
+  if (!source) return [];
+  if (typeof source === 'string') {
+    const trimmed = source.trim();
+    if (
+      (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
+      (trimmed.startsWith('{') && trimmed.endsWith('}'))
+    ) {
+      try {
+        return collectPrimaryFlaggedInputs(JSON.parse(trimmed));
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
+  if (Array.isArray(source)) {
+    const out: string[] = [];
+    for (const entry of source) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const rec = entry as Record<string, unknown>;
+        const flag =
+          rec.is_primary ??
+          rec.isPrimary ??
+          rec.IsPrimary ??
+          rec.primary ??
+          rec.is_main ??
+          rec.isMain ??
+          rec.IsMain ??
+          rec.is_cover ??
+          rec.isCover ??
+          rec.is_default ??
+          rec.isDefault;
+        const role = String(rec.type ?? rec.imageType ?? rec.role ?? '').toLowerCase();
+        if (
+          flag === true ||
+          flag === 1 ||
+          String(flag).toLowerCase() === 'true' ||
+          String(flag) === '1' ||
+          role === 'primary' ||
+          role === 'main' ||
+          role === 'cover'
+        ) {
+          out.push(...collectRawImageInputs(rec));
+        }
+      }
+    }
+    return out;
+  }
+  return [];
+};
+
 export const extractRawImageList = (item: any): string[] => {
   if (!item || typeof item !== 'object') return [];
-  const rawSources: unknown[] = [
+  const explicitPrimarySources: unknown[] = [
+    item.primary_image,
+    item.primaryImage,
+    item.PrimaryImage,
+    item.main_image,
+    item.mainImage,
+    item.MainImage,
+    item.featured_image,
+    item.featuredImage,
+    item.FeaturedImage,
+    item.cover_image,
+    item.coverImage,
+    item.CoverImage,
+    item.default_image,
+    item.defaultImage,
+  ];
+  const galleryArraySources: unknown[] = [
+    item.images,
+    item.Images,
+    item.ProductImages,
+    item.productImages,
+    item.product_images,
+    item.gallery,
+    item.gallery_images,
+    item.galleryImages,
+    item.GalleryImages,
+    item.imageGallery,
+    item.image_gallery,
+    item.multi_images,
+    item.other_images,
+    item.additional_images,
+    item.extra_images,
+    item.media,
+    item.photos,
+  ];
+  const primaryImageSources: unknown[] = [
     item.image,
     item.imageUrl,
     item.image_url,
     item.ImagePath,
+    item.imagePath,
+    item.image_path,
     item.Image,
     item.ImageName,
+    item.imageName,
     item.product_image,
     item.productImage,
+    item.ProductImage,
     item.category_image,
     item.categoryImage,
     item.thumbnail,
@@ -286,16 +381,11 @@ export const extractRawImageList = (item: any): string[] => {
     item.icon,
     item.banner,
     item.cover,
-    item.ProductImage,
-    item.images,
-    item.ProductImages,
-    item.productImages,
-    item.imageGallery,
-    item.multi_images,
-    item.gallery,
-    item.media,
-    item.product_images,
-    item.photos,
+  ];
+  const rawSources: unknown[] = [
+    ...explicitPrimarySources,
+    ...primaryImageSources,
+    ...galleryArraySources,
   ];
   const variantList = Array.isArray(item.variants)
     ? item.variants
@@ -305,6 +395,8 @@ export const extractRawImageList = (item: any): string[] => {
   for (const variant of variantList) {
     if (variant && typeof variant === 'object') {
       rawSources.push(
+        variant.primary_image,
+        variant.primaryImage,
         variant.image,
         variant.imageUrl,
         variant.image_url,
@@ -321,11 +413,27 @@ export const extractRawImageList = (item: any): string[] => {
     rawSources.push(...extractRawImageList(item.Product));
   }
 
-  const collected: string[] = [];
+  // Prioritize explicit primary-flagged items inside gallery arrays before generic fallback fields
+  const explicitFlaggedPrimary: string[] = [];
+  for (const source of galleryArraySources) {
+    explicitFlaggedPrimary.push(...collectPrimaryFlaggedInputs(source));
+  }
+  const explicitNamedPrimary: string[] = [];
+  for (const source of explicitPrimarySources) {
+    explicitNamedPrimary.push(...collectRawImageInputs(source));
+  }
+
+  const collected: string[] = [
+    ...explicitNamedPrimary,
+    ...explicitFlaggedPrimary,
+  ];
   for (const source of rawSources) {
     collected.push(...collectRawImageInputs(source));
   }
-  return Array.from(new Set(collected));
+
+  const deduped = Array.from(new Set(collected));
+  const nonFallback = deduped.filter(tok => !isFallbackImageUrl(tok));
+  return nonFallback.length > 0 ? nonFallback : deduped;
 };
 
 export const extractImageGallery = (
@@ -348,6 +456,71 @@ export const extractImageGallery = (
 export const extractRawImage = (item: any): string => {
   const list = extractRawImageList(item);
   return list.length > 0 ? list[0] : '';
+};
+
+export const extractVideoList = (item: any): string[] => {
+  if (!item || typeof item !== 'object') return [];
+  const rawSources: unknown[] = [
+    item.video,
+    item.Video,
+    item.videoUrl,
+    item.video_url,
+    item.VideoUrl,
+    item.product_video,
+    item.productVideo,
+    item.ProductVideo,
+    item.promo_video,
+    item.promoVideo,
+    item.videos,
+    item.Videos,
+    item.product_videos,
+    item.productVideos,
+    item.ProductVideos,
+    item.media_videos,
+  ];
+
+  // Also scan generic media arrays / images arrays for video extensions or video MIME entries
+  const mediaArrays = [item.media, item.Media, item.images, item.Images];
+  for (const arr of mediaArrays) {
+    if (Array.isArray(arr)) {
+      for (const entry of arr) {
+        if (typeof entry === 'string' && isVideoMediaUrl(entry)) {
+          rawSources.push(entry);
+        } else if (entry && typeof entry === 'object') {
+          const rec = entry as Record<string, unknown>;
+          const mime = String(
+            rec.type ?? rec.mediaType ?? rec.mimeType ?? rec.mime_type ?? '',
+          ).toLowerCase();
+          if (
+            mime.includes('video') ||
+            isVideoMediaUrl(
+              rec.url ?? rec.uri ?? rec.path ?? rec.video_url ?? rec.videoUrl,
+            )
+          ) {
+            rawSources.push(entry);
+          }
+        }
+      }
+    }
+  }
+
+  if (item.product) {
+    rawSources.push(...extractVideoList(item.product));
+  }
+  if (item.Product) {
+    rawSources.push(...extractVideoList(item.Product));
+  }
+
+  const collected: string[] = [];
+  for (const src of rawSources) {
+    for (const rawTok of collectRawVideoInputs(src)) {
+      const resolved = buildMediaUrl(rawTok);
+      if (resolved) {
+        collected.push(resolved);
+      }
+    }
+  }
+  return Array.from(new Set(collected));
 };
 
 const sleepMs = (ms: number) =>
@@ -408,7 +581,7 @@ const normalizeCategoryItem = (c: any) => {
   };
 };
 
-const normalizeProductItem = (p: any) => {
+export const normalizeProductItem = (p: any) => {
   const id = p.id ?? p.Id ?? p._id ?? p.product_id ?? p.ProductId;
   const name = p.name ?? p.Name ?? p.title ?? p.product_name ?? 'Product';
   const categoryName =
@@ -421,8 +594,25 @@ const normalizeProductItem = (p: any) => {
   const categoryIdVal =
     p.category_id ?? p.CategoryId ?? p.Category?.id ?? p.Category?.Id ?? null;
   const resolvedGallery = extractImageGallery(p, 'product');
+  const resolvedVideos = extractVideoList(p);
   const resolvedImg =
     resolvedGallery[0] || getFallbackImage(name, 'product', categoryName);
+
+  const rawPrice = parseFloat(p.price ?? p.Price ?? p.regular_price ?? 0) || 0;
+  const variantList = Array.isArray(p.variants)
+    ? p.variants
+    : Array.isArray(p.Variants)
+    ? p.Variants
+    : [];
+  let effectivePrice = rawPrice;
+  if (effectivePrice <= 0 && variantList.length > 0) {
+    const varPrices = variantList
+      .map((v: any) => parseFloat(String(v?.Price ?? v?.price ?? '0')))
+      .filter((v: number) => Number.isFinite(v) && v > 0);
+    if (varPrices.length > 0) {
+      effectivePrice = Math.min(...varPrices);
+    }
+  }
 
   return {
     ...p,
@@ -430,18 +620,19 @@ const normalizeProductItem = (p: any) => {
     name,
     category: categoryName,
     category_id: categoryIdVal,
-    price: parseFloat(p.price ?? p.Price ?? p.regular_price ?? 0) || 0,
+    price: effectivePrice,
     compare_at_price:
       parseFloat(
         p.compare_at_price ??
           p.mrp ??
           p.Mrp ??
           p.originalPrice ??
-          p.price ??
-          0,
-      ) || 0,
+          effectivePrice,
+      ) || effectivePrice,
     image: resolvedImg,
     images: resolvedGallery.length > 0 ? resolvedGallery : [resolvedImg],
+    video: resolvedVideos[0] ?? p.video ?? null,
+    videos: resolvedVideos,
   };
 };
 
@@ -518,9 +709,10 @@ export const updateMyProfile = async (
 export const fetchWishlist = async (): Promise<any[]> => {
   try {
     const response: any = await getData('/wishlist');
+    const status = Number(response?.status ?? 0);
     if (
       response &&
-      (response.status === 200 || response.data?.success || response.data)
+      ((status >= 200 && status < 300) || response.data?.success === true)
     ) {
       const raw = response.data?.data ?? response.data ?? [];
       if (Array.isArray(raw)) {
@@ -565,26 +757,21 @@ export const addToWishlist = async (
   productObj?: any,
 ): Promise<boolean> => {
   try {
-    await postData(`/wishlist/${productId}`, { product_id: productId });
-  } catch {
-    try {
-      await postData('/wishlist', { product_id: productId });
-    } catch {
-      if (__DEV__) {
-        console.warn('addToWishlist API error');
-      }
-    }
-  }
-
-  try {
-    const currentWishlist: any[] = (await getAsyncData('wishlist')) || [];
+    const rawWishlist = await getAsyncData('wishlist');
+    const currentWishlist: any[] = Array.isArray(rawWishlist) ? rawWishlist : [];
     const targetId = Number(productId);
     const exists = currentWishlist.some(
       (w: any) => Number(w.product_id ?? w.ProductId ?? w.id) === targetId,
     );
     if (!exists) {
       const nameStr = productObj?.name ?? productObj?.title ?? 'Product';
+      const catStr = productObj?.category ?? productObj?.category_name ?? '';
+      const gallery = productObj
+        ? extractImageGallery(productObj, 'product')
+        : [];
       const rawImg = extractRawImage(productObj);
+      const primaryImg =
+        gallery[0] || buildImageUrl(rawImg, nameStr, 'product', catStr);
       const updated = [
         ...currentWishlist,
         {
@@ -592,8 +779,10 @@ export const addToWishlist = async (
           product_id: targetId,
           name: nameStr,
           title: nameStr,
+          category: catStr,
           price: parseFloat(productObj?.price ?? 0) || 0,
-          image: buildImageUrl(rawImg, nameStr, 'product'),
+          image: primaryImg,
+          images: gallery.length > 0 ? gallery : [primaryImg],
         },
       ];
       await setAsyncData('wishlist', updated);
@@ -605,6 +794,23 @@ export const addToWishlist = async (
     }
   }
 
+  try {
+    const res = await postData(`/wishlist/${productId}`, {
+      product_id: productId,
+    });
+    if (!res || Number(res.status ?? 0) >= 400) {
+      await postData('/wishlist', { product_id: productId });
+    }
+  } catch {
+    try {
+      await postData('/wishlist', { product_id: productId });
+    } catch {
+      if (__DEV__) {
+        console.warn('addToWishlist API error');
+      }
+    }
+  }
+
   return true;
 };
 
@@ -612,15 +818,8 @@ export const removeFromWishlist = async (
   productId: number,
 ): Promise<boolean> => {
   try {
-    await deleteData(`/wishlist/${productId}`);
-  } catch {
-    if (__DEV__) {
-      console.warn('removeFromWishlist error');
-    }
-  }
-
-  try {
-    const currentWishlist: any[] = (await getAsyncData('wishlist')) || [];
+    const rawWishlist = await getAsyncData('wishlist');
+    const currentWishlist: any[] = Array.isArray(rawWishlist) ? rawWishlist : [];
     const targetId = Number(productId);
     const updated = currentWishlist.filter(
       (w: any) => Number(w.product_id ?? w.ProductId ?? w.id) !== targetId,
@@ -633,6 +832,14 @@ export const removeFromWishlist = async (
     }
   }
 
+  try {
+    await deleteData(`/wishlist/${productId}`);
+  } catch {
+    if (__DEV__) {
+      console.warn('removeFromWishlist error');
+    }
+  }
+
   return true;
 };
 
@@ -641,7 +848,11 @@ export const checkWishlistStatus = async (
 ): Promise<boolean> => {
   try {
     const response: any = await getData(`/wishlist/check/${productId}`);
-    if (response && (response.status === 200 || response.data?.success)) {
+    const status = Number(response?.status ?? 0);
+    if (
+      response &&
+      ((status >= 200 && status < 300) || response.data?.success === true)
+    ) {
       return Boolean(
         response.data?.inWishlist ?? response.data?.status ?? true,
       );
@@ -652,7 +863,8 @@ export const checkWishlistStatus = async (
     }
   }
 
-  const localWishlist: any[] = (await getAsyncData('wishlist')) || [];
+  const rawWishlist = await getAsyncData('wishlist');
+  const localWishlist: any[] = Array.isArray(rawWishlist) ? rawWishlist : [];
   const targetId = Number(productId);
   return localWishlist.some(
     (w: any) => Number(w.product_id ?? w.ProductId ?? w.id) === targetId,
@@ -682,15 +894,27 @@ export const toggleWishlist = async (
 /*                                CART APIS                                   */
 /* -------------------------------------------------------------------------- */
 
+let hasUnsyncedLocalCart = false;
+
 export const fetchApiCart = async (): Promise<any[]> => {
   try {
     const response: any = await getData('/cart');
+    const status = Number(response?.status ?? 0);
     if (
       response &&
-      (response.status === 200 || response.data?.success || response.data)
+      ((status >= 200 && status < 300) || response.data?.success === true)
     ) {
       const raw = response.data?.data ?? response.data ?? [];
       if (Array.isArray(raw)) {
+        const localBefore = await getAsyncData('cart');
+        if (
+          raw.length === 0 &&
+          hasUnsyncedLocalCart &&
+          Array.isArray(localBefore) &&
+          localBefore.length > 0
+        ) {
+          return localBefore;
+        }
         const normalized = raw.map((item: any) => {
           const product = item.product ?? item.Product ?? item;
           const prodId = Number(
@@ -717,6 +941,7 @@ export const fetchApiCart = async (): Promise<any[]> => {
             product_id: prodId,
             title: nameStr,
             name: nameStr,
+            category: catStr,
             price: parseFloat(product.price ?? item.price ?? 0) || 0,
             quantity: Number(item.quantity ?? item.Quantity ?? 1),
             image:
@@ -724,6 +949,7 @@ export const fetchApiCart = async (): Promise<any[]> => {
             images: gallery,
           };
         });
+        hasUnsyncedLocalCart = false;
         await setAsyncData('cart', normalized);
         emitCartUpdate(normalized);
         return normalized;
@@ -744,15 +970,8 @@ export const addToApiCart = async (
   productObj?: any,
 ): Promise<boolean> => {
   try {
-    await postData('/cart/add', { product_id: productId, quantity });
-  } catch {
-    if (__DEV__) {
-      console.warn('addToApiCart API error');
-    }
-  }
-
-  try {
-    const currentCart: any[] = (await getAsyncData('cart')) || [];
+    const rawStored = await getAsyncData('cart');
+    const currentCart: any[] = Array.isArray(rawStored) ? rawStored : [];
     const targetProdId = Number(productId);
     const index = currentCart.findIndex((item: any) => {
       const pId = Number(
@@ -765,10 +984,10 @@ export const addToApiCart = async (
       return pId === targetProdId;
     });
 
-    let updatedCart = [...currentCart];
+    const updatedCart = [...currentCart];
 
     if (index > -1) {
-      const newQty = (updatedCart[index].quantity || 1) + quantity;
+      const newQty = (Number(updatedCart[index].quantity) || 1) + quantity;
       if (newQty <= 0) {
         updatedCart.splice(index, 1);
       } else {
@@ -779,7 +998,13 @@ export const addToApiCart = async (
       }
     } else if (quantity > 0) {
       const nameStr = productObj?.name ?? productObj?.title ?? 'Product';
+      const catStr = productObj?.category ?? productObj?.category_name ?? '';
+      const gallery = productObj
+        ? extractImageGallery(productObj, 'product')
+        : [];
       const rawImg = extractRawImage(productObj);
+      const primaryImg =
+        gallery[0] || buildImageUrl(rawImg, nameStr, 'product', catStr);
       updatedCart.push({
         id: targetProdId,
         product_id: targetProdId,
@@ -787,7 +1012,9 @@ export const addToApiCart = async (
         price: parseFloat(productObj?.price ?? 0) || 0,
         title: nameStr,
         name: nameStr,
-        image: buildImageUrl(rawImg, nameStr, 'product'),
+        category: catStr,
+        image: primaryImg,
+        images: gallery.length > 0 ? gallery : [primaryImg],
       });
     }
     await setAsyncData('cart', updatedCart);
@@ -798,23 +1025,33 @@ export const addToApiCart = async (
     }
   }
 
+  try {
+    const res = await postData('/cart/add', { product_id: productId, quantity });
+    const status = Number(res?.status ?? 0);
+    if (res && status >= 200 && status < 300) {
+      hasUnsyncedLocalCart = false;
+    } else {
+      hasUnsyncedLocalCart = true;
+    }
+  } catch {
+    hasUnsyncedLocalCart = true;
+    if (__DEV__) {
+      console.warn('addToApiCart API error');
+    }
+  }
+
   return true;
 };
 
 export const removeFromApiCart = async (
   productIdOrCartItemId: number,
+  productId?: number,
 ): Promise<boolean> => {
   try {
-    await deleteData(`/cart/${productIdOrCartItemId}`);
-  } catch {
-    if (__DEV__) {
-      console.warn('removeFromApiCart error');
-    }
-  }
-
-  try {
-    const currentCart: any[] = (await getAsyncData('cart')) || [];
+    const rawStored = await getAsyncData('cart');
+    const currentCart: any[] = Array.isArray(rawStored) ? rawStored : [];
     const targetId = Number(productIdOrCartItemId);
+    const targetProductId = productId != null ? Number(productId) : null;
     const updatedCart = currentCart.filter((item: any) => {
       const pId = Number(
         item.product_id ??
@@ -823,6 +1060,9 @@ export const removeFromApiCart = async (
           item.Product?.id ??
           item.id,
       );
+      if (targetProductId != null) {
+        return pId !== targetProductId;
+      }
       const cId = Number(item.cartItemId ?? item.id);
       return pId !== targetId && cId !== targetId;
     });
@@ -831,6 +1071,21 @@ export const removeFromApiCart = async (
   } catch {
     if (__DEV__) {
       console.warn('removeFromApiCart local sync error');
+    }
+  }
+
+  try {
+    const res = await deleteData(`/cart/${productIdOrCartItemId}`);
+    const status = Number(res?.status ?? 0);
+    if (res && status >= 200 && status < 300) {
+      hasUnsyncedLocalCart = false;
+    } else {
+      hasUnsyncedLocalCart = true;
+    }
+  } catch {
+    hasUnsyncedLocalCart = true;
+    if (__DEV__) {
+      console.warn('removeFromApiCart error');
     }
   }
 
@@ -1056,8 +1311,18 @@ export const fetchProductDetail = async (id: number): Promise<any | null> => {
   try {
     const response = await fetchCatalogWithFallback(`/products/${id}`);
     if (response) {
-      const data = response.data?.data ?? response.data ?? null;
-      if (data && data.ProductId != null && data.name == null) {
+      const rawPayload = response.data?.data ?? response.data ?? null;
+      let data = Array.isArray(rawPayload) ? rawPayload[0] ?? null : rawPayload;
+      if (data && data.product && typeof data.product === 'object') {
+        data = {
+          ...data,
+          ...data.product,
+          images: data.images ?? data.product.images,
+          gallery: data.gallery ?? data.product.gallery,
+          ProductImages: data.ProductImages ?? data.product.ProductImages,
+        };
+      }
+      if (data && data.ProductId != null && data.name == null && data.Name == null) {
         return fetchProductDetail(data.ProductId);
       }
       return data && isProductItem(data) ? normalizeProductItem(data) : data;

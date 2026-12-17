@@ -25,6 +25,7 @@ import {
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
 import { MovingBackground } from '../../elements/MovingBackground';
 import {
+  extractImageGallery,
   fetchApiCart,
   addToApiCart,
   removeFromApiCart,
@@ -108,7 +109,7 @@ export const CartScreen = ({ navigation }: any) => {
         item => Number(item.id ?? item.product_id) === prodId,
       );
       if (existing && existing.quantity <= 1) {
-        await removeFromApiCart(prodId);
+        await removeFromApiCart(existing.cartItemId ?? prodId, prodId);
       } else {
         await addToApiCart(prodId, -1);
       }
@@ -259,7 +260,8 @@ export const CartScreen = ({ navigation }: any) => {
               const isErr = imageErrorMap[item.id];
               const resolvedImage = isErr
                 ? getFallbackImage(nameStr, 'product', item.category)
-                : buildImageUrl(
+                : extractImageGallery(item, 'product')[0] ||
+                  buildImageUrl(
                     item.image || (Array.isArray(item.images) ? item.images[0] : ''),
                     nameStr,
                     'product',
@@ -514,7 +516,15 @@ export const CartScreen = ({ navigation }: any) => {
                   ₹{total.toFixed(2)}
                 </Text>
               </View>
-              <ScalePressable onPress={() => navigation.navigate('PlaceOrder')}>
+              <ScalePressable
+                onPress={() =>
+                  navigation.navigate('PlaceOrder', {
+                    appliedCouponCode,
+                    discountPercent: appliedDiscount,
+                    discountAmount,
+                  })
+                }
+              >
                 <LinearGradient
                   colors={tokens.gradients.gold}
                   start={{ x: 0, y: 0 }}

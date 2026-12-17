@@ -4,6 +4,7 @@ import {
   Image,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -583,7 +584,11 @@ export const HomeHeroBanner: React.FC<HomeHeroBannerProps> = ({
       </View>
 
       {/* Sculpted 3D Icon + Campaign Selector Tabs */}
-      <View style={styles.pillsRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.pillsRow}
+      >
         {campaigns.map((camp, idx) => {
           const active = idx === activeIndex;
           return (
@@ -628,7 +633,7 @@ export const HomeHeroBanner: React.FC<HomeHeroBannerProps> = ({
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       {/* 3D Parallax Carousel */}
       <AnimatedCarousel
@@ -705,9 +710,11 @@ const styles = StyleSheet.create({
   },
   pillsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 7,
-    marginBottom: 11,
+    paddingTop: 4,
+    paddingBottom: 11,
+    paddingRight: 4,
   },
   dropPill: {
     flexDirection: 'row',
