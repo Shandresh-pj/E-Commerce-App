@@ -517,6 +517,19 @@ export const CartScreen = ({ navigation }: any) => {
                       >
                         {nameStr}
                       </Text>
+                      {item.variantLabel ? (
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: '600',
+                            color: tokens.content.secondary,
+                            marginBottom: 2,
+                          }}
+                        >
+                          {item.variantLabel}
+                        </Text>
+                      ) : null}
                       <Text
                         style={[
                           styles.itemPrice,

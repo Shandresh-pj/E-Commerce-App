@@ -5,9 +5,17 @@ import { getAsyncData, setAsyncData } from '../utils/storage';
 import {
   buildImageGallery,
   buildImageUrl,
+  buildVideoGallery,
   collectRawImageInputs,
+  collectRawVideoInputs,
   getFallbackImage,
+  getUniqueProductImages,
+  isVideoUrl,
 } from '../utils/imageHelper';
+import {
+  resolveProductPricing,
+  resolveProductStock,
+} from '../utils/productUtils';
 import { Alert } from 'react-native';
 import RootNavigation from '../../navigation/RootNavigation';
 import authService from './auth.service';
@@ -437,10 +445,112 @@ export const extractRawImageList = (item: any): string[] => {
 
   const collected: string[] = [];
   for (const source of rawSources) {
-    collected.push(...collectRawImageInputs(source));
+    collected.push(
+      ...collectRawImageInputs(source).filter(raw => !isVideoUrl(raw)),
+    );
   }
   return Array.from(new Set(collected));
 };
+
+const extractMediaVideoInputs = (source: unknown): string[] => {
+  if (!source) return [];
+  if (typeof source === 'string') {
+    return collectRawVideoInputs(source).filter(isVideoUrl);
+  }
+  if (Array.isArray(source)) {
+    const out: string[] = [];
+    for (const entry of source) {
+      out.push(...extractMediaVideoInputs(entry));
+    }
+    return out;
+  }
+  if (typeof source === 'object') {
+    const obj = source as Record<string, unknown>;
+    const kind = String(
+      obj.type ?? obj.kind ?? obj.mediaType ?? obj.media_type ?? '',
+    )
+      .trim()
+      .toLowerCase();
+    const mime = String(obj.mimeType ?? obj.mimetype ?? obj.contentType ?? '')
+      .trim()
+      .toLowerCase();
+    const rawCandidates = collectRawVideoInputs(obj);
+    if (kind === 'video' || mime.startsWith('video/')) {
+      return rawCandidates;
+    }
+    return rawCandidates.filter(isVideoUrl);
+  }
+  return [];
+};
+
+export const extractRawVideoList = (item: any): string[] => {
+  if (!item || typeof item !== 'object') return [];
+  const directVideoSources: unknown[] = [
+    item.video,
+    item.Video,
+    item.videoUrl,
+    item.video_url,
+    item.VideoPath,
+    item.videoPath,
+    item.product_video,
+    item.productVideo,
+    item.videos,
+    item.product_videos,
+    item.productVideos,
+  ];
+  const mixedMediaSources: unknown[] = [
+    item.media,
+    item.images,
+    item.ProductImages,
+    item.productImages,
+    item.imageGallery,
+    item.multi_images,
+    item.gallery,
+    item.product_images,
+  ];
+
+  const collected: string[] = [];
+  for (const source of directVideoSources) {
+    collected.push(...collectRawVideoInputs(source));
+  }
+  for (const source of mixedMediaSources) {
+    collected.push(...extractMediaVideoInputs(source));
+  }
+
+  const variantList = Array.isArray(item.variants)
+    ? item.variants
+    : Array.isArray(item.Variants)
+    ? item.Variants
+    : [];
+  for (const variant of variantList) {
+    if (variant && typeof variant === 'object') {
+      collected.push(
+        ...collectRawVideoInputs(
+          variant.video ?? variant.videoUrl ?? variant.video_url ?? variant.VideoPath,
+        ),
+      );
+    }
+  }
+  if (item.product) {
+    collected.push(...extractRawVideoList(item.product));
+  }
+  if (item.Product) {
+    collected.push(...extractRawVideoList(item.Product));
+  }
+
+  return Array.from(new Set(collected));
+};
+
+export const extractVideoList = (item: any): string[] =>
+  buildVideoGallery(extractRawVideoList(item));
+
+export const extractPrimaryVideo = (item: any): string | null => {
+  const videos = extractVideoList(item);
+  return videos.length > 0 ? videos[0] : null;
+};
+
+export const extractUniqueProductImages = (item: any): string[] =>
+  getUniqueProductImages(item);
 
 export const extractImageGallery = (
   item: any,
@@ -481,30 +591,63 @@ const isValidCatalogResponse = (res: any): boolean => {
   return res.data !== undefined;
 };
 
-const fetchCatalogWithFallback = async (url: string): Promise<any | null> => {
+const fetchCatalogWithFallback = async (
+  url: string,
+): Promise<{ response: any | null; error?: string; status?: number }> => {
+  let lastStatus = 0;
+  let lastError = 'Unable to connect to store server.';
+
   for (let attempt = 0; attempt < 2; attempt++) {
     let res = await getPublicData(url);
-    if (isValidCatalogResponse(res)) return res;
+    if (isValidCatalogResponse(res)) {
+      if (res?.data && res.data.success === false) {
+        return {
+          response: null,
+          status: Number(res.status ?? 400),
+          error: res.data?.message || 'Catalog request was rejected.',
+        };
+      }
+      return { response: res };
+    }
 
     // Fallback to authenticated request on 401/403 or network/server error
     const status = Number(res?.status ?? 0);
     if (!res || status === 401 || status === 403 || status >= 500 || status === 0) {
       const authRes = await getData(url);
-      if (isValidCatalogResponse(authRes)) return authRes;
+      if (isValidCatalogResponse(authRes)) {
+        if (authRes?.data && authRes.data.success === false) {
+          return {
+            response: null,
+            status: Number(authRes.status ?? 400),
+            error: authRes.data?.message || 'Catalog request was rejected.',
+          };
+        }
+        return { response: authRes };
+      }
       res = authRes || res;
     }
 
-    const latestStatus = Number(res?.status ?? 0);
+    lastStatus = Number(res?.status ?? 0);
+    if (lastStatus === 401 || lastStatus === 403) {
+      lastError = 'Authentication required to view products.';
+    } else if (lastStatus >= 500) {
+      lastError = 'Server is temporarily unavailable. Please try again.';
+    } else if (lastStatus === 408 || lastStatus === 0) {
+      lastError = 'Network timeout or offline. Check your connection.';
+    } else if (res?.data?.message) {
+      lastError = String(res.data.message);
+    }
+
     const isTransient =
       !res ||
-      latestStatus === 0 ||
-      latestStatus === 408 ||
-      latestStatus === 429 ||
-      latestStatus >= 500;
+      lastStatus === 0 ||
+      lastStatus === 408 ||
+      lastStatus === 429 ||
+      lastStatus >= 500;
     if (!isTransient || attempt === 1) break;
     await sleepMs(250 * (attempt + 1));
   }
-  return null;
+  return { response: null, status: lastStatus, error: lastError };
 };
 
 const normalizeCategoryItem = (c: any) => {
@@ -537,6 +680,9 @@ const normalizeProductItem = (p: any) => {
   const resolvedGallery = extractImageGallery(p, 'product');
   const resolvedImg =
     resolvedGallery[0] || getFallbackImage(name, 'product', categoryName);
+  const resolvedVideos = extractVideoList(p);
+  const resolvedVideo = resolvedVideos[0] ?? null;
+  const pricing = resolveProductPricing(p);
 
   return {
     ...p,
@@ -544,22 +690,12 @@ const normalizeProductItem = (p: any) => {
     name,
     category: categoryName,
     category_id: categoryIdVal,
-    price:
-      parseFloat(
-        p.retail_price ?? p.price ?? p.selling_price ?? p.Price ?? p.regular_price ?? 0,
-      ) || 0,
-    compare_at_price:
-      parseFloat(
-        p.compare_at_price ??
-          p.mrp ??
-          p.Mrp ??
-          p.originalPrice ??
-          p.retail_price ??
-          p.price ??
-          0,
-      ) || 0,
+    price: pricing.sellingPrice,
+    compare_at_price: pricing.originalPrice ?? 0,
     image: resolvedImg,
     images: resolvedGallery.length > 0 ? resolvedGallery : [resolvedImg],
+    video: resolvedVideo,
+    videos: resolvedVideos,
   };
 };
 
@@ -946,17 +1082,33 @@ const normalizeCartEntry = (item: any) => {
   const catStr =
     product.category ?? product.category_name ?? item.category ?? '';
   const gallery = extractImageGallery(product, 'product');
+  const variant = item.variant ?? item.Variant ?? null;
+  const pricing = resolveProductPricing(product, variant);
+  const resolvedPrice =
+    pricing.sellingPrice > 0
+      ? pricing.sellingPrice
+      : parseFloat(String(item.price ?? '0')) || 0;
+  const variantId =
+    item.variant_id ?? item.VariantId ?? variant?.Id ?? variant?.id ?? null;
+  const variantAttr = variant?.ProductAttribute?.Name;
+  const variantVal = variant?.ProductAttributeValue?.Name;
+  const variantLabel =
+    item.variantLabel ??
+    (variantAttr && variantVal
+      ? `${variantAttr}: ${variantVal}`
+      : variantVal || variant?.Barcode || undefined);
+
   return {
     ...item,
     cartItemId: item.cartItemId ?? item.id ?? item.Id,
     id: prodId,
     product_id: prodId,
+    variant_id: variantId,
+    variantId,
+    variantLabel,
     title: nameStr,
     name: nameStr,
-    price:
-      parseFloat(
-        product.retail_price ?? product.price ?? product.selling_price ?? item.price ?? 0,
-      ) || 0,
+    price: resolvedPrice,
     quantity: Number(item.quantity ?? item.Quantity ?? 1),
     image: gallery[0] || buildImageUrl(rawImg, nameStr, 'product', catStr),
     images: gallery,
@@ -997,9 +1149,16 @@ export const addToApiCart = async (
   productId: number,
   quantity: number = 1,
   productObj?: any,
+  variantObj?: any,
 ): Promise<boolean> => {
   lastCartError = null;
   const targetProdId = Number(productId);
+  const resolvedVariantId =
+    variantObj?.Id ??
+    variantObj?.id ??
+    productObj?.variant_id ??
+    productObj?.variantId ??
+    null;
   const prevCart = await getSafeArrayCache(memorySwr.cart, 'cart');
   const index = prevCart.findIndex((item: any) => {
     const pId = Number(
@@ -1009,8 +1168,47 @@ export const addToApiCart = async (
         item.Product?.id ??
         item.id,
     );
-    return pId === targetProdId;
+    if (pId !== targetProdId) return false;
+    if (resolvedVariantId != null) {
+      const itemVarId = item.variant_id ?? item.variantId ?? item.VariantId ?? null;
+      return itemVarId == null || Number(itemVarId) === Number(resolvedVariantId);
+    }
+    return true;
   });
+
+  const hasExplicitStock =
+    (variantObj && (variantObj.Stock != null || variantObj.stock != null)) ||
+    (productObj &&
+      (productObj.stock_in_hand != null || productObj.stock != null));
+
+  if (quantity > 0 && hasExplicitStock) {
+    const stockInfo = resolveProductStock(productObj, variantObj);
+    const currentQty = index > -1 ? Number(prevCart[index]?.quantity || 0) : 0;
+    if (!stockInfo.canPurchase) {
+      lastCartError = {
+        status: 400,
+        message: 'This product is currently out of stock.',
+      };
+      return false;
+    }
+    if (currentQty + quantity > stockInfo.quantity) {
+      lastCartError = {
+        status: 400,
+        message: `Only ${stockInfo.formattedQty} available in stock.`,
+      };
+      return false;
+    }
+  }
+
+  const unitPrice = productObj
+    ? resolveProductPricing(productObj, variantObj).sellingPrice
+    : parseFloat(String(variantObj?.Price ?? 0)) || 0;
+  const variantAttr = variantObj?.ProductAttribute?.Name;
+  const variantVal = variantObj?.ProductAttributeValue?.Name;
+  const variantLabel =
+    variantAttr && variantVal
+      ? `${variantAttr}: ${variantVal}`
+      : variantVal || variantObj?.Barcode || undefined;
 
   const updatedCart = [...prevCart];
   if (index > -1) {
@@ -1021,6 +1219,11 @@ export const addToApiCart = async (
       updatedCart[index] = {
         ...updatedCart[index],
         quantity: newQty,
+        ...(unitPrice > 0 ? { price: unitPrice } : {}),
+        ...(resolvedVariantId != null
+          ? { variant_id: Number(resolvedVariantId), variantId: Number(resolvedVariantId) }
+          : {}),
+        ...(variantLabel ? { variantLabel } : {}),
       };
     }
   } else if (quantity > 0) {
@@ -1029,9 +1232,15 @@ export const addToApiCart = async (
     updatedCart.push({
       id: targetProdId,
       product_id: targetProdId,
+      ...(resolvedVariantId != null
+        ? { variant_id: Number(resolvedVariantId), variantId: Number(resolvedVariantId) }
+        : {}),
+      ...(variantLabel ? { variantLabel } : {}),
       quantity,
       price:
-        parseFloat(productObj?.retail_price ?? productObj?.price ?? 0) || 0,
+        unitPrice ||
+        parseFloat(productObj?.retail_price ?? productObj?.price ?? 0) ||
+        0,
       title: nameStr,
       name: nameStr,
       image: buildImageUrl(rawImg, nameStr, 'product'),
@@ -1042,7 +1251,11 @@ export const addToApiCart = async (
   await setAsyncData('cart', updatedCart);
   emitCartUpdate(updatedCart);
 
-  const res = await postData('/cart/add', { product_id: targetProdId, quantity });
+  const res = await postData('/cart/add', {
+    product_id: targetProdId,
+    quantity,
+    ...(resolvedVariantId != null ? { variant_id: Number(resolvedVariantId) } : {}),
+  });
   if (!res || res.status >= 400 || res.data?.success === false) {
     lastCartError = {
       status: res?.status ?? 0,
@@ -1133,7 +1346,7 @@ export const removeFromApiCart = async (
 export const fetchCategories = async (): Promise<any[]> => {
   return deduped('categories', async () => {
     try {
-      const response = await fetchCatalogWithFallback('/categories');
+      const { response } = await fetchCatalogWithFallback('/categories');
       if (response) {
         const body = response.data ?? {};
         const raw =
@@ -1187,13 +1400,16 @@ export const fetchAllProducts = async (
   currentPage: number;
   ok?: boolean;
   fromCache?: boolean;
+  error?: string;
 }> => {
   const swrKey = `${currentPage}:${pageSize}:${categoryId || 'all'}`;
   return deduped(`products:${swrKey}`, async () => {
+    let fetchError: string | undefined;
     try {
       let url = `/products?page=${currentPage}&limit=${pageSize}`;
       if (categoryId) url += `&category_id=${categoryId}`;
-      const response = await fetchCatalogWithFallback(url);
+      const { response, error } = await fetchCatalogWithFallback(url);
+      fetchError = error;
       if (response) {
         const body = response.data ?? {};
         let rawItems: any[] = [];
@@ -1236,6 +1452,7 @@ export const fetchAllProducts = async (
         return resultPayload;
       }
     } catch {
+      fetchError = 'Unable to load products right now.';
       if (__DEV__) {
         console.warn('fetchAllProducts error');
       }
@@ -1247,6 +1464,7 @@ export const fetchAllProducts = async (
         ...memCached,
         ok: false,
         fromCache: true,
+        error: fetchError,
       };
     }
 
@@ -1263,6 +1481,7 @@ export const fetchAllProducts = async (
             currentPage,
             ok: false,
             fromCache: true,
+            error: fetchError,
           };
           memorySwr.products.set(swrKey, payload);
           return payload;
@@ -1279,6 +1498,7 @@ export const fetchAllProducts = async (
       currentPage,
       ok: false,
       fromCache: false,
+      error: fetchError || 'Failed to load products.',
     };
   });
 };
@@ -1370,7 +1590,7 @@ export const fetchProductsByCategory = async (
 
 export const fetchProductDetail = async (id: number): Promise<any | null> => {
   try {
-    const response = await fetchCatalogWithFallback(`/products/${id}`);
+    const { response } = await fetchCatalogWithFallback(`/products/${id}`);
     if (response) {
       const data = response.data?.data ?? response.data ?? null;
       if (data && data.ProductId != null && data.name == null) {

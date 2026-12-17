@@ -18,6 +18,7 @@ import {
   buildImageGallery,
   getFallbackImage,
 } from '../../shared/utils/imageHelper';
+import { resolveProductStock } from '../../shared/utils/productUtils';
 import {
   addToApiCart,
   getLastCartError,
@@ -36,11 +37,17 @@ export interface ProductCardProps {
   price: number | string;
   originalPrice?: number | string;
   discount?: string;
-  rating?: number;
-  reviewCount?: number;
+  rating?: number | string | null;
+  reviewCount?: number | null;
   imageUrl?: string;
   images?: string[];
   category?: string;
+  stock?: number | null;
+  lowStockThreshold?: number | null;
+  criticalStockThreshold?: number | null;
+  unit?: string | null;
+  productType?: string;
+  variants?: any[];
   onPress?: () => void;
   onAddToCart?: () => void;
   onBuyNow?: () => void;
@@ -58,11 +65,17 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   price,
   originalPrice,
   discount,
-  rating = 4.8,
+  rating,
   reviewCount,
   imageUrl,
   images,
   category,
+  stock,
+  lowStockThreshold,
+  criticalStockThreshold,
+  unit,
+  productType,
+  variants,
   onPress,
   onAddToCart,
   onBuyNow,
@@ -158,6 +171,35 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
         ? originalPrice
         : parseFloat(String(originalPrice)) || 0
       : undefined;
+  const numericRating =
+    rating != null && rating !== '' ? parseFloat(String(rating)) : NaN;
+  const hasActualRating = Number.isFinite(numericRating) && numericRating > 0;
+  const hasExplicitStock =
+    stock != null || (Array.isArray(variants) && variants.length > 0);
+  const stockInfo = useMemo(
+    () =>
+      hasExplicitStock
+        ? resolveProductStock({
+            stock_in_hand: stock,
+            stock,
+            low_stock_threshold: lowStockThreshold,
+            critical_stock_threshold: criticalStockThreshold,
+            base_unit: unit,
+            product_type: productType,
+            variants,
+          })
+        : null,
+    [
+      hasExplicitStock,
+      stock,
+      lowStockThreshold,
+      criticalStockThreshold,
+      unit,
+      productType,
+      variants,
+    ],
+  );
+  const canPurchase = stockInfo ? stockInfo.canPurchase : true;
 
   // Subtle card press detent + luxury silk wishlist micro-animation (no rubbery bounce or Add blink)
   const cardPressScale = useSharedValue(1);
@@ -272,6 +314,19 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   };
 
   const handleAddPress = async () => {
+    if (!canPurchase) {
+      Toast.show('This product is currently out of stock.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    if (stockInfo && displayQty >= stockInfo.quantity) {
+      Toast.show(`Only ${stockInfo.formattedQty} available in stock.`, {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+
     const access = await authorizeClientFlow('Cart', 'CREATE', {
       requireAuth: false,
     });
@@ -299,6 +354,8 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
           category,
           image: resolvedImage,
           images: galleryUrls,
+          ...(stock != null ? { stock_in_hand: stock, stock } : {}),
+          ...(unit ? { base_unit: unit } : {}),
         });
         if (!addedOk && isMountedRef.current) {
           setLocalQty(cartQuantity);
@@ -375,6 +432,12 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   };
 
   const handleBuyPress = async () => {
+    if (!canPurchase) {
+      Toast.show('This product is currently out of stock.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     const cartAccess = await authorizeClientFlow('Cart', 'CREATE', {
       requireAuth: false,
     });
@@ -653,19 +716,21 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
               <View />
             )}
 
-            <View style={styles.inlineRating}>
-              <SvkIcon name="star" size={10} color={tokens.brand.gold} />
-              <Text style={[styles.ratingText, { color: tokens.content.gold }]}>
-                {rating}
-              </Text>
-              {reviewCount != null && reviewCount > 0 ? (
-                <Text
-                  style={[styles.reviewCount, { color: tokens.content.tertiary }]}
-                >
-                  ({reviewCount})
+            {hasActualRating ? (
+              <View style={styles.inlineRating}>
+                <SvkIcon name="star" size={10} color={tokens.brand.gold} />
+                <Text style={[styles.ratingText, { color: tokens.content.gold }]}>
+                  {numericRating.toFixed(1)}
                 </Text>
-              ) : null}
-            </View>
+                {reviewCount != null && reviewCount > 0 ? (
+                  <Text
+                    style={[styles.reviewCount, { color: tokens.content.tertiary }]}
+                  >
+                    ({reviewCount})
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
           </View>
 
           <Text
@@ -706,9 +771,53 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
               </Text>
             ) : null}
           </View>
+          {stockInfo ? (
+            <View style={styles.stockLine}>
+              <View
+                style={[
+                  styles.stockDot,
+                  {
+                    backgroundColor:
+                      stockInfo.status === 'out_of_stock'
+                        ? '#EF4444'
+                        : stockInfo.status === 'critical_stock'
+                        ? '#F97316'
+                        : stockInfo.status === 'low_stock'
+                        ? '#F59E0B'
+                        : '#10B981',
+                  },
+                ]}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.stockLabel,
+                  {
+                    color:
+                      stockInfo.status === 'out_of_stock'
+                        ? '#EF4444'
+                        : stockInfo.status === 'critical_stock'
+                        ? '#EA580C'
+                        : stockInfo.status === 'low_stock'
+                        ? '#D97706'
+                        : tokens.content.secondary,
+                  },
+                ]}
+              >
+                {stockInfo.status === 'out_of_stock'
+                  ? 'Out of Stock'
+                  : `${stockInfo.label} · ${stockInfo.formattedQty}`}
+              </Text>
+            </View>
+          ) : null}
           </Pressable>
 
-          <View style={[styles.actionRow, { gap: isSmallPhone ? 5 : 7 }]}>
+          {!canPurchase ? (
+            <View style={[styles.oosCardAction, { height: actionHeight }]}>
+              <Text style={styles.oosCardActionText}>Out of Stock</Text>
+            </View>
+          ) : (
+            <View style={[styles.actionRow, { gap: isSmallPhone ? 5 : 7 }]}>
             {/* Left-aligned Add / Center-Count Stepper */}
             <View style={styles.leftActionSlot}>
               {displayQty > 0 ? (
@@ -822,6 +931,7 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
               </Pressable>
             </View>
           </View>
+          )}
         </View>
       </View>
     </Animated.View>
@@ -969,7 +1079,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 5,
-    marginBottom: 7,
+    marginBottom: 5,
+  },
+  stockLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 6,
+  },
+  stockDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  stockLabel: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    flex: 1,
+  },
+  oosCardAction: {
+    width: '100%',
+    borderRadius: 9,
+    backgroundColor: 'rgba(148, 163, 184, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  oosCardActionText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#64748B',
   },
   price: {
     fontWeight: '900',

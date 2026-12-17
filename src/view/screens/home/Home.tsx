@@ -21,6 +21,7 @@ import { useResponsive } from '../../../hooks/useResponsive';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { SkeletonState } from '../../../design-system/components/SkeletonState';
 import { EmptyState } from '../../../design-system/components/EmptyState';
+import { ErrorState } from '../../../design-system/components/ErrorState';
 import { HomeHeroBanner, HomeBannerCampaign } from './HomeHeroBanner';
 import {
   FadeInSlideView,
@@ -38,7 +39,9 @@ import { MovingBackground } from '../../elements/MovingBackground';
 import {
   addToApiCart,
   extractImageGallery,
+  extractPrimaryVideo,
   extractRawImage,
+  extractVideoList,
   fetchAllProducts,
   fetchApiCart,
   fetchCategories,
@@ -61,6 +64,11 @@ import {
   buildImageUrl,
   getFallbackImage,
 } from '../../../shared/utils/imageHelper';
+import {
+  resolveProductPricing,
+  resolveProductRating,
+  resolveProductStock,
+} from '../../../shared/utils/productUtils';
 import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
 import {
   checkLocationAndPushStatus,
@@ -94,12 +102,14 @@ export const HomeScreen = ({ navigation }: any) => {
 
   const [loading, setLoading] = useState(() => getCachedProducts().length === 0);
   const [refreshing, setRefreshing] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [products, setProducts] = useState<any[]>(() => getCachedProducts());
   const [categories, setCategories] = useState<any[]>(() => getCachedCategories());
   const [cartItems, setCartItems] = useState<any[]>(() =>
     getCachedCart().map((rawItem: any) => ({
       id: Number(rawItem.product_id ?? rawItem.id),
       cartItemId: rawItem.cartItemId,
+      variantId: rawItem.variant_id ?? rawItem.variantId ?? null,
       price: parseFloat(rawItem.price ?? '0') || 0,
       quantity: Number(rawItem.quantity ?? 1),
     })),
@@ -123,6 +133,9 @@ export const HomeScreen = ({ navigation }: any) => {
 
   const productsRef = useRef<any[]>([]);
   const categoriesRef = useRef<any[]>([]);
+  const loadSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+  const lastFetchAtRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addedBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -147,6 +160,12 @@ export const HomeScreen = ({ navigation }: any) => {
             rawItem.ProductId ??
             rawItem.id,
         ),
+        cartItemId: rawItem.cartItemId ?? rawItem.id,
+        variantId:
+          rawItem.variant_id ??
+          rawItem.variantId ??
+          rawItem.VariantId ??
+          null,
         price:
           parseFloat(
             product.retail_price ??
@@ -173,10 +192,12 @@ export const HomeScreen = ({ navigation }: any) => {
   }, [mapRawCartItems]);
 
   const loadData = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     try {
       if (productsRef.current.length === 0) {
         setLoading(true);
       }
+      setCatalogError(null);
 
       let hasCachedItems = productsRef.current.length > 0;
       try {
@@ -184,6 +205,7 @@ export const HomeScreen = ({ navigation }: any) => {
           getAsyncData('cached_home_products'),
           getAsyncData('cached_home_categories'),
         ]);
+        if (seq !== loadSeqRef.current) return;
         if (
           isMountedRef.current &&
           Array.isArray(cachedProds) &&
@@ -211,7 +233,7 @@ export const HomeScreen = ({ navigation }: any) => {
         fetchWishlist(),
       ]);
 
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || seq !== loadSeqRef.current) return;
 
       let resolvedProductsCount = productsRef.current.length;
 
@@ -224,6 +246,8 @@ export const HomeScreen = ({ navigation }: any) => {
           resolvedProductsCount = list.length;
           productsRef.current = list;
           setProducts(list);
+          setCatalogError(null);
+          lastFetchAtRef.current = Date.now();
           if (!prodRes?.fromCache) {
             setAsyncData('cached_home_products', list).catch(() => {});
           }
@@ -231,7 +255,15 @@ export const HomeScreen = ({ navigation }: any) => {
           resolvedProductsCount = 0;
           productsRef.current = [];
           setProducts([]);
+          setCatalogError(null);
+          lastFetchAtRef.current = Date.now();
+        } else if (prodRes?.ok === false && !hasCachedItems) {
+          setCatalogError(
+            prodRes?.error || 'Unable to load products from the server.',
+          );
         }
+      } else if (!hasCachedItems) {
+        setCatalogError('Unable to load products right now.');
       }
 
       if (catResult.status === 'fulfilled') {
@@ -258,11 +290,14 @@ export const HomeScreen = ({ navigation }: any) => {
         }, 2200);
       }
     } catch {
+      if (isMountedRef.current && seq === loadSeqRef.current && productsRef.current.length === 0) {
+        setCatalogError('Unable to load products right now.');
+      }
       if (__DEV__) {
         console.warn('Error loading home API data');
       }
     } finally {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && seq === loadSeqRef.current) {
         setLoading(false);
       }
     }
@@ -305,6 +340,7 @@ export const HomeScreen = ({ navigation }: any) => {
   };
 
   const handleProductPress = (prod: any) => {
+    const reqSeq = ++detailSeqRef.current;
     const rawImg =
       extractRawImage(prod) || prod.image || prod.imageUrl || prod.ImagePath || '';
     const nameStr = prod.name || prod.title || 'Product Detail';
@@ -318,23 +354,25 @@ export const HomeScreen = ({ navigation }: any) => {
     );
     const primaryUrl =
       gallery[0] || buildImageUrl(rawImg, nameStr, 'product', catStr);
+    const initialVideos = extractVideoList(prod);
+    const primaryVideo = extractPrimaryVideo(prod);
+    const pricing = resolveProductPricing(prod);
     const formattedDetail: any = {
+      ...prod,
       id: prodId,
       name: nameStr,
-      price: parseFloat(prod.price) || 0,
-      regular_price:
-        parseFloat(
-          prod.originalPrice || prod.compare_at_price || prod.mrp || prod.price,
-        ) || 0,
-      description:
-        prod.description || 'Authentic product with official SVK MART warranty.',
+      price: pricing.sellingPrice,
+      compare_at_price: pricing.originalPrice ?? 0,
+      description: prod.description || '',
       image: primaryUrl,
       images: gallery,
-      barcode: prod.barcode || 'SVK-PROD-001',
+      video: primaryVideo,
+      videos: initialVideos,
+      barcode: prod.barcode || '',
       category: catStr || 'General',
       product_type: prod.product_type || 'simple',
-      stock_in_hand: prod.stock_in_hand ?? prod.stock ?? 50,
-      status: 'active',
+      stock_in_hand: prod.stock_in_hand ?? prod.stock ?? 0,
+      status: prod.status || 'active',
       variants: prod.variants || [],
       Attributes: Array.isArray(prod.Attributes) ? prod.Attributes : [],
     };
@@ -344,17 +382,23 @@ export const HomeScreen = ({ navigation }: any) => {
     if ((globalThis as any)?.process?.env?.NODE_ENV !== 'test' && prodId > 0) {
       fetchProductDetail(prodId)
         .then(detail => {
-          if (detail && isMountedRef.current) {
+          if (detail && isMountedRef.current && reqSeq === detailSeqRef.current) {
+            const detailGallery = extractImageGallery(detail, 'product');
             const mergedGallery = buildImageGallery(
               [
                 detail.image,
                 ...(Array.isArray(detail.images) ? detail.images : []),
+                ...detailGallery,
                 ...gallery,
               ],
               detail.name || nameStr,
               'product',
               detail.category || catStr,
             );
+            const mergedVideos = extractVideoList({
+              ...formattedDetail,
+              ...detail,
+            });
             setSelectedProduct((prev: any) =>
               prev && Number(prev.id) === prodId
                 ? {
@@ -363,7 +407,9 @@ export const HomeScreen = ({ navigation }: any) => {
                     image: mergedGallery[0] || detail.image || prev.image,
                     images:
                       mergedGallery.length > 0 ? mergedGallery : prev.images,
-                    description: detail.description || prev.description,
+                    video: mergedVideos[0] ?? detail.video ?? prev.video ?? null,
+                    videos: mergedVideos,
+                    description: detail.description ?? prev.description,
                   }
                 : prev,
             );
@@ -389,7 +435,21 @@ export const HomeScreen = ({ navigation }: any) => {
     await loadCart();
   };
 
-  const handleAddToCart = async (prodId: number, productObj?: any) => {
+  const handleAddToCart = async (
+    prodId: number,
+    productObj?: any,
+    variantObj?: any,
+  ) => {
+    const targetProduct = productObj || productsRef.current.find(p => Number(p.id) === Number(prodId));
+    if (targetProduct) {
+      const stockInfo = resolveProductStock(targetProduct, variantObj);
+      if (!stockInfo.canPurchase) {
+        Toast.show('This product is currently out of stock.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+    }
     const access = await authorizeClientFlow('Cart', 'CREATE', {
       requireAuth: false,
     });
@@ -399,7 +459,7 @@ export const HomeScreen = ({ navigation }: any) => {
       });
       return;
     }
-    const ok = await addToApiCart(prodId, 1, productObj);
+    const ok = await addToApiCart(prodId, 1, targetProduct, variantObj);
     if (!ok) {
       const errInfo = getLastCartError();
       Toast.show(errInfo?.message || 'Please sign in to add items to Cart.', {
@@ -407,11 +467,16 @@ export const HomeScreen = ({ navigation }: any) => {
       });
       return;
     }
-    showCartAddedPill(productObj?.name || productObj?.title);
+    showCartAddedPill(targetProduct?.name || targetProduct?.title);
     await loadCart();
   };
 
-  const handleQuantityIncrease = async (prodId: number, productObj?: any) => {
+  const handleQuantityIncrease = async (
+    prodId: number,
+    productObj?: any,
+    variantObj?: any,
+  ) => {
+    const targetProduct = productObj || selectedProduct || productsRef.current.find(p => Number(p.id) === Number(prodId));
     const access = await authorizeClientFlow('Cart', 'UPDATE', {
       requireAuth: false,
     });
@@ -421,7 +486,7 @@ export const HomeScreen = ({ navigation }: any) => {
       });
       return;
     }
-    const ok = await addToApiCart(prodId, 1, productObj || selectedProduct);
+    const ok = await addToApiCart(prodId, 1, targetProduct, variantObj);
     if (!ok) {
       const errInfo = getLastCartError();
       Toast.show(errInfo?.message || 'Could not update Cart quantity.', {
@@ -463,6 +528,15 @@ export const HomeScreen = ({ navigation }: any) => {
 
   const handleBuyNow = async (prod: any) => {
     const prodId = Number(prod?.id || prod?._id);
+    if (prod) {
+      const stockInfo = resolveProductStock(prod);
+      if (!stockInfo.canPurchase) {
+        Toast.show('This product is currently out of stock.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+    }
     const access = await authorizeClientFlow('Orders', 'CREATE', {
       requireAuth: true,
     });
@@ -804,7 +878,12 @@ export const HomeScreen = ({ navigation }: any) => {
     useCallback(() => {
       refreshLocationAndPush();
       loadCart();
-      if (productsRef.current.length === 0 || categoriesRef.current.length === 0) {
+      const isStale = Date.now() - lastFetchAtRef.current > 30000;
+      if (
+        productsRef.current.length === 0 ||
+        categoriesRef.current.length === 0 ||
+        ((globalThis as any)?.process?.env?.NODE_ENV !== 'test' && isStale)
+      ) {
         loadData();
       }
     }, [refreshLocationAndPush, loadCart, loadData]),
@@ -1253,16 +1332,28 @@ export const HomeScreen = ({ navigation }: any) => {
                   item.image ||
                   item.imageUrl ||
                   item.ImagePath;
+                const pricing = resolveProductPricing(item);
+                const ratingInfo = resolveProductRating(item);
                 return (
                   <AttractiveProductCard
                     key={String(item.id || item._id || index)}
                     id={item.id || item._id}
                     title={item.name || item.title || 'Product'}
-                    price={parseFloat(item.price) || 0}
-                    originalPrice={parseFloat(
-                      item.compare_at_price || item.mrp || item.originalPrice,
-                    )}
-                    discount={item.discount ? String(item.discount) : undefined}
+                    price={pricing.sellingPrice}
+                    originalPrice={pricing.originalPrice ?? undefined}
+                    discount={
+                      item.discount
+                        ? String(item.discount)
+                        : pricing.discountLabel ?? undefined
+                    }
+                    rating={ratingInfo?.value ?? null}
+                    reviewCount={ratingInfo?.reviewCount ?? null}
+                    stock={item.stock_in_hand ?? item.stock}
+                    lowStockThreshold={item.low_stock_threshold}
+                    criticalStockThreshold={item.critical_stock_threshold}
+                    unit={item.base_unit ?? item.unit ?? item.weight}
+                    productType={item.product_type}
+                    variants={item.variants}
                     imageUrl={resolvedImgUrl}
                     images={gallery}
                     category={item.category || item.category_name}
@@ -1278,6 +1369,12 @@ export const HomeScreen = ({ navigation }: any) => {
                 );
               })}
             </View>
+          ) : catalogError ? (
+            <ErrorState
+              title="Unable to Load Products"
+              message={catalogError}
+              onRetry={onRefresh}
+            />
           ) : (
             <EmptyState
               title="No Products Available"
@@ -1390,9 +1487,20 @@ export const HomeScreen = ({ navigation }: any) => {
           productDetail={selectedProduct}
           loading={false}
           qty={currentSelectedQty}
+          cartItems={cartItems}
           related={products}
-          onAdd={() => handleAddToCart(selectedProduct.id, selectedProduct)}
-          onIncrease={() => handleQuantityIncrease(selectedProduct.id)}
+          onSelectRelated={relId => {
+            const found = products.find(
+              p => Number(p.id || p._id) === Number(relId),
+            );
+            if (found) handleProductPress(found);
+          }}
+          onAdd={(_id, variant) =>
+            handleAddToCart(selectedProduct.id, selectedProduct, variant)
+          }
+          onIncrease={(_id, variant) =>
+            handleQuantityIncrease(selectedProduct.id, selectedProduct, variant)
+          }
           onDecrease={() => handleQuantityDecrease(selectedProduct.id)}
           onViewCart={() => {
             setModalVisible(false);

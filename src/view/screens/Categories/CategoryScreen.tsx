@@ -14,16 +14,22 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   addToApiCart,
   extractImageGallery,
+  extractVideoList,
   fetchApiCart,
   fetchCategories,
   fetchMyWishlist,
   fetchProductDetail,
   fetchProductsByCategory,
+  getLastCartError,
   removeFromApiCart,
   subscribeCartUpdates,
   subscribeWishlistUpdates,
   toggleWishlist,
 } from '../../../shared/services/main-service';
+import {
+  resolveProductPricing,
+  resolveProductStock,
+} from '../../../shared/utils/productUtils';
 import Toast from 'react-native-root-toast';
 import { useTabBar } from '../../../shared/context/TabBarContext';
 import ApiProductDetailModal, {
@@ -119,11 +125,12 @@ const ProductCard = React.memo(
       ? fallbackUri
       : galleryUrls[imgIdx] || fallbackUri;
 
-    const inStock = (item.stock_in_hand ?? 1) > 0;
-    const price = parseFloat(item.price) || 0;
-    const mrp = parseFloat(item.compare_at_price || item.mrp) || 0;
-    const discount =
-      mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
+    const stockInfo = resolveProductStock(item);
+    const inStock = stockInfo.canPurchase;
+    const pricing = resolveProductPricing(item);
+    const price = pricing.sellingPrice;
+    const mrp = pricing.originalPrice ?? 0;
+    const discount = pricing.discountPercent;
 
     return (
       <ScalePressable scaleTo={0.975} onPress={() => onPress(item.id)}>
@@ -527,7 +534,19 @@ export const CategoryScreen = ({ route }: any) => {
     [wishlistProductIds],
   );
 
-  const handleAddToCart = async (id: number) => {
+  const handleAddToCart = async (id: number, variantObj?: any) => {
+    const targetId = Number(id);
+    const productObj =
+      products.find(p => Number(p.id) === targetId) ||
+      (detailProduct && Number(detailProduct.id) === targetId
+        ? detailProduct
+        : undefined);
+    if (productObj && !resolveProductStock(productObj, variantObj).canPurchase) {
+      Toast.show('This product is currently out of stock.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     const access = await authorizeClientFlow('Cart', 'CREATE', {
       requireAuth: false,
     });
@@ -537,15 +556,26 @@ export const CategoryScreen = ({ route }: any) => {
       });
       return;
     }
-    const targetId = Number(id);
-    const productObj = products.find(p => Number(p.id) === targetId);
-    const success = await addToApiCart(targetId, 1, productObj);
+    const success = await addToApiCart(targetId, 1, productObj, variantObj);
     if (success) {
       loadCart();
+    } else {
+      const err = getLastCartError();
+      if (err?.message) {
+        Toast.show(err.message, { duration: Toast.durations.SHORT });
+      }
     }
   };
 
   const handleBuy = async (id: number) => {
+    const targetId = Number(id);
+    const productObj = products.find(p => Number(p.id) === targetId);
+    if (productObj && !resolveProductStock(productObj).canPurchase) {
+      Toast.show('This product is currently out of stock.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     const access = await authorizeClientFlow('Orders', 'CREATE', {
       requireAuth: true,
     });
@@ -558,17 +588,22 @@ export const CategoryScreen = ({ route }: any) => {
       }
       return;
     }
-    const targetId = Number(id);
     const existing = cartItems.find(c => Number(c.id) === targetId);
     if (!existing) {
-      const productObj = products.find(p => Number(p.id) === targetId);
       const ok = await addToApiCart(targetId, 1, productObj);
-      if (ok) await loadCart();
+      if (!ok) {
+        const err = getLastCartError();
+        Toast.show(err?.message || 'Could not add item to Cart.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      await loadCart();
     }
     navigation.navigate('PlaceOrder');
   };
 
-  const handleQuantityIncrease = async (id: number) => {
+  const handleQuantityIncrease = async (id: number, variantObj?: any) => {
     const access = await authorizeClientFlow('Cart', 'UPDATE', {
       requireAuth: false,
     });
@@ -579,10 +614,21 @@ export const CategoryScreen = ({ route }: any) => {
       return;
     }
     const targetId = Number(id);
-    const productObj = products.find(p => Number(p.id) === targetId);
+    const productObj =
+      products.find(p => Number(p.id) === targetId) ||
+      (detailProduct && Number(detailProduct.id) === targetId
+        ? detailProduct
+        : undefined);
     const existing = cartItems.find(c => Number(c.id) === targetId);
     if (existing) {
-      await addToApiCart(targetId, 1, productObj);
+      const ok = await addToApiCart(targetId, 1, productObj, variantObj);
+      if (!ok) {
+        const err = getLastCartError();
+        if (err?.message) {
+          Toast.show(err.message, { duration: Toast.durations.SHORT });
+        }
+        return;
+      }
       loadCart();
     }
   };
@@ -615,10 +661,13 @@ export const CategoryScreen = ({ route }: any) => {
     const localProd = products.find(p => Number(p.id) === Number(id));
     if (localProd) {
       const localGallery = extractImageGallery(localProd, 'product');
+      const localVideos = extractVideoList(localProd);
       setDetailProduct({
         ...(localProd as any),
         image: localGallery[0] || localProd.image,
         images: localGallery,
+        video: localVideos[0] ?? (localProd as any).video ?? null,
+        videos: localVideos,
       });
       setDetailLoading(false);
     } else {
@@ -629,11 +678,15 @@ export const CategoryScreen = ({ route }: any) => {
     try {
       const detail = await fetchProductDetail(id);
       if (detail) {
-        const mergedGallery = extractImageGallery(detail, 'product');
+        const mergedSource = { ...(localProd as any), ...detail };
+        const mergedGallery = extractImageGallery(mergedSource, 'product');
+        const mergedVideos = extractVideoList(mergedSource);
         setDetailProduct({
-          ...detail,
-          image: mergedGallery[0] || detail.image,
+          ...mergedSource,
+          image: mergedGallery[0] || detail.image || localProd?.image,
           images: mergedGallery,
+          video: mergedVideos[0] ?? detail.video ?? (localProd as any)?.video ?? null,
+          videos: mergedVideos,
         });
       }
     } finally {
@@ -970,9 +1023,12 @@ export const CategoryScreen = ({ route }: any) => {
           onClose={() => setDetailVisible(false)}
           productDetail={detailProduct}
           loading={detailLoading}
-          qty={cartItems.find(c => c.id === detailProduct.id)?.quantity || 0}
-          onAdd={() => handleAddToCart(detailProduct.id)}
-          onIncrease={() => handleQuantityIncrease(detailProduct.id)}
+          qty={cartItems.find(c => Number(c.id) === Number(detailProduct.id))?.quantity || 0}
+          cartItems={cartItems}
+          onAdd={(_id, variant) => handleAddToCart(detailProduct.id, variant)}
+          onIncrease={(_id, variant) =>
+            handleQuantityIncrease(detailProduct.id, variant)
+          }
           onDecrease={() => handleQuantityDecrease(detailProduct.id)}
           onViewCart={() => {
             setDetailVisible(false);

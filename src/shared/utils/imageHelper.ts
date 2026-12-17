@@ -102,6 +102,24 @@ const SAFE_DATA_IMAGE_RE =
 const LOCAL_HOST_RE =
   /^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?(\/|$)/i;
 
+const VIDEO_EXT_OR_PATH_RE =
+  /(\.(mp4|mov|m4v|webm|avi|mkv|3gp|m3u8)(\?|#|$)|\/(uploads\/videos|videos)\/)/i;
+
+const FALLBACK_URL_SET = new Set<string>([
+  ...Object.values(CATEGORY_FALLBACKS),
+  ...Object.values(PRODUCT_FALLBACKS),
+]);
+
+export const isFallbackImageUrl = (uri?: string | null): boolean =>
+  Boolean(uri && FALLBACK_URL_SET.has(String(uri).trim()));
+
+export const isVideoUrl = (raw?: unknown): boolean => {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || /^data:image/i.test(trimmed)) return false;
+  return VIDEO_EXT_OR_PATH_RE.test(trimmed);
+};
+
 const isInvalidImageToken = (raw: string): boolean => {
   const clean = raw.replace(/^["']|["']$/g, '').trim();
   const lower = clean.toLowerCase();
@@ -114,6 +132,24 @@ const isInvalidImageToken = (raw: string): boolean => {
     lower === 'none' ||
     clean === '[object Object]'
   );
+};
+
+const shouldSplitCommaList = (trimmed: string): boolean => {
+  if (!trimmed.includes(',') || /^data:image/i.test(trimmed)) return false;
+  if (!/^https?:\/\//i.test(trimmed)) return true;
+  return /,\s*(https?:\/\/|\/)/i.test(trimmed);
+};
+
+const isVideoObject = (obj: Record<string, unknown>): boolean => {
+  const kind = String(
+    obj.type ?? obj.kind ?? obj.mediaType ?? obj.media_type ?? '',
+  )
+    .trim()
+    .toLowerCase();
+  const mime = String(obj.mimeType ?? obj.mimetype ?? obj.contentType ?? '')
+    .trim()
+    .toLowerCase();
+  return kind === 'video' || mime.startsWith('video/');
 };
 
 export const collectRawImageInputs = (img: unknown): string[] => {
@@ -131,7 +167,7 @@ export const collectRawImageInputs = (img: unknown): string[] => {
         return isInvalidImageToken(trimmed) ? [] : [trimmed];
       }
     }
-    if (!/^data:image/i.test(trimmed) && trimmed.includes(',')) {
+    if (shouldSplitCommaList(trimmed)) {
       return trimmed
         .split(',')
         .map(part => part.trim())
@@ -148,6 +184,7 @@ export const collectRawImageInputs = (img: unknown): string[] => {
   }
   if (typeof img === 'object') {
     const obj = img as Record<string, unknown>;
+    if (isVideoObject(obj)) return [];
     const candidates = [
       obj.url,
       obj.uri,
@@ -155,6 +192,7 @@ export const collectRawImageInputs = (img: unknown): string[] => {
       obj.imageUrl,
       obj.image_url,
       obj.ImagePath,
+      obj.imagePath,
       obj.ImageName,
       obj.image,
       obj.Image,
@@ -164,6 +202,10 @@ export const collectRawImageInputs = (img: unknown): string[] => {
       obj.thumbnail,
       obj.photo,
       obj.file,
+      obj.fileUrl,
+      obj.file_url,
+      obj.mediaUrl,
+      obj.media_url,
     ];
     for (const candidate of candidates) {
       const found = collectRawImageInputs(candidate);
@@ -172,6 +214,110 @@ export const collectRawImageInputs = (img: unknown): string[] => {
     return [];
   }
   return [];
+};
+
+export const collectRawVideoInputs = (video: unknown): string[] => {
+  if (!video) return [];
+  if (typeof video === 'string') {
+    const trimmed = video.trim();
+    if (!trimmed) return [];
+    if (
+      (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
+      (trimmed.startsWith('{') && trimmed.endsWith('}'))
+    ) {
+      try {
+        return collectRawVideoInputs(JSON.parse(trimmed));
+      } catch {
+        return isInvalidImageToken(trimmed) ? [] : [trimmed];
+      }
+    }
+    if (shouldSplitCommaList(trimmed)) {
+      return trimmed
+        .split(',')
+        .map(part => part.trim())
+        .filter(part => !isInvalidImageToken(part));
+    }
+    return isInvalidImageToken(trimmed) ? [] : [trimmed];
+  }
+  if (Array.isArray(video)) {
+    const collected: string[] = [];
+    for (const entry of video) {
+      collected.push(...collectRawVideoInputs(entry));
+    }
+    return collected;
+  }
+  if (typeof video === 'object') {
+    const obj = video as Record<string, unknown>;
+    const candidates = [
+      obj.video,
+      obj.Video,
+      obj.videoUrl,
+      obj.video_url,
+      obj.VideoPath,
+      obj.videoPath,
+      obj.url,
+      obj.uri,
+      obj.secure_url,
+      obj.path,
+      obj.src,
+      obj.location,
+      obj.file,
+      obj.fileUrl,
+      obj.file_url,
+      obj.mediaUrl,
+      obj.media_url,
+    ];
+    for (const candidate of candidates) {
+      const found = collectRawVideoInputs(candidate);
+      if (found.length > 0) return found;
+    }
+    return [];
+  }
+  return [];
+};
+
+export const buildVideoUrl = (videoInput?: unknown): string | null => {
+  const items = collectRawVideoInputs(videoInput);
+  const rawStr = (items[0] || '').replace(/^["']|["']$/g, '').trim();
+  if (isInvalidImageToken(rawStr)) {
+    return null;
+  }
+
+  let cleaned = rawStr.replace(/\\/g, '/').trim();
+  if (/^(javascript|vbscript|file|data):/i.test(cleaned)) {
+    return null;
+  }
+  cleaned = cleaned.replace(/ /g, '%20');
+  if (cleaned.startsWith('//')) {
+    return `https:${cleaned}`;
+  }
+  if (cleaned.startsWith('https://')) {
+    return cleaned;
+  }
+  if (cleaned.startsWith('http://')) {
+    return LOCAL_HOST_RE.test(cleaned)
+      ? cleaned
+      : cleaned.replace(/^http:\/\//i, 'https://');
+  }
+
+  cleaned = cleaned.replace(/^\/+/, '');
+  const baseUrl = (Defaults?.apis?.baseUrl || '').replace(/\/+$/, '');
+  return baseUrl ? `${baseUrl}/${cleaned}` : `/${cleaned}`;
+};
+
+export const buildVideoGallery = (sources: unknown[]): string[] => {
+  const rawInputs: string[] = [];
+  for (const src of sources) {
+    rawInputs.push(...collectRawVideoInputs(src));
+  }
+  return Array.from(
+    new Set(
+      rawInputs
+        .filter(raw => !isInvalidImageToken(raw))
+        .map(raw => buildVideoUrl(raw))
+        .filter((u): u is string => Boolean(u)),
+    ),
+  );
 };
 
 const extractRawImageInput = (img: unknown): string => {
@@ -186,7 +332,7 @@ export const buildImageUrl = (
   category?: string,
 ): string => {
   const rawStr = extractRawImageInput(img).replace(/^["']|["']$/g, '').trim();
-  if (isInvalidImageToken(rawStr)) {
+  if (isInvalidImageToken(rawStr) || isVideoUrl(rawStr)) {
     return getFallbackImage(name, type, category);
   }
 
@@ -228,6 +374,36 @@ export const buildImageUrl = (
   return baseUrl ? `${baseUrl}/${cleaned}` : cleaned;
 };
 
+export const getUniqueProductImages = (product: any): string[] => {
+  if (!product || typeof product !== 'object') return [];
+  const rawInputs: string[] = [];
+  const primarySources: unknown[] = [
+    product.image,
+    product.imageUrl,
+    product.image_url,
+    product.ImagePath,
+    product.images,
+    product.ProductImages,
+    product.productImages,
+    product.imageGallery,
+    product.multi_images,
+    product.gallery,
+    product.product_images,
+    product.photos,
+  ];
+  for (const src of primarySources) {
+    rawInputs.push(...collectRawImageInputs(src));
+  }
+  return Array.from(
+    new Set(
+      rawInputs
+        .filter(raw => !isInvalidImageToken(raw) && !isVideoUrl(raw))
+        .map(raw => buildImageUrl(raw, product.name, 'product', product.category))
+        .filter(uri => Boolean(uri) && !isFallbackImageUrl(uri)),
+    ),
+  );
+};
+
 export const buildImageGallery = (
   sources: unknown[],
   name?: string,
@@ -241,11 +417,15 @@ export const buildImageGallery = (
   const resolved = Array.from(
     new Set(
       rawInputs
-        .filter(raw => !isInvalidImageToken(raw))
+        .filter(raw => !isInvalidImageToken(raw) && !isVideoUrl(raw))
         .map(raw => buildImageUrl(raw, name, type, category))
         .filter(Boolean),
     ),
   );
+  const realImages = resolved.filter(uri => !isFallbackImageUrl(uri));
+  if (realImages.length > 0) {
+    return realImages;
+  }
   if (resolved.length === 0) {
     return [getFallbackImage(name, type, category)];
   }

@@ -21,13 +21,19 @@ import { useNavigation } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import {
   extractImageGallery,
+  extractVideoList,
   fetchAllProductsComplete,
   fetchCategories,
   fetchProductDetail,
   fetchApiCart,
   addToApiCart,
+  getLastCartError,
   removeFromApiCart,
 } from '../../../shared/services/main-service';
+import {
+  resolveProductPricing,
+  resolveProductStock,
+} from '../../../shared/utils/productUtils';
 import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
 import ApiProductDetailModal, {
   ApiProductDetail,
@@ -67,19 +73,15 @@ const TRENDING = [
 const getPriceInfo = (item: any) => {
   if (item.product_type === 'variant' && item.variants?.length > 0) {
     const prices = item.variants
-      .map((v: any) => parseFloat(String(v.Price ?? '0')))
-      .filter((p: number) => !isNaN(p));
+      .map((v: any) => resolveProductPricing(item, v).sellingPrice)
+      .filter((p: number) => p > 0);
     if (prices.length > 0) return { price: Math.min(...prices) };
   }
-  return { price: parseFloat(String(item.price ?? '0')) || 0 };
+  return { price: resolveProductPricing(item).sellingPrice };
 };
 
-const getDiscountPercent = (item: any) => {
-  const price = parseFloat(String(item.price ?? '0')) || 0;
-  const mrp = parseFloat(String(item.mrp || item.compare_at_price || '0')) || 0;
-  if (mrp > price && price > 0) return Math.round(((mrp - price) / mrp) * 100);
-  return 0;
-};
+const getDiscountPercent = (item: any) =>
+  resolveProductPricing(item).discountPercent;
 
 const ProductCard = React.memo(
   ({
@@ -308,7 +310,12 @@ const SearchScreen = () => {
             image: product.image ?? rawItem.image ?? '',
             images: product.images ?? rawItem.images ?? [],
             unit: product.unit ?? product.weight ?? rawItem.unit ?? '',
-            points: parseFloat(product.price ?? rawItem.price ?? '0') || 0,
+            points:
+              parseFloat(
+                String(
+                  product.retail_price ?? product.price ?? rawItem.price ?? '0',
+                ),
+              ) || 0,
             quantity: rawItem.quantity ?? rawItem.Quantity ?? 1,
             variantId:
               rawItem.variant_id ??
@@ -408,7 +415,20 @@ const SearchScreen = () => {
   );
 
   const addToCart = useCallback(
-    async (id: number) => {
+    async (id: number, variantObj?: any) => {
+      const product =
+        allProducts.find(p => Number(p.id) === Number(id)) ||
+        (detailProduct && Number(detailProduct.id) === Number(id)
+          ? detailProduct
+          : undefined);
+      if (!product) return;
+      const stockInfo = resolveProductStock(product, variantObj);
+      if (!stockInfo.canPurchase) {
+        Toast.show('This product is currently out of stock.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       const access = await authorizeClientFlow('Cart', 'CREATE', {
         requireAuth: false,
       });
@@ -418,9 +438,7 @@ const SearchScreen = () => {
         });
         return;
       }
-      const product = allProducts.find(p => Number(p.id) === Number(id));
-      if (!product) return;
-      const priceVal = parseFloat(String(product.price ?? '0')) || 0;
+      const priceVal = resolveProductPricing(product, variantObj).sellingPrice;
       const existingIndex = cartItems.findIndex(
         i => Number(i.id) === Number(id),
       );
@@ -440,19 +458,30 @@ const SearchScreen = () => {
       setCartItems(updated);
       await setAsyncData('cart_items', updated as any);
 
-      const success = await addToApiCart(id, 1);
+      const success = await addToApiCart(id, 1, product, variantObj);
       if (success) {
         await loadCart();
       } else {
         const stored = (await getAsyncData('cart_items')) || [];
         setCartItems(Array.isArray(stored) ? stored : []);
+        const err = getLastCartError();
+        if (err?.message) {
+          Toast.show(err.message, { duration: Toast.durations.SHORT });
+        }
       }
     },
-    [cartItems, allProducts, loadCart],
+    [cartItems, allProducts, detailProduct, loadCart],
   );
 
   const handleBuy = useCallback(
     async (id: number) => {
+      const product = allProducts.find(p => Number(p.id) === Number(id));
+      if (product && !resolveProductStock(product).canPurchase) {
+        Toast.show('This product is currently out of stock.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       const access = await authorizeClientFlow('Orders', 'CREATE', {
         requireAuth: true,
       });
@@ -471,11 +500,11 @@ const SearchScreen = () => {
       }
       navigation.navigate('PlaceOrder');
     },
-    [getQty, navigation, addToCart],
+    [allProducts, getQty, navigation, addToCart],
   );
 
   const increase = useCallback(
-    async (id: number) => {
+    async (id: number, variantObj?: any) => {
       const access = await authorizeClientFlow('Cart', 'UPDATE', {
         requireAuth: false,
       });
@@ -485,6 +514,11 @@ const SearchScreen = () => {
         });
         return;
       }
+      const product =
+        allProducts.find(p => Number(p.id) === Number(id)) ||
+        (detailProduct && Number(detailProduct.id) === Number(id)
+          ? detailProduct
+          : undefined);
       const updated = cartItems.map(i =>
         Number(i.id) === Number(id)
           ? { ...i, quantity: (i.quantity || 1) + 1 }
@@ -493,15 +527,19 @@ const SearchScreen = () => {
       setCartItems(updated);
       await setAsyncData('cart_items', updated as any);
 
-      const success = await addToApiCart(id, 1);
+      const success = await addToApiCart(id, 1, product, variantObj);
       if (success) {
         await loadCart();
       } else {
         const stored = (await getAsyncData('cart_items')) || [];
         setCartItems(Array.isArray(stored) ? stored : []);
+        const err = getLastCartError();
+        if (err?.message) {
+          Toast.show(err.message, { duration: Toast.durations.SHORT });
+        }
       }
     },
-    [cartItems, loadCart],
+    [allProducts, detailProduct, cartItems, loadCart],
   );
 
   const decrease = useCallback(
@@ -579,10 +617,13 @@ const SearchScreen = () => {
       const localProd = allProducts.find(p => Number(p.id) === Number(id));
       if (localProd) {
         const localGallery = extractImageGallery(localProd, 'product');
+        const localVideos = extractVideoList(localProd);
         setDetailProduct({
           ...localProd,
           image: localGallery[0] || localProd.image,
           images: localGallery,
+          video: localVideos[0] ?? localProd.video ?? null,
+          videos: localVideos,
         });
         setDetailLoading(false);
       } else {
@@ -592,11 +633,15 @@ const SearchScreen = () => {
       setDetailVisible(true);
       const data = await fetchProductDetail(id);
       if (data) {
-        const mergedGallery = extractImageGallery(data, 'product');
+        const mergedSource = { ...localProd, ...data };
+        const mergedGallery = extractImageGallery(mergedSource, 'product');
+        const mergedVideos = extractVideoList(mergedSource);
         setDetailProduct({
-          ...data,
-          image: mergedGallery[0] || data.image,
+          ...mergedSource,
+          image: mergedGallery[0] || data.image || localProd?.image,
           images: mergedGallery,
+          video: mergedVideos[0] ?? data.video ?? localProd?.video ?? null,
+          videos: mergedVideos,
         });
       }
       setDetailLoading(false);
@@ -910,8 +955,9 @@ const SearchScreen = () => {
         productDetail={detailProduct}
         loading={detailLoading}
         qty={detailProduct ? getQty(detailProduct.id) : 0}
-        onAdd={addToCart}
-        onIncrease={increase}
+        cartItems={cartItems}
+        onAdd={(id, variant) => addToCart(id, variant)}
+        onIncrease={(id, variant) => increase(id, variant)}
         onDecrease={decrease}
         related={allProducts}
         onSelectRelated={openDetail}
