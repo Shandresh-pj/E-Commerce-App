@@ -18,7 +18,10 @@ import {
   buildImageGallery,
   getFallbackImage,
 } from '../../shared/utils/imageHelper';
-import { resolveProductStock } from '../../shared/utils/productUtils';
+import {
+  resolveDefaultVariant,
+  resolveProductStock,
+} from '../../shared/utils/productUtils';
 import {
   addToApiCart,
   getLastCartError,
@@ -28,7 +31,10 @@ import {
   subscribeWishlistUpdates,
   toggleWishlist,
 } from '../../shared/services/main-service';
-import { authorizeClientFlow } from '../../shared/utils/permissionHelper';
+import {
+  authorizeClientFlow,
+  hasAuthenticatedSession,
+} from '../../shared/utils/permissionHelper';
 import { BlurhashImage } from '../../design-system/components/BlurhashImage';
 
 export interface ProductCardProps {
@@ -54,6 +60,7 @@ export interface ProductCardProps {
   onIncrement?: () => void;
   onDecrement?: () => void;
   onToggleWishlist?: () => void;
+  onRequireLogin?: () => void;
   isWishlisted?: boolean;
   cartQuantity?: number;
   style?: ViewStyle | ViewStyle[];
@@ -66,7 +73,6 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   originalPrice,
   discount,
   rating,
-  reviewCount,
   imageUrl,
   images,
   category,
@@ -82,6 +88,7 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   onIncrement,
   onDecrement,
   onToggleWishlist,
+  onRequireLogin,
   isWishlisted = false,
   cartQuantity = 0,
   style,
@@ -97,6 +104,8 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   const [activeImageIndex, setActiveImageIndex] = useState(0);
 
   const isMountedRef = useRef(true);
+  const addInFlightRef = useRef(false);
+  const buyInFlightRef = useRef(false);
   const wishBusyRef = useRef(false);
 
   const galleryUrls = useMemo(
@@ -118,11 +127,11 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
 
   useEffect(() => {
     setLocalQty(cartQuantity);
-  }, [cartQuantity]);
+  }, [cartQuantity, id]);
 
   useEffect(() => {
-    if (id == null || onIncrement || onDecrement) return;
     const targetId = Number(id);
+    if (!Number.isFinite(targetId) || targetId <= 0) return;
     const unsubCart = subscribeCartUpdates(items => {
       if (!isMountedRef.current) return;
       const matched = Array.isArray(items)
@@ -136,7 +145,7 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
       setLocalQty(matched ? Number(matched.quantity || 0) : 0);
     });
     return unsubCart;
-  }, [id, onIncrement, onDecrement]);
+  }, [id]);
 
   useEffect(() => {
     const cached = id != null ? isProductInWishlistCache(Number(id)) : undefined;
@@ -204,8 +213,6 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   // Subtle card press detent + luxury silk wishlist micro-animation (no rubbery bounce or Add blink)
   const cardPressScale = useSharedValue(1);
   const wishScale = useSharedValue(1);
-  const wishAuraScale = useSharedValue(0.85);
-  const wishAuraOpacity = useSharedValue(0);
 
   const cardAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: cardPressScale.value }],
@@ -215,11 +222,10 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
     transform: [{ scale: wishScale.value }],
   }));
 
-  const wishAuraStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: wishAuraScale.value }],
-    opacity: wishAuraOpacity.value,
-  }));
-
+  const defaultVariant = useMemo(
+    () => resolveDefaultVariant({ product_type: productType, variants }),
+    [productType, variants],
+  );
   const fallbackImage = getFallbackImage(title || '', 'product', category);
   const safeGalleryIndex = Math.min(
     activeImageIndex,
@@ -229,34 +235,68 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
     ? galleryUrls[safeGalleryIndex] || fallbackImage
     : galleryUrls.find((_, idx) => !failedGalleryIndices[idx]) || fallbackImage;
 
+  const buildCardCartProduct = () => {
+    const numericId = Number(id);
+    return {
+      id: numericId,
+      product_id: numericId,
+      name: title,
+      title,
+      price: numPrice,
+      category,
+      image: resolvedImage,
+      images: galleryUrls,
+      ...(productType ? { product_type: productType } : {}),
+      ...(Array.isArray(variants) && variants.length > 0 ? { variants } : {}),
+      ...(stock != null ? { stock_in_hand: stock, stock } : {}),
+      ...(unit ? { base_unit: unit } : {}),
+    };
+  };
+
+  const callAddToApiCart = (qtyDelta: number) => {
+    const numericId = Number(id);
+    const payload = buildCardCartProduct();
+    return defaultVariant
+      ? addToApiCart(numericId, qtyDelta, payload, defaultVariant)
+      : addToApiCart(numericId, qtyDelta, payload);
+  };
+
+  const notifyCartError = (fallbackMsg: string) => {
+    const errInfo = getLastCartError();
+    if (errInfo?.status === 401 && onRequireLogin) {
+      onRequireLogin();
+      return;
+    }
+    Toast.show(errInfo?.message || fallbackMsg, {
+      duration: Toast.durations.SHORT,
+    });
+  };
+
   const triggerLuxuryWishMotion = (activating: boolean) => {
     if (activating) {
       wishScale.value = withSequence(
         withTiming(0.86, { duration: 85, easing: Easing.out(Easing.quad) }),
-        withTiming(1.12, { duration: 170, easing: Easing.out(Easing.cubic) }),
+        withTiming(1.16, { duration: 170, easing: Easing.out(Easing.cubic) }),
         withTiming(1, { duration: 160, easing: Easing.inOut(Easing.quad) }),
       );
-      wishAuraScale.value = 0.86;
-      wishAuraOpacity.value = 0.48;
-      wishAuraScale.value = withTiming(1.48, {
-        duration: 380,
-        easing: Easing.out(Easing.cubic),
-      });
-      wishAuraOpacity.value = withTiming(0, {
-        duration: 380,
-        easing: Easing.out(Easing.quad),
-      });
     } else {
       wishScale.value = withSequence(
         withTiming(0.9, { duration: 80, easing: Easing.out(Easing.quad) }),
         withTiming(1, { duration: 130, easing: Easing.out(Easing.cubic) }),
       );
-      wishAuraOpacity.value = 0;
     }
   };
 
-  const handleWishlistPress = async () => {
+  const handleWishlistPress = async (e?: any) => {
+    e?.stopPropagation?.();
     if (wishBusyRef.current) return;
+    if (onRequireLogin) {
+      const loggedIn = await hasAuthenticatedSession();
+      if (!loggedIn) {
+        onRequireLogin();
+        return;
+      }
+    }
     const prevState = wishlisted;
     const nextState = !prevState;
 
@@ -313,181 +353,214 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
     }
   };
 
-  const handleAddPress = async () => {
-    if (!canPurchase) {
-      Toast.show('This product is currently out of stock.', {
-        duration: Toast.durations.SHORT,
-      });
-      return;
+  const handleAddPress = async (e?: any) => {
+    e?.stopPropagation?.();
+    if (displayQty <= 0 && addInFlightRef.current) return;
+    if (displayQty <= 0) {
+      addInFlightRef.current = true;
     }
-    if (stockInfo && displayQty >= stockInfo.quantity) {
-      Toast.show(`Only ${stockInfo.formattedQty} available in stock.`, {
-        duration: Toast.durations.SHORT,
-      });
-      return;
-    }
-
-    const access = await authorizeClientFlow('Cart', 'CREATE', {
-      requireAuth: false,
-    });
-    if (!access.allowed) {
-      Toast.show(access.reason || 'Cart access is restricted.', {
-        duration: Toast.durations.SHORT,
-      });
-      return;
-    }
-
-    if (displayQty > 0 && onIncrement) {
-      setLocalQty(q => q + 1);
-      onIncrement();
-      return;
-    }
-
-    setLocalQty(q => q + 1);
-    let addedOk = true;
     try {
-      if (id != null) {
-        addedOk = await addToApiCart(Number(id), 1, {
-          name: title,
-          title,
-          price: numPrice,
-          category,
-          image: resolvedImage,
-          images: galleryUrls,
-          ...(stock != null ? { stock_in_hand: stock, stock } : {}),
-          ...(unit ? { base_unit: unit } : {}),
-        });
-        if (!addedOk && isMountedRef.current) {
-          setLocalQty(cartQuantity);
+      if (onRequireLogin) {
+        const loggedIn = await hasAuthenticatedSession();
+        if (!loggedIn) {
+          onRequireLogin();
+          return;
         }
       }
-    } catch {
-      addedOk = false;
-      if (isMountedRef.current) {
-        setLocalQty(cartQuantity);
-      }
-    }
-    if (!addedOk) {
-      const errInfo = getLastCartError();
-      Toast.show(errInfo?.message || 'Could not add item to Cart.', {
-        duration: Toast.durations.SHORT,
-      });
-      return;
-    }
-    onAddToCart?.();
-  };
-
-  const handleDecrementPress = async () => {
-    const access = await authorizeClientFlow(
-      displayQty <= 1 ? 'Cart' : 'Cart',
-      displayQty <= 1 ? 'DELETE' : 'UPDATE',
-      { requireAuth: false },
-    );
-    if (!access.allowed) {
-      Toast.show(access.reason || 'Cart access is restricted.', {
-        duration: Toast.durations.SHORT,
-      });
-      return;
-    }
-
-    if (onDecrement) {
-      setLocalQty(q => Math.max(0, q - 1));
-      onDecrement();
-      return;
-    }
-
-    const prevQty = displayQty;
-    setLocalQty(q => Math.max(0, q - 1));
-    let decOk = true;
-    try {
-      if (id != null) {
-        if (prevQty <= 1) {
-          decOk = await removeFromApiCart(Number(id));
-        } else {
-          decOk = await addToApiCart(Number(id), -1, {
-            name: title,
-            title,
-            price: numPrice,
-            image: resolvedImage,
-          });
-        }
-        if (!decOk && isMountedRef.current) {
-          setLocalQty(prevQty);
-        }
-      }
-    } catch {
-      decOk = false;
-      if (isMountedRef.current) {
-        setLocalQty(prevQty);
-      }
-    }
-    if (!decOk) {
-      const errInfo = getLastCartError();
-      Toast.show(errInfo?.message || 'Could not update Cart.', {
-        duration: Toast.durations.SHORT,
-      });
-      return;
-    }
-    onAddToCart?.();
-  };
-
-  const handleBuyPress = async () => {
-    if (!canPurchase) {
-      Toast.show('This product is currently out of stock.', {
-        duration: Toast.durations.SHORT,
-      });
-      return;
-    }
-    const cartAccess = await authorizeClientFlow('Cart', 'CREATE', {
-      requireAuth: false,
-    });
-    if (!cartAccess.allowed) {
-      Toast.show(cartAccess.reason || 'Cart access is restricted.', {
-        duration: Toast.durations.SHORT,
-      });
-      return;
-    }
-    const orderAccess = await authorizeClientFlow('Orders', 'CREATE', {
-      requireAuth: false,
-    });
-    if (!orderAccess.allowed) {
-      Toast.show(orderAccess.reason || 'Checkout access is restricted.', {
-        duration: Toast.durations.SHORT,
-      });
-      return;
-    }
-
-    if (onBuyNow) {
-      onBuyNow();
-      return;
-    }
-
-    if (displayQty <= 0 && id != null) {
-      setLocalQty(1);
-      const ok = await addToApiCart(Number(id), 1, {
-        name: title,
-        title,
-        price: numPrice,
-        category,
-        image: resolvedImage,
-        images: galleryUrls,
-      });
-      if (!ok) {
-        if (isMountedRef.current) setLocalQty(cartQuantity);
-        const errInfo = getLastCartError();
-        Toast.show(errInfo?.message || 'Please sign in to proceed.', {
+      if (!canPurchase) {
+        Toast.show('This product is currently out of stock.', {
           duration: Toast.durations.SHORT,
         });
         return;
       }
-      onAddToCart?.();
+      if (stockInfo && displayQty >= stockInfo.quantity) {
+        Toast.show(`Only ${stockInfo.formattedQty} available in stock.`, {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+
+      const access = await authorizeClientFlow('Cart', 'CREATE', {
+        requireAuth: Boolean(onRequireLogin),
+      });
+      if (!access.allowed) {
+        if (access.code === 'AUTH_REQUIRED' && onRequireLogin) {
+          onRequireLogin();
+        } else {
+          Toast.show(access.reason || 'Cart access is restricted.', {
+            duration: Toast.durations.SHORT,
+          });
+        }
+        return;
+      }
+
+      if (displayQty > 0 && onIncrement) {
+        setLocalQty(q => q + 1);
+        const incRes: any = await onIncrement();
+        if (incRes === false && isMountedRef.current) {
+          setLocalQty(cartQuantity);
+        }
+        return;
+      }
+
+      setLocalQty(q => q + 1);
+      let addedOk = true;
+      if (id != null) {
+        addedOk = await callAddToApiCart(1);
+        if (!addedOk && isMountedRef.current) {
+          setLocalQty(cartQuantity);
+        }
+      }
+      if (!addedOk) {
+        notifyCartError('Could not add item to Cart.');
+        return;
+      }
+      await onAddToCart?.();
+    } catch {
+      if (isMountedRef.current) {
+        setLocalQty(cartQuantity);
+      }
+      Toast.show('Unable to add item right now. Please try again.', {
+        duration: Toast.durations.SHORT,
+      });
+    } finally {
+      addInFlightRef.current = false;
     }
-    onPress?.();
   };
 
-  const cycleGalleryPhoto = () => {
-    if (galleryUrls.length <= 1) return;
-    setActiveImageIndex(prev => (prev + 1) % galleryUrls.length);
+  const handleDecrementPress = async (e?: any) => {
+    e?.stopPropagation?.();
+    const prevQty = displayQty;
+    try {
+      if (onRequireLogin) {
+        const loggedIn = await hasAuthenticatedSession();
+        if (!loggedIn) {
+          onRequireLogin();
+          return;
+        }
+      }
+      const access = await authorizeClientFlow(
+        'Cart',
+        displayQty <= 1 ? 'DELETE' : 'UPDATE',
+        { requireAuth: Boolean(onRequireLogin) },
+      );
+      if (!access.allowed) {
+        if (access.code === 'AUTH_REQUIRED' && onRequireLogin) {
+          onRequireLogin();
+        } else {
+          Toast.show(access.reason || 'Cart access is restricted.', {
+            duration: Toast.durations.SHORT,
+          });
+        }
+        return;
+      }
+
+      if (onDecrement) {
+        setLocalQty(q => Math.max(0, q - 1));
+        const decRes: any = await onDecrement();
+        if (decRes === false && isMountedRef.current) {
+          setLocalQty(prevQty);
+        }
+        return;
+      }
+
+      setLocalQty(q => Math.max(0, q - 1));
+      let decOk = true;
+      if (id != null) {
+        decOk =
+          prevQty <= 1
+            ? await removeFromApiCart(Number(id))
+            : await callAddToApiCart(-1);
+        if (!decOk && isMountedRef.current) {
+          setLocalQty(prevQty);
+        }
+      }
+      if (!decOk) {
+        notifyCartError('Could not update Cart.');
+        return;
+      }
+      await onAddToCart?.();
+    } catch {
+      if (isMountedRef.current) {
+        setLocalQty(prevQty);
+      }
+      Toast.show('Unable to update Cart right now.', {
+        duration: Toast.durations.SHORT,
+      });
+    }
+  };
+
+  const handleBuyPress = async (e?: any) => {
+    e?.stopPropagation?.();
+    if (buyInFlightRef.current) return;
+    buyInFlightRef.current = true;
+    try {
+      if (onRequireLogin) {
+        const loggedIn = await hasAuthenticatedSession();
+        if (!loggedIn) {
+          onRequireLogin();
+          return;
+        }
+      }
+      if (!canPurchase) {
+        Toast.show('This product is currently out of stock.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      const cartAccess = await authorizeClientFlow('Cart', 'CREATE', {
+        requireAuth: Boolean(onRequireLogin),
+      });
+      if (!cartAccess.allowed) {
+        if (cartAccess.code === 'AUTH_REQUIRED' && onRequireLogin) {
+          onRequireLogin();
+        } else {
+          Toast.show(cartAccess.reason || 'Cart access is restricted.', {
+            duration: Toast.durations.SHORT,
+          });
+        }
+        return;
+      }
+      const orderAccess = await authorizeClientFlow('Orders', 'CREATE', {
+        requireAuth: Boolean(onRequireLogin),
+      });
+      if (!orderAccess.allowed) {
+        if (orderAccess.code === 'AUTH_REQUIRED' && onRequireLogin) {
+          onRequireLogin();
+        } else {
+          Toast.show(orderAccess.reason || 'Checkout access is restricted.', {
+            duration: Toast.durations.SHORT,
+          });
+        }
+        return;
+      }
+
+      if (onBuyNow) {
+        await onBuyNow();
+        return;
+      }
+
+      if (displayQty <= 0 && id != null) {
+        setLocalQty(1);
+        const ok = await callAddToApiCart(1);
+        if (!ok) {
+          if (isMountedRef.current) setLocalQty(cartQuantity);
+          notifyCartError('Please sign in to proceed.');
+          return;
+        }
+        await onAddToCart?.();
+      }
+      onPress?.();
+    } catch {
+      if (isMountedRef.current) {
+        setLocalQty(cartQuantity);
+      }
+      Toast.show('Unable to proceed with Buy Now right now.', {
+        duration: Toast.durations.SHORT,
+      });
+    } finally {
+      buyInFlightRef.current = false;
+    }
   };
 
   let discountPercent = discount;
@@ -503,25 +576,29 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   const hairlineBorder = isDark
     ? 'rgba(255, 255, 255, 0.1)'
     : 'rgba(15, 23, 42, 0.08)';
-  const imageHeight = isLargeTablet
-    ? 128
+  const totalCardHeight = isLargeTablet
+    ? 272
     : isTablet
-    ? 114
+    ? 254
     : isSmallPhone
-    ? 86
-    : 100;
-  const bodyPad = isSmallPhone ? 8 : isTablet ? 11 : 9;
-  const actionHeight = isSmallPhone ? 28 : 30;
-  const hasMultipleImages = galleryUrls.length > 1;
+    ? 218
+    : 236;
+  const imageHeight = Math.round(totalCardHeight * 0.6);
+  const contentHeight = totalCardHeight - imageHeight;
+  const bodyPadH = isSmallPhone ? 8 : isTablet ? 11 : 10;
+  const bodyPadV = isSmallPhone ? 6 : 8;
+  const actionHeight = isSmallPhone ? 25 : 27;
+  const favIconSize = rs(isSmallPhone ? 19 : isTablet ? 23 : 21);
 
   return (
     <Animated.View
       style={[
         styles.cardContainer,
         {
+          height: totalCardHeight,
           backgroundColor: glassBg,
           borderColor: hairlineBorder,
-          borderRadius: isSmallPhone ? 14 : 16,
+          borderRadius: isSmallPhone ? 13 : 15,
           shadowColor: isDark ? BRAND_COLORS.navy : '#0F172A',
         },
         cardAnimStyle,
@@ -534,8 +611,8 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
             styles.imageContainer,
             {
               height: imageHeight,
-              borderTopLeftRadius: isSmallPhone ? 13 : 15,
-              borderTopRightRadius: isSmallPhone ? 13 : 15,
+              borderTopLeftRadius: isSmallPhone ? 12 : 14,
+              borderTopRightRadius: isSmallPhone ? 12 : 14,
               backgroundColor: isDark ? '#081024' : '#F3F5F9',
             },
           ]}
@@ -571,9 +648,8 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
             />
 
             <LinearGradient
-              colors={['transparent', 'rgba(4, 8, 20, 0.34)']}
-              start={{ x: 0.5, y: 0.55 }}
-              end={{ x: 0.5, y: 1 }}
+              colors={['rgba(4, 8, 20, 0.24)', 'transparent', 'rgba(4, 8, 20, 0.30)']}
+              locations={[0, 0.35, 1]}
               style={styles.mediaBottomScrim}
               pointerEvents="none"
             />
@@ -592,101 +668,48 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
             </LinearGradient>
           ) : null}
 
-          <View style={styles.wishHost}>
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.wishAuraRing,
-                { borderColor: tokens.brand.rose },
-                wishAuraStyle,
-              ]}
-            />
+          <View
+            style={[
+              styles.wishHost,
+              { width: favIconSize + 10, height: favIconSize + 10 },
+            ]}
+          >
             <Animated.View style={wishAnimStyle}>
               <Pressable
                 onPress={handleWishlistPress}
                 style={[
                   styles.wishlistBtn,
                   {
-                    backgroundColor: isDark
-                      ? 'rgba(7, 11, 26, 0.84)'
-                      : 'rgba(255, 255, 255, 0.94)',
-                    borderColor: wishlisted
-                      ? 'rgba(244, 63, 94, 0.55)'
-                      : 'rgba(15, 23, 42, 0.08)',
+                    width: favIconSize + 10,
+                    height: favIconSize + 10,
+                    backgroundColor: 'transparent',
+                    borderWidth: 0,
                   },
                 ]}
-                hitSlop={6}
+                hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel={`Toggle wishlist for ${title}`}
               >
                 <SvkIcon
                   name={wishlisted ? 'heartFilled' : 'heart'}
-                  size={13}
-                  color={wishlisted ? tokens.brand.rose : tokens.content.primary}
+                  size={favIconSize}
+                  color={wishlisted ? tokens.brand.rose : '#FFFFFF'}
                 />
               </Pressable>
             </Animated.View>
           </View>
-
-          {hasMultipleImages ? (
-            <View style={styles.thumbStripOverlay}>
-              {galleryUrls.slice(0, 3).map((thumbUri, thumbIdx) => {
-                const isSelected = thumbIdx === safeGalleryIndex;
-                return (
-                  <Pressable
-                    key={`${thumbUri}-${thumbIdx}`}
-                    onPress={() => setActiveImageIndex(thumbIdx)}
-                    hitSlop={4}
-                    style={[
-                      styles.thumbMiniBox,
-                      {
-                        borderColor: isSelected
-                          ? tokens.brand.gold
-                          : 'rgba(255,255,255,0.65)',
-                      },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Preview photo ${thumbIdx + 1} for ${title}`}
-                  >
-                    <BlurhashImage
-                      category={category || title}
-                      fallbackUri={fallbackImage}
-                      source={{
-                        uri: failedGalleryIndices[thumbIdx]
-                          ? fallbackImage
-                          : thumbUri,
-                      }}
-                      style={styles.thumbMiniImg}
-                      resizeMode="cover"
-                      onError={() =>
-                        setFailedGalleryIndices(prev => ({
-                          ...prev,
-                          [thumbIdx]: true,
-                        }))
-                      }
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-
-          {hasMultipleImages ? (
-            <Pressable
-              onPress={cycleGalleryPhoto}
-              style={styles.galleryCounterPill}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel={`Next photo for ${title} (${safeGalleryIndex + 1} of ${galleryUrls.length})`}
-            >
-              <Text style={styles.galleryCounterText}>
-                {safeGalleryIndex + 1}/{galleryUrls.length}
-              </Text>
-            </Pressable>
-          ) : null}
         </View>
 
-        <View style={[styles.content, { padding: bodyPad }]}>
+        <View
+          style={[
+            styles.content,
+            {
+              height: contentHeight,
+              paddingHorizontal: bodyPadH,
+              paddingVertical: bodyPadV,
+            },
+          ]}
+        >
           <Pressable
             onPress={onPress}
             onPressIn={() => {
@@ -703,113 +726,69 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
             }}
             accessibilityRole="button"
             accessibilityLabel={title}
+            style={styles.headerTextTap}
           >
-          <View style={styles.eyebrowRow}>
-            {category ? (
-              <Text
-                style={[styles.categoryEyebrow, { color: tokens.content.tertiary }]}
-                numberOfLines={1}
-              >
-                {String(category).toUpperCase()}
-              </Text>
-            ) : (
-              <View />
-            )}
-
-            {hasActualRating ? (
-              <View style={styles.inlineRating}>
-                <SvkIcon name="star" size={10} color={tokens.brand.gold} />
-                <Text style={[styles.ratingText, { color: tokens.content.gold }]}>
-                  {numericRating.toFixed(1)}
+            <View style={styles.eyebrowRow}>
+              {category ? (
+                <Text
+                  style={[styles.categoryEyebrow, { color: tokens.content.tertiary }]}
+                  numberOfLines={1}
+                >
+                  {String(category).toUpperCase()}
                 </Text>
-                {reviewCount != null && reviewCount > 0 ? (
-                  <Text
-                    style={[styles.reviewCount, { color: tokens.content.tertiary }]}
-                  >
-                    ({reviewCount})
+              ) : (
+                <View />
+              )}
+
+              {hasActualRating ? (
+                <View style={styles.inlineRating}>
+                  <SvkIcon name="star" size={9} color={tokens.brand.gold} />
+                  <Text style={[styles.ratingText, { color: tokens.content.gold }]}>
+                    {numericRating.toFixed(1)}
                   </Text>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
+                </View>
+              ) : null}
+            </View>
 
-          <Text
-            numberOfLines={2}
-            style={[
-              styles.title,
-              {
-                color: tokens.content.primary,
-                fontSize: fs(isSmallPhone ? 11.5 : 12.5),
-                lineHeight: fs(isSmallPhone ? 15 : 16.5),
-                height: fs(isSmallPhone ? 30 : 33),
-              },
-            ]}
-          >
-            {title}
-          </Text>
-
-          <View style={styles.priceLine}>
             <Text
+              numberOfLines={2}
               style={[
-                styles.price,
+                styles.title,
                 {
-                  color: tokens.content.brand,
-                  fontSize: fs(isSmallPhone ? 13 : 14),
+                  color: tokens.content.primary,
+                  fontSize: fs(isSmallPhone ? 11 : 12),
+                  lineHeight: fs(isSmallPhone ? 13.5 : 14.5),
                 },
               ]}
             >
-              ₹{numPrice.toFixed(0)}
+              {title}
             </Text>
-            {numOrigPrice && numOrigPrice > numPrice ? (
+
+            <View style={styles.priceTapArea}>
               <Text
                 style={[
-                  styles.originalPrice,
-                  { color: tokens.content.tertiary },
-                ]}
-              >
-                ₹{numOrigPrice.toFixed(0)}
-              </Text>
-            ) : null}
-          </View>
-          {stockInfo ? (
-            <View style={styles.stockLine}>
-              <View
-                style={[
-                  styles.stockDot,
+                  styles.price,
                   {
-                    backgroundColor:
-                      stockInfo.status === 'out_of_stock'
-                        ? '#EF4444'
-                        : stockInfo.status === 'critical_stock'
-                        ? '#F97316'
-                        : stockInfo.status === 'low_stock'
-                        ? '#F59E0B'
-                        : '#10B981',
+                    color: tokens.content.brand,
+                    fontSize: fs(isSmallPhone ? 11.5 : 12.5),
                   },
                 ]}
-              />
-              <Text
                 numberOfLines={1}
-                style={[
-                  styles.stockLabel,
-                  {
-                    color:
-                      stockInfo.status === 'out_of_stock'
-                        ? '#EF4444'
-                        : stockInfo.status === 'critical_stock'
-                        ? '#EA580C'
-                        : stockInfo.status === 'low_stock'
-                        ? '#D97706'
-                        : tokens.content.secondary,
-                  },
-                ]}
               >
-                {stockInfo.status === 'out_of_stock'
-                  ? 'Out of Stock'
-                  : `${stockInfo.label} · ${stockInfo.formattedQty}`}
+                ₹{numPrice.toFixed(0)}
               </Text>
+              {numOrigPrice && numOrigPrice > numPrice ? (
+                <Text
+                  style={[
+                    styles.originalPrice,
+                    { color: tokens.content.tertiary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  ₹{numOrigPrice.toFixed(0)}
+                </Text>
+              ) : null}
             </View>
-          ) : null}
           </Pressable>
 
           {!canPurchase ? (
@@ -817,120 +796,119 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
               <Text style={styles.oosCardActionText}>Out of Stock</Text>
             </View>
           ) : (
-            <View style={[styles.actionRow, { gap: isSmallPhone ? 5 : 7 }]}>
-            {/* Left-aligned Add / Center-Count Stepper */}
-            <View style={styles.leftActionSlot}>
-              {displayQty > 0 ? (
-                <View
-                  style={[
-                    styles.stepperCapsule,
-                    {
-                      height: actionHeight,
-                      borderRadius: 9,
-                      backgroundColor: isDark
-                        ? '#102242'
-                        : BRAND_COLORS.primaryDeep,
-                      borderColor: isDark
-                        ? 'rgba(96, 165, 250, 0.55)'
-                        : 'rgba(37, 99, 235, 0.45)',
-                    },
-                  ]}
-                >
-                  <Pressable
-                    onPress={handleDecrementPress}
-                    style={[styles.stepperTap, { width: rs(22) }]}
-                    hitSlop={5}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Decrease quantity of ${title}`}
-                  >
-                    <SvkIcon name="minus" size={10} color="#FFFFFF" />
-                  </Pressable>
-                  <Text style={[styles.stepperQtyText, { fontSize: fs(11.5) }]}>
-                    {displayQty > 99 ? '99+' : displayQty}
-                  </Text>
-                  <Pressable
-                    onPress={handleAddPress}
-                    style={[styles.stepperTap, { width: rs(22) }]}
-                    hitSlop={5}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Add ${title} to cart`}
-                  >
-                    <SvkIcon name="plus" size={10} color="#93C5FD" />
-                  </Pressable>
-                </View>
-              ) : (
-                <Pressable
-                  onPress={handleAddPress}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Add ${title} to cart`}
-                  style={({ pressed }) => [
-                    styles.addOutlineBtn,
-                    {
-                      height: actionHeight,
-                      borderRadius: 9,
-                      borderColor: isDark
-                        ? 'rgba(96, 165, 250, 0.55)'
-                        : BRAND_COLORS.primaryDeep,
-                      backgroundColor: isDark
-                        ? 'rgba(59, 130, 246, 0.12)'
-                        : 'rgba(37, 99, 235, 0.06)',
-                    },
-                    pressed && { opacity: 0.78 },
-                  ]}
-                >
-                  <SvkIcon
-                    name="plus"
-                    size={11}
-                    color={
-                      isDark ? '#93C5FD' : BRAND_COLORS.primaryDeep
-                    }
-                  />
-                  <Text
+            <View style={[styles.actionRow, { gap: isSmallPhone ? 4 : 5 }]}>
+              <View style={styles.leftActionSlot}>
+                {displayQty > 0 ? (
+                  <View
                     style={[
-                      styles.actionText,
+                      styles.stepperCapsule,
                       {
-                        color: isDark
-                          ? '#93C5FD'
+                        height: actionHeight,
+                        borderRadius: 9,
+                        backgroundColor: isDark
+                          ? '#102242'
                           : BRAND_COLORS.primaryDeep,
-                        fontSize: fs(isSmallPhone ? 10.5 : 11.5),
+                        borderColor: isDark
+                          ? 'rgba(96, 165, 250, 0.55)'
+                          : 'rgba(37, 99, 235, 0.45)',
                       },
                     ]}
                   >
-                    Add
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-
-            {/* Right-aligned Buy Button */}
-            <View style={styles.rightActionSlot}>
-              <Pressable
-                onPress={handleBuyPress}
-                accessibilityRole="button"
-                accessibilityLabel={`Buy ${title} now`}
-                style={({ pressed }) => [
-                  styles.buyBtnPress,
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
-                <LinearGradient
-                  colors={['#2563EB', '#4F46E5']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={[styles.buyGradientBtn, { height: actionHeight }]}
-                >
-                  <Text
-                    style={[
-                      styles.buyText,
-                      { color: '#FFFFFF', fontSize: fs(isSmallPhone ? 10.5 : 11.5) },
+                    <Pressable
+                      onPress={handleDecrementPress}
+                      style={[styles.stepperTap, { width: rs(20) }]}
+                      hitSlop={2}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decrease quantity of ${title}`}
+                    >
+                      <SvkIcon name="minus" size={9} color="#FFFFFF" />
+                    </Pressable>
+                    <Text style={[styles.stepperQtyText, { fontSize: fs(10.5) }]}>
+                      {displayQty > 99 ? '99+' : displayQty}
+                    </Text>
+                    <Pressable
+                      onPress={handleAddPress}
+                      style={[styles.stepperTap, { width: rs(20) }]}
+                      hitSlop={2}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Add ${title} to cart`}
+                    >
+                      <SvkIcon name="plus" size={9} color="#93C5FD" />
+                    </Pressable>
+                  </View>
+                ) : (
+                  <Pressable
+                    onPress={handleAddPress}
+                    hitSlop={2}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add ${title} to cart`}
+                    style={({ pressed }) => [
+                      styles.addOutlineBtn,
+                      {
+                        height: actionHeight,
+                        borderRadius: 9,
+                        borderColor: isDark
+                          ? 'rgba(96, 165, 250, 0.55)'
+                          : BRAND_COLORS.primaryDeep,
+                        backgroundColor: isDark
+                          ? 'rgba(59, 130, 246, 0.14)'
+                          : 'rgba(37, 99, 235, 0.06)',
+                      },
+                      pressed && { opacity: 0.78 },
                     ]}
                   >
-                    Buy
-                  </Text>
-                </LinearGradient>
-              </Pressable>
+                    <SvkIcon
+                      name="plus"
+                      size={10}
+                      color={isDark ? '#93C5FD' : BRAND_COLORS.primaryDeep}
+                    />
+                    <Text
+                      style={[
+                        styles.actionText,
+                        {
+                          color: isDark ? '#93C5FD' : BRAND_COLORS.primaryDeep,
+                          fontSize: fs(isSmallPhone ? 10 : 11),
+                        },
+                      ]}
+                    >
+                      Add
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+
+              <View style={styles.rightActionSlot}>
+                <Pressable
+                  onPress={handleBuyPress}
+                  hitSlop={2}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Buy ${title} now`}
+                  style={({ pressed }) => [
+                    styles.buyBtnPress,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <LinearGradient
+                    colors={['#2563EB', '#4338CA']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={[styles.buyGradientBtn, { height: actionHeight }]}
+                  >
+                    <Text
+                      style={[
+                        styles.buyText,
+                        {
+                          color: '#FFFFFF',
+                          fontSize: fs(isSmallPhone ? 10 : 11),
+                        },
+                      ]}
+                    >
+                      Buy
+                    </Text>
+                  </LinearGradient>
+                </Pressable>
+              </View>
             </View>
-          </View>
           )}
         </View>
       </View>
@@ -985,79 +963,35 @@ const styles = StyleSheet.create({
   },
   wishHost: {
     position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 26,
-    height: 26,
+    top: 4,
+    right: 4,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  wishAuraRing: {
-    position: 'absolute',
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1.4,
+    backgroundColor: 'transparent',
   },
   wishlistBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  thumbStripOverlay: {
-    position: 'absolute',
-    bottom: 6,
-    left: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  thumbMiniBox: {
-    width: 17,
-    height: 17,
-    borderRadius: 5,
-    borderWidth: 1.2,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(0,0,0,0.2)',
-  },
-  thumbMiniImg: {
-    width: '100%',
-    height: '100%',
-  },
-  galleryCounterPill: {
-    position: 'absolute',
-    bottom: 6,
-    right: 6,
-    backgroundColor: 'rgba(4, 8, 20, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  galleryCounterText: {
-    color: '#FFFFFF',
-    fontSize: 8,
-    fontWeight: '800',
+    backgroundColor: 'transparent',
   },
   content: {
     justifyContent: 'space-between',
+  },
+  headerTextTap: {
+    gap: 2,
+    marginBottom: 4,
   },
   eyebrowRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 3,
     gap: 4,
   },
   categoryEyebrow: {
     flex: 1,
-    fontSize: 8.5,
+    fontSize: 8,
     fontWeight: '800',
-    letterSpacing: 0.7,
+    letterSpacing: 0.6,
   },
   inlineRating: {
     flexDirection: 'row',
@@ -1065,57 +999,17 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   ratingText: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '800',
-  },
-  reviewCount: {
-    fontSize: 9,
   },
   title: {
     fontWeight: '700',
-    marginBottom: 4,
   },
-  priceLine: {
+  priceTapArea: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 5,
-    marginBottom: 5,
-  },
-  stockLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 4,
-    marginBottom: 6,
-  },
-  stockDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  stockLabel: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    flex: 1,
-  },
-  oosCardAction: {
-    width: '100%',
-    borderRadius: 9,
-    backgroundColor: 'rgba(148, 163, 184, 0.22)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  oosCardActionText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    color: '#64748B',
-  },
-  price: {
-    fontWeight: '900',
-    letterSpacing: 0.2,
-  },
-  originalPrice: {
-    fontSize: 10,
-    textDecorationLine: 'line-through',
+    minWidth: 0,
   },
   actionRow: {
     flexDirection: 'row',
@@ -1136,30 +1030,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.1,
-    gap: 4,
-  },
-  actionText: {
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  stepperCapsule: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1.1,
-    paddingHorizontal: 3,
-  },
-  stepperTap: {
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepperQtyText: {
-    flex: 1,
-    color: '#FFFFFF',
-    fontWeight: '900',
-    textAlign: 'center',
+    gap: 3,
   },
   buyBtnPress: {
     width: '100%',
@@ -1171,8 +1042,50 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buyText: {
-    color: '#050816',
     fontWeight: '900',
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
+  },
+  oosCardAction: {
+    width: '100%',
+    borderRadius: 7,
+    backgroundColor: 'rgba(148, 163, 184, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  oosCardActionText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#64748B',
+  },
+  price: {
+    fontWeight: '900',
+    letterSpacing: 0.2,
+  },
+  originalPrice: {
+    fontSize: 9.5,
+    textDecorationLine: 'line-through',
+  },
+  actionText: {
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  stepperCapsule: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1.1,
+    paddingHorizontal: 2,
+  },
+  stepperTap: {
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperQtyText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textAlign: 'center',
   },
 });

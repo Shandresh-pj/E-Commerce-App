@@ -24,10 +24,15 @@ import AppHeader from '../../elements/AppHeader';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import {
   FadeInSlideView,
+  PulseAuraDot,
   ScalePressable,
 } from '../../../design-system/components/AnimatedPrimitives';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
-import { SvkIcon } from '../../../design-system/icons/SvkIcon';
+import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
+import {
+  buildImageUrl,
+  getFallbackImage,
+} from '../../../shared/utils/imageHelper';
 import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 
 const STATUS_CONFIG: Record<
@@ -99,13 +104,24 @@ const getStatusConfig = (item: any) => {
   return DEFAULT_STATUS;
 };
 
-const OrderCard = ({ item, index, onView, onReorder }: any) => {
+const OrderCard = ({ item, index, onView, onReorder, onTrack }: any) => {
   const { tokens, isDark } = useTheme();
   const cfg = getStatusConfig(item);
   const { date, time } = formatDateTime(item.created_at ?? item.CreatedAt);
+  const isActiveOrder = cfg.label === 'Processing' || cfg.label === 'Pending';
+
+  const itemsList = item.items ?? item.OrderItems ?? [];
+  const firstItem = itemsList[0];
+  const firstImgRaw =
+    firstItem?.product?.image ||
+    firstItem?.product?.ImagePath ||
+    firstItem?.ProductImage?.ImageName ||
+    firstItem?.Products?.ProductImages?.[0]?.ImagePath ||
+    firstItem?.image;
+  const firstThumb = buildImageUrl(firstImgRaw, 'Order', 'product');
 
   const productNames =
-    (item.items ?? item.OrderItems)?.map(
+    itemsList.map(
       (oi: any) =>
         oi.product?.name ||
         oi.ProductTranslations?.[0]?.Name ||
@@ -121,68 +137,77 @@ const OrderCard = ({ item, index, onView, onReorder }: any) => {
   const totalAmount = item.total ?? item.TotalPoints ?? 'N/A';
 
   return (
-    <FadeInSlideView delay={index * 45} style={{ flex: 1 }}>
+    <FadeInSlideView delay={Math.min(index * 45, 240)} style={{ flex: 1 }}>
       <View
         style={[
           s.card,
           {
             backgroundColor: tokens.surface.glassStrong,
-            borderColor: tokens.surface.glassBorder,
+            borderColor: isActiveOrder
+              ? tokens.brand.accentBorder
+              : tokens.surface.glassBorder,
           },
         ]}
       >
         <View
           style={[
             s.cardDateRow,
-            { backgroundColor: isDark ? '#0A1229' : '#0B1220' },
+            {
+              backgroundColor: isDark
+                ? 'rgba(15, 23, 42, 0.85)'
+                : 'rgba(241, 245, 249, 0.92)',
+              borderBottomWidth: 1,
+              borderBottomColor: tokens.border.subtle,
+            },
           ]}
         >
-          <SvkIcon name="clock" size={14} color="#F6C453" />
-          <Text style={s.cardDate}>{date}</Text>
-          <Text style={s.cardTime}>{time}</Text>
+          <View style={s.cardHeaderLeft}>
+            <Text style={[s.orderNumPill, { color: tokens.content.primary }]}>
+              #{item.invoice_no ?? item.OrderNumber ?? item.id}
+            </Text>
+            <Text style={[s.cardDateSub, { color: tokens.content.tertiary }]}>
+              {date} · {time}
+            </Text>
+          </View>
+          <View style={[s.statusBadge, { backgroundColor: cfg.bg }]}>
+            {isActiveOrder ? (
+              <PulseAuraDot color={cfg.dot} size={7} />
+            ) : (
+              <View style={[s.statusDot, { backgroundColor: cfg.dot }]} />
+            )}
+            <Text style={[s.statusText, { color: cfg.color }]}>
+              {cfg.label}
+            </Text>
+          </View>
         </View>
 
         <View style={s.cardBody}>
-          <View style={s.infoRow}>
-            <Text style={[s.infoLabel, { color: tokens.content.tertiary }]}>
-              Order ID
-            </Text>
-            <Text style={[s.infoValue, { color: tokens.content.primary }]}>
-              {item.invoice_no ?? item.OrderNumber}
-            </Text>
-          </View>
-          <View style={s.infoRow}>
-            <Text style={[s.infoLabel, { color: tokens.content.tertiary }]}>
-              Items
-            </Text>
-            <Text
-              style={[
-                s.infoValue,
-                { color: tokens.content.primary, flex: 1, textAlign: 'right' },
-              ]}
-              numberOfLines={1}
-            >
-              {productSummary}
-            </Text>
-          </View>
-          <View style={s.infoRow}>
-            <Text style={[s.infoLabel, { color: tokens.content.tertiary }]}>
-              Total Price
-            </Text>
-            <Text style={[s.infoValuePrice, { color: tokens.content.brand }]}>
-              {totalAmount > 0 || parseFloat(totalAmount) > 0
-                ? `₹${formatCurrency(totalAmount)}`
-                : 'N/A'}
-            </Text>
-          </View>
-          <View style={s.infoRow}>
-            <Text style={[s.infoLabel, { color: tokens.content.tertiary }]}>
-              Status
-            </Text>
-            <View style={[s.statusBadge, { backgroundColor: cfg.bg }]}>
-              <View style={[s.statusDot, { backgroundColor: cfg.dot }]} />
-              <Text style={[s.statusText, { color: cfg.color }]}>
-                {cfg.label}
+          <View style={s.orderItemSummaryRow}>
+            <BlurhashImage
+              fallbackUri={getFallbackImage('Order', 'product')}
+              source={{ uri: firstThumb }}
+              style={s.orderThumbImg}
+              resizeMode="cover"
+            />
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text
+                style={[s.infoValue, { color: tokens.content.primary, maxWidth: '100%' }]}
+                numberOfLines={2}
+              >
+                {productSummary}
+              </Text>
+              <Text style={[s.orderItemMeta, { color: tokens.content.tertiary }]}>
+                {itemsList.length} {itemsList.length === 1 ? 'item' : 'items'}
+              </Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={[s.infoLabel, { color: tokens.content.tertiary }]}>
+                Total
+              </Text>
+              <Text style={[s.infoValuePrice, { color: tokens.content.brand }]}>
+                {Number(totalAmount) > 0 || parseFloat(totalAmount) > 0
+                  ? `₹${formatCurrency(totalAmount)}`
+                  : 'N/A'}
               </Text>
             </View>
           </View>
@@ -261,17 +286,37 @@ const OrderCard = ({ item, index, onView, onReorder }: any) => {
               ]}
             >
               <Text style={[s.btnViewText, { color: tokens.content.primary }]}>
-                View Order
+                Details
               </Text>
             </View>
           </ScalePressable>
-          <ScalePressable style={{ flex: 1 }} onPress={() => onReorder(item)}>
-            <View
-              style={[s.btnReorder, { backgroundColor: tokens.brand.primary }]}
-            >
-              <Text style={s.btnReorderText}>Reorder</Text>
-            </View>
-          </ScalePressable>
+          {isActiveOrder && onTrack ? (
+            <ScalePressable style={{ flex: 1 }} onPress={() => onTrack(item)}>
+              <View
+                style={[
+                  s.btnReorder,
+                  { backgroundColor: tokens.brand.accent },
+                ]}
+              >
+                <Text
+                  style={[
+                    s.btnReorderText,
+                    { color: tokens.brand.accentContrast },
+                  ]}
+                >
+                  Track Live
+                </Text>
+              </View>
+            </ScalePressable>
+          ) : (
+            <ScalePressable style={{ flex: 1 }} onPress={() => onReorder(item)}>
+              <View
+                style={[s.btnReorder, { backgroundColor: tokens.brand.primary }]}
+              >
+                <Text style={s.btnReorderText}>Reorder</Text>
+              </View>
+            </ScalePressable>
+          )}
         </View>
       </View>
     </FadeInSlideView>
@@ -520,6 +565,12 @@ const MyOrdersScreen = ({ navigation }: any) => {
               onView={(o: any) =>
                 navigation?.navigate('ViewOrder', { order: o })
               }
+              onTrack={(o: any) =>
+                navigation?.navigate('OrderTracking', {
+                  order: o,
+                  orderId: o.invoice_no ?? o.OrderNumber ?? o.id,
+                })
+              }
               onReorder={async (o: any) => {
                 try {
                   const orderItems = o.items ?? o.OrderItems;
@@ -635,9 +686,37 @@ const s = StyleSheet.create({
   cardDateRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 11,
+  },
+  cardHeaderLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  orderNumPill: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    letterSpacing: 0.2,
+  },
+  cardDateSub: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  orderItemSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  orderThumbImg: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+  },
+  orderItemMeta: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   cardDate: { fontSize: 12.5, fontWeight: '700', color: '#FFFFFF', flex: 1 },
   cardTime: { fontSize: 11, color: 'rgba(255,255,255,0.65)' },

@@ -13,11 +13,13 @@ import PremiumTabBar from './PremiumTabBar';
 import {
   fetchUserRolePermissions,
   getCachedPermissions,
+  hasAuthenticatedSession,
   hasMenuPermission,
   PermissionEntry,
   subscribePermissionUpdates,
 } from '../shared/utils/permissionHelper';
 import { getAsyncData } from '../shared/utils/storage';
+import Toast from 'react-native-root-toast';
 
 import homeContainer from '../view/screens/home';
 import CategoryScreen from '../view/screens/Categories/CategoryScreen';
@@ -153,6 +155,24 @@ const HomeBottomTabNavigatorContent = () => {
   const canOrders = hasMenuPermission(permissions, 'Orders', 'READ');
   const canCart = hasMenuPermission(permissions, 'Cart', 'READ');
 
+  const createAuthTabListener =
+    (tabLabel: string) =>
+    ({ navigation, route }: any) => ({
+      tabPress: async (e: any) => {
+        const loggedIn = await hasAuthenticatedSession();
+        if (!loggedIn) {
+          e.preventDefault();
+          Toast.show(`Please sign in to access ${tabLabel}.`, {
+            duration: Toast.durations.SHORT,
+          });
+          navigation.navigate('Login', {
+            redirectTo: 'Home',
+            redirectTab: route.name,
+          });
+        }
+      },
+    });
+
   return (
     <Tab.Navigator
       initialRouteName="HomeTab"
@@ -172,6 +192,7 @@ const HomeBottomTabNavigatorContent = () => {
           name="ProductList"
           component={AnimatedCategoriesTab}
           options={{ tabBarLabel: 'Category' }}
+          listeners={createAuthTabListener('Categories')}
         />
       )}
 
@@ -180,6 +201,7 @@ const HomeBottomTabNavigatorContent = () => {
           name="MyOrders"
           component={AnimatedOrdersTab}
           options={{ tabBarLabel: 'Orders' }}
+          listeners={createAuthTabListener('Orders')}
         />
       )}
 
@@ -188,6 +210,7 @@ const HomeBottomTabNavigatorContent = () => {
           name="Cart"
           component={AnimatedCartTab}
           options={{ tabBarLabel: 'Cart' }}
+          listeners={createAuthTabListener('Cart')}
         />
       )}
 
@@ -195,6 +218,7 @@ const HomeBottomTabNavigatorContent = () => {
         name="AccountTab"
         component={AnimatedAccountTab}
         options={{ tabBarLabel: 'Account' }}
+        listeners={createAuthTabListener('Profile')}
       />
     </Tab.Navigator>
   );

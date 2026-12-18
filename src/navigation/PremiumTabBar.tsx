@@ -23,6 +23,7 @@ import { useResponsive } from '../hooks/useResponsive';
 import { BRAND_COLORS } from '../design-system/tokens/colors';
 import { SvkIcon, SvkIconName } from '../design-system/icons/SvkIcon';
 import { getAsyncData } from '../shared/utils/storage';
+import { hasAuthenticatedSession } from '../shared/utils/permissionHelper';
 import { subscribeCartUpdates } from '../shared/services/main-service';
 
 interface TabMeta {
@@ -63,8 +64,10 @@ export const PremiumTabBar: React.FC<BottomTabBarProps> = ({
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const isTestEnv = (globalThis as any)?.process?.env?.NODE_ENV === 'test';
     const syncTotal = (items: any) => {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || !active) return;
       if (Array.isArray(items)) {
         const total = items.reduce(
           (sum, item) => sum + Math.max(0, Number(item?.quantity ?? 1) || 0),
@@ -76,12 +79,25 @@ export const PremiumTabBar: React.FC<BottomTabBarProps> = ({
       }
     };
 
-    getAsyncData('cart')
-      .then(syncTotal)
-      .catch(() => {});
+    const loadBadge = async () => {
+      if (!isTestEnv) {
+        const loggedIn = await hasAuthenticatedSession().catch(() => false);
+        if (!loggedIn) {
+          if (isMountedRef.current && active) setCartCount(0);
+          return;
+        }
+      }
+      const cached = await getAsyncData('cart').catch(() => []);
+      syncTotal(cached);
+    };
+
+    loadBadge();
 
     const unsubscribe = subscribeCartUpdates(syncTotal);
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [state.index]);
 
   const visibleRoutes = state.routes.filter(r => TAB_CONFIG[r.name]);

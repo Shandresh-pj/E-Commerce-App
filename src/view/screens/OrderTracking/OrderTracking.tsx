@@ -47,6 +47,12 @@ import {
 } from '../../../design-system/components/AnimatedPrimitives';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
 import { SkeletonState } from '../../../design-system/components/SkeletonState';
+import { CheckoutDeliveryMap } from '../../elements/CheckoutDeliveryMap';
+import {
+  DEFAULT_PICKUP_HUB,
+  estimateGoogleMapsDeliveryEta,
+  MIN_DELIVERY_MINUTES,
+} from '../../../shared/utils/deliveryEta';
 import {
   advanceOrderStage,
   getTrackedOrder,
@@ -213,8 +219,43 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
   const routeProgress = STAGE_PROGRESS[stageIndex] ?? 0.42;
   const distanceLabel = STAGE_DISTANCES[stageIndex] ?? '1.5 km away';
 
+  const routeEta = useMemo(
+    () =>
+      estimateGoogleMapsDeliveryEta({
+        pickupLat: route?.params?.pickupLat ?? DEFAULT_PICKUP_HUB.lat,
+        pickupLng: route?.params?.pickupLng ?? DEFAULT_PICKUP_HUB.lng,
+        pickupLabel: DEFAULT_PICKUP_HUB.label,
+        dropLat:
+          route?.params?.dropLat ??
+          (order as any)?.delivery?.latitude,
+        dropLng:
+          route?.params?.dropLng ??
+          (order as any)?.delivery?.longitude,
+        dropLabel:
+          route?.params?.addressLine ||
+          (order as any)?.addressLine ||
+          order?.delivery?.instruction ||
+          'Drop Point',
+      }),
+    [
+      route?.params?.pickupLat,
+      route?.params?.pickupLng,
+      route?.params?.dropLat,
+      route?.params?.dropLng,
+      route?.params?.addressLine,
+      order,
+    ],
+  );
+
   const countdown = useMemo(() => {
-    if (!order) return { mins: 18, secs: 0, clock: 'Soon', delivered: false };
+    if (!order) {
+      return {
+        mins: Math.max(MIN_DELIVERY_MINUTES, routeEta.maxMinutes),
+        secs: 0,
+        clock: 'Soon',
+        delivered: false,
+      };
+    }
     if (stageIndex >= 3) {
       return {
         mins: 0,
@@ -223,11 +264,13 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
         delivered: true,
       };
     }
-    const targetMs = new Date(
-      order.delivery?.etaTargetIso || Date.now() + 20 * 60000,
-    ).getTime();
+    const maxSec = Math.max(MIN_DELIVERY_MINUTES, routeEta.maxMinutes) * 60;
+    const defaultTargetMs = Date.now() + maxSec * 1000;
+    const targetMs = order.delivery?.etaTargetIso
+      ? new Date(order.delivery.etaTargetIso).getTime()
+      : defaultTargetMs;
     const diffSec = Math.max(0, Math.round((targetMs - nowMs) / 1000));
-    const boundedSec = Math.min(diffSec, 60 * 60); // Max 1 hour SLA ceiling
+    const boundedSec = Math.min(diffSec, maxSec);
     const mins = Math.floor(boundedSec / 60);
     const secs = boundedSec % 60;
     return {
@@ -236,7 +279,7 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
       clock: formatClockTime(new Date(targetMs)),
       delivered: false,
     };
-  }, [order, stageIndex, nowMs]);
+  }, [order, stageIndex, nowMs, routeEta.maxMinutes]);
 
   const stages = useMemo(
     () => (order ? buildStageTelemetry(order) : []),
@@ -331,8 +374,26 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
           }
         >
           <View style={[isWideSplit && styles.splitRow]}>
-            {/* LEFT PANE: Live Animated Route Map + ETA + Rider Card */}
+            {/* LEFT PANE: Pickup-to-Drop Google Map Route + Animated Telemetry + ETA */}
             <View style={[isWideSplit && styles.splitLeft]}>
+              <FadeInSlideView delay={25}>
+                <CheckoutDeliveryMap
+                  addressLine={
+                    route?.params?.addressLine ||
+                    (order as any)?.addressLine ||
+                    order?.delivery?.instruction ||
+                    'Delivery Destination'
+                  }
+                  addressLabel="Drop Point"
+                  addressLat={routeEta.drop.lat}
+                  addressLng={routeEta.drop.lng}
+                  pickupLat={routeEta.pickup.lat}
+                  pickupLng={routeEta.pickup.lng}
+                  pickupLabel={routeEta.pickup.label}
+                  showRoute={true}
+                  height={isSmallPhone ? 168 : 190}
+                />
+              </FadeInSlideView>
               <FadeInSlideView delay={40}>
                 <Surface
                   variant="card"

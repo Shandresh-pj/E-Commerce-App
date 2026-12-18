@@ -1171,4 +1171,112 @@ describe('Full 7 APIs, Quick Load SWR, Home Banner & Professional Loader Suite',
       });
     }
   });
+
+  it('AttractiveProductCard resolves default variant for variant products, allows Customer Cart/Orders when partial RBAC exists, and redirects 401 cleanly', async () => {
+    await clearCachedPermissions();
+    await SecureStorageService.saveAuthToken('customer.jwt.token.value.123456');
+    mockStorage.set(
+      '@user',
+      JSON.stringify({ id: 101, userType: 'Customer', roleId: 8 }),
+    );
+    mockStorage.set(
+      '@role_permissions',
+      JSON.stringify([
+        {
+          id: 1,
+          action: 'READ',
+          status: 'Active',
+          menu: { id: 10, name: 'Coupons', path: '/coupons', isActive: true },
+        },
+      ]),
+    );
+
+    const cartPayloads: any[] = [];
+    let force401 = false;
+    mockedAxios.mockImplementation(async (cfg: any) => {
+      const u = String(cfg?.url || '');
+      if (u.endsWith('/cart/add')) {
+        if (force401) {
+          return { status: 401, data: { success: false, message: 'Invalid token' } };
+        }
+        cartPayloads.push(cfg?.data);
+        return { status: 200, data: { success: true, data: { id: 901, quantity: 1 } } };
+      }
+      return { status: 200, data: { success: true, data: [] } };
+    });
+
+    const onAddSpy = jest.fn();
+    const onBuySpy = jest.fn();
+    const onRequireLoginSpy = jest.fn();
+    let variantCard!: ReactTestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => {
+        variantCard = ReactTestRenderer.create(
+          <ThemeProvider>
+            <AttractiveProductCard
+              id={1}
+              title="ChiCken"
+              price={200}
+              stock={0}
+              productType="variant"
+              variants={[{ Id: 11, ProductId: 1, Price: '200.00', Stock: 20 }]}
+              onAddToCart={onAddSpy}
+              onBuyNow={onBuySpy}
+              onRequireLogin={onRequireLoginSpy}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      const addBtn = variantCard.root.findByProps({
+        accessibilityLabel: 'Add ChiCken to cart',
+      });
+      await act(async () => {
+        await addBtn.props.onPress();
+      });
+
+      expect(onAddSpy).toHaveBeenCalledTimes(1);
+      expect(cartPayloads[0]).toEqual(
+        expect.objectContaining({ product_id: 1, quantity: 1, variant_id: 11 }),
+      );
+
+      const buyBtn = variantCard.root.findByProps({
+        accessibilityLabel: 'Buy ChiCken now',
+      });
+      await act(async () => {
+        await buyBtn.props.onPress();
+      });
+      expect(onBuySpy).toHaveBeenCalledTimes(1);
+
+      // Simulate 401 Invalid token on another un-added card: triggers onRequireLogin cleanly without throwing
+      force401 = true;
+      await act(async () => {
+        variantCard.update(
+          <ThemeProvider>
+            <AttractiveProductCard
+              id={2}
+              title="Fresh Chicken"
+              price={250}
+              stock={16}
+              productType="single"
+              onAddToCart={onAddSpy}
+              onRequireLogin={onRequireLoginSpy}
+            />
+          </ThemeProvider>,
+        );
+      });
+      const addFreshBtn = variantCard.root.findByProps({
+        accessibilityLabel: 'Add Fresh Chicken to cart',
+      });
+      await act(async () => {
+        await addFreshBtn.props.onPress();
+      });
+      expect(onRequireLoginSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => {
+        variantCard?.unmount();
+      });
+      await clearCachedPermissions();
+    }
+  });
 });

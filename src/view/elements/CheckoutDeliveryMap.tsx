@@ -15,6 +15,11 @@ import {
   fetchGpsPosition,
   reverseGeocodePlaceName,
 } from '../../shared/utils/locationService';
+import {
+  buildGoogleMapsDirectionsUrl,
+  DEFAULT_PICKUP_HUB,
+  estimateGoogleMapsDeliveryEta,
+} from '../../shared/utils/deliveryEta';
 
 let LoadedMapView: any = null;
 try {
@@ -29,6 +34,10 @@ interface CheckoutDeliveryMapProps {
   pincode?: string;
   addressLat?: number;
   addressLng?: number;
+  pickupLat?: number;
+  pickupLng?: number;
+  pickupLabel?: string;
+  showRoute?: boolean;
   height?: number;
   compact?: boolean;
   onChangeAddressPress?: () => void;
@@ -52,6 +61,10 @@ export const CheckoutDeliveryMap: React.FC<CheckoutDeliveryMapProps> = ({
   pincode,
   addressLat,
   addressLng,
+  pickupLat = DEFAULT_PICKUP_HUB.lat,
+  pickupLng = DEFAULT_PICKUP_HUB.lng,
+  pickupLabel = DEFAULT_PICKUP_HUB.label,
+  showRoute = false,
   height = 176,
   compact = false,
   onChangeAddressPress,
@@ -162,10 +175,27 @@ export const CheckoutDeliveryMap: React.FC<CheckoutDeliveryMapProps> = ({
     }
   }, [loadLiveGps, loadShippingCoordinates, mode]);
 
+  const routeEstimate = estimateGoogleMapsDeliveryEta({
+    pickupLat,
+    pickupLng,
+    pickupLabel,
+    dropLat: coords.lat,
+    dropLng: coords.lng,
+    dropLabel: resolvedTitle,
+  });
+
   const openExternalGoogleMaps = () => {
-    const q = encodeURIComponent(
-      `${coords.lat},${coords.lng}`,
-    );
+    if (showRoute) {
+      const routeUrl = buildGoogleMapsDirectionsUrl(
+        routeEstimate.pickup.lat,
+        routeEstimate.pickup.lng,
+        routeEstimate.drop.lat,
+        routeEstimate.drop.lng,
+      );
+      Linking.openURL(routeUrl).catch(() => {});
+      return;
+    }
+    const q = encodeURIComponent(`${coords.lat},${coords.lng}`);
     const url =
       Platform.OS === 'ios'
         ? `https://maps.apple.com/?ll=${q}&q=${encodeURIComponent(resolvedTitle)}`
@@ -275,8 +305,9 @@ export const CheckoutDeliveryMap: React.FC<CheckoutDeliveryMapProps> = ({
           <LoadedMapView
             latitude={coords.lat}
             longitude={coords.lng}
-            userLatitude={coords.lat}
-            userLongitude={coords.lng}
+            userLatitude={showRoute ? routeEstimate.pickup.lat : coords.lat}
+            userLongitude={showRoute ? routeEstimate.pickup.lng : coords.lng}
+            routePoints={showRoute ? routeEstimate.routePoints : []}
             showRecenter={true}
             showMapType={false}
             recenterBottom={10}
@@ -290,10 +321,30 @@ export const CheckoutDeliveryMap: React.FC<CheckoutDeliveryMapProps> = ({
                 { color: tokens.content.secondary },
               ]}
             >
-              Google Map Ready · {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+              {showRoute
+                ? `${pickupLabel} → ${addressLabel || 'Drop Pin'} (${routeEstimate.distanceKm} km · ${routeEstimate.etaRangeLabel})`
+                : `Google Map Ready · ${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`}
             </Text>
           </View>
         )}
+
+        {showRoute ? (
+          <View
+            style={[
+              styles.routeEtaBadge,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(15, 23, 42, 0.9)'
+                  : 'rgba(255, 255, 255, 0.95)',
+                borderColor: tokens.brand.accentBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.routeEtaTitle, { color: tokens.brand.primary }]}>
+              {routeEstimate.etaRangeLabel} · {routeEstimate.distanceKm} km
+            </Text>
+          </View>
+        ) : null}
 
         {locating && (
           <View style={styles.locatingChip}>
@@ -319,7 +370,7 @@ export const CheckoutDeliveryMap: React.FC<CheckoutDeliveryMapProps> = ({
           <Text
             style={[styles.gmapsChipText, { color: tokens.content.primary }]}
           >
-            Open in Google Maps
+            {showRoute ? 'Directions in Google Maps' : 'Open in Google Maps'}
           </Text>
         </Pressable>
 
@@ -463,5 +514,18 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 10.5,
     fontWeight: '800',
+  },
+  routeEtaBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  routeEtaTitle: {
+    fontSize: 10.5,
+    fontWeight: '900',
   },
 });

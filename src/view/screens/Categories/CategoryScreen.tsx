@@ -635,7 +635,7 @@ export const CategoryScreen = ({ route }: any) => {
 
   const handleQuantityDecrease = async (id: number) => {
     const targetId = Number(id);
-    const existing = cartItems.find(c => Number(c.id) === targetId);
+    const existing = cartItems.find(c => Number(c.product_id ?? c.id) === targetId);
     if (existing) {
       const access = await authorizeClientFlow(
         'Cart',
@@ -648,10 +648,10 @@ export const CategoryScreen = ({ route }: any) => {
         });
         return;
       }
-      if (existing.quantity === 1) {
-        await removeFromApiCart(existing.cartItemId || targetId);
+      if (existing.quantity <= 1) {
+        await removeFromApiCart(targetId);
       } else {
-        await addToApiCart(targetId, -1);
+        await addToApiCart(targetId, -1, existing);
       }
       loadCart();
     }

@@ -7,7 +7,6 @@ import {
   ScrollView,
   Pressable,
   Modal,
-  TouchableOpacity,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -28,6 +27,7 @@ import {
   fetchApiCart,
   addToApiCart,
   removeFromApiCart,
+  clearApiCart,
   fetchAllCoupons,
   validateCouponCode,
   calculateCouponDiscount,
@@ -149,10 +149,10 @@ export const CartScreen = ({ navigation }: any) => {
 
   const updateQuantity = async (id: number | string, delta: number) => {
     const prodId = Number(id);
+    const existing = cartItems.find(
+      item => Number(item.product_id ?? item.id) === prodId,
+    );
     if (delta < 0) {
-      const existing = cartItems.find(
-        item => Number(item.id ?? item.product_id) === prodId,
-      );
       const action = existing && existing.quantity <= 1 ? 'DELETE' : 'UPDATE';
       const access = await authorizeClientFlow('Cart', action, {
         requireAuth: false,
@@ -164,9 +164,11 @@ export const CartScreen = ({ navigation }: any) => {
         return;
       }
       if (existing && existing.quantity <= 1) {
-        await removeFromApiCart(Number(existing.cartItemId ?? prodId));
+        await removeFromApiCart(
+          Number(existing.product_id ?? existing.id ?? existing.cartItemId),
+        );
       } else {
-        await addToApiCart(prodId, -1);
+        await addToApiCart(prodId, -1, existing);
       }
     } else {
       const access = await authorizeClientFlow('Cart', 'UPDATE', {
@@ -178,7 +180,7 @@ export const CartScreen = ({ navigation }: any) => {
         });
         return;
       }
-      await addToApiCart(prodId, 1);
+      await addToApiCart(prodId, 1, existing);
     }
   };
 
@@ -216,6 +218,27 @@ export const CartScreen = ({ navigation }: any) => {
   );
   const allSelected =
     cartItems.length > 0 && selectedItems.length === cartItems.length;
+
+  const handleClearCart = async () => {
+    const access = await authorizeClientFlow('Cart', 'DELETE', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Cart update is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    await clearApiCart();
+    setCartItems([]);
+    setSelectedKeys(new Set());
+    setAppliedCouponCode('');
+    setAppliedDiscount(0);
+    setPromoCode('');
+    Toast.show('All items removed from Cart.', {
+      duration: Toast.durations.SHORT,
+    });
+  };
 
   const toggleSelectAll = () => {
     if (allSelected) {
@@ -430,14 +453,32 @@ export const CartScreen = ({ navigation }: any) => {
                   {allSelected ? 'All Items Selected' : 'Select All Items'}
                 </Text>
               </Pressable>
-              <Text
-                style={[
-                  styles.selectedBadgeText,
-                  { color: tokens.brand.primary },
-                ]}
-              >
-                {selectedItems.length} of {cartItems.length} selected
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text
+                  style={[
+                    styles.selectedBadgeText,
+                    { color: tokens.brand.primary },
+                  ]}
+                >
+                  {selectedItems.length} of {cartItems.length} selected
+                </Text>
+                <Pressable
+                  onPress={handleClearCart}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear all items from cart"
+                  style={[
+                    styles.clearCartBtn,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(239, 68, 68, 0.16)'
+                        : 'rgba(239, 68, 68, 0.1)',
+                      borderColor: 'rgba(239, 68, 68, 0.35)',
+                    },
+                  ]}
+                >
+                  <Text style={styles.clearCartBtnText}>Clear All</Text>
+                </Pressable>
+              </View>
             </View>
 
             {cartItems.map((item, idx) => {
@@ -541,7 +582,9 @@ export const CartScreen = ({ navigation }: any) => {
 
                       <View style={styles.stepperRow}>
                         <Pressable
-                          onPress={() => updateQuantity(item.id, -1)}
+                          onPress={() =>
+                            updateQuantity(item.product_id ?? item.id, -1)
+                          }
                           style={[
                             styles.stepperBtn,
                             { backgroundColor: tokens.brand.primary },
@@ -558,13 +601,35 @@ export const CartScreen = ({ navigation }: any) => {
                           {item.quantity}
                         </Text>
                         <Pressable
-                          onPress={() => updateQuantity(item.id, 1)}
+                          onPress={() =>
+                            updateQuantity(item.product_id ?? item.id, 1)
+                          }
                           style={[
                             styles.stepperBtn,
                             { backgroundColor: tokens.brand.primary },
                           ]}
                         >
                           <SvkIcon name="plus" size={13} color="#FFFFFF" />
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            removeFromApiCart(
+                              Number(item.product_id ?? item.id ?? item.cartItemId),
+                            )
+                          }
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove ${nameStr} from cart`}
+                          style={[
+                            styles.removeItemBtn,
+                            {
+                              backgroundColor: isDark
+                                ? 'rgba(239, 68, 68, 0.16)'
+                                : 'rgba(239, 68, 68, 0.08)',
+                            },
+                          ]}
+                        >
+                          <SvkIcon name="trash" size={13} color="#EF4444" />
                         </Pressable>
                       </View>
                     </View>
@@ -582,7 +647,7 @@ export const CartScreen = ({ navigation }: any) => {
               >
                 <View style={styles.promoRow}>
                   <TextInput
-                    placeholder="Apply Promo Code (e.g. SVK20)"
+                    placeholder="Promo code (e.g. SVK20)"
                     value={promoCode}
                     onChangeText={setPromoCode}
                     containerStyle={{ flex: 1, marginVertical: 0 }}
@@ -593,26 +658,53 @@ export const CartScreen = ({ navigation }: any) => {
                     variant="primary"
                     size="sm"
                     fullWidth={false}
-                    style={{ marginLeft: 8, height: 48, borderRadius: 16 }}
+                    style={{ marginLeft: 8, height: 46, borderRadius: 14, paddingHorizontal: 14 }}
                   />
                 </View>
-                <TouchableOpacity
-                  onPress={openCouponsModal}
-                  style={styles.viewCouponsBtn}
-                  activeOpacity={0.75}
-                >
-                  <SvkIcon name="tag" size={13} color={tokens.brand.primary} />
-                  <Text
-                    style={[
-                      styles.viewCouponsText,
-                      { color: tokens.brand.primary },
-                    ]}
-                  >
-                    {appliedCouponCode
-                      ? `Applied: ${appliedCouponCode} · Switch Offer`
-                      : 'View Available Promo Codes'}
-                  </Text>
-                </TouchableOpacity>
+                <View style={styles.promoFooterRow}>
+                  <ScalePressable onPress={openCouponsModal}>
+                    <View
+                      style={[
+                        styles.shortPromoBtn,
+                        {
+                          backgroundColor: tokens.brand.primarySoft,
+                          borderColor: tokens.brand.accentBorder,
+                        },
+                      ]}
+                    >
+                      <SvkIcon name="tag" size={12} color={tokens.brand.primary} />
+                      <Text
+                        style={[
+                          styles.shortPromoBtnText,
+                          { color: tokens.brand.primary },
+                        ]}
+                      >
+                        {appliedCouponCode ? `${appliedCouponCode} ✓` : 'Promo Codes'}
+                      </Text>
+                    </View>
+                  </ScalePressable>
+                  {appliedCouponCode ? (
+                    <Text
+                      style={[
+                        styles.appliedHintText,
+                        { color: tokens.semantic.success },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Offer active · Tap to switch
+                    </Text>
+                  ) : (
+                    <Text
+                      style={[
+                        styles.appliedHintText,
+                        { color: tokens.content.tertiary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Tap to view available discounts
+                    </Text>
+                  )}
+                </View>
               </View>
             </FadeInSlideView>
 
@@ -816,7 +908,10 @@ export const CartScreen = ({ navigation }: any) => {
             style={StyleSheet.absoluteFill}
             onPress={() => setCouponsModalVisible(false)}
           />
-          <View
+          <FadeInSlideView
+            delay={20}
+            direction="up"
+            distance={28}
             style={[
               styles.modalSheet,
               {
@@ -1040,7 +1135,7 @@ export const CartScreen = ({ navigation }: any) => {
                 })}
               </ScrollView>
             )}
-          </View>
+          </FadeInSlideView>
         </View>
       </Modal>
     </MovingBackground>
@@ -1192,6 +1287,25 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginHorizontal: 12,
   },
+  clearCartBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  clearCartBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#EF4444',
+  },
+  removeItemBtn: {
+    marginLeft: 'auto',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   promoCard: {
     padding: 14,
     borderRadius: 20,
@@ -1202,16 +1316,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  viewCouponsBtn: {
+  promoFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    gap: 10,
+  },
+  shortPromoBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 10,
-    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
   },
-  viewCouponsText: {
-    fontSize: 12.5,
+  shortPromoBtnText: {
+    fontSize: 12,
     fontWeight: '800',
+  },
+  appliedHintText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'right',
   },
   billCard: {
     padding: 16,

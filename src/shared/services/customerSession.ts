@@ -303,6 +303,10 @@ export async function getStoredAuthToken(): Promise<string | null> {
     if (typeof secureTok === 'string' && secureTok.trim().length > 0) {
       return secureTok.trim();
     }
+    const asyncTok = await getAsyncData('authToken');
+    if (typeof asyncTok === 'string' && asyncTok.trim().length > 0) {
+      return asyncTok.trim();
+    }
     const user = await getStoredSessionUser();
     const tok =
       user?.token ??

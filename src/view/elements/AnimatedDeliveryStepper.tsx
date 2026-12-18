@@ -39,7 +39,7 @@ interface AnimatedDeliveryStepperProps {
   currentStep: number;
 }
 
-const TRAVEL_DURATION_MS = 1350;
+const TRAVEL_DURATION_MS = 1250;
 
 const MiniRealisticRiderSvg: React.FC<{
   width: number;
@@ -165,22 +165,21 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
   const [isTraveling, setIsTraveling] = useState(false);
   const prevStepRef = useRef<number>(currentStep);
 
-  // Miniature line-hugged proportions
-  const riderW = isSmallPhone ? 28 : isTablet ? 36 : 32;
-  const riderH = isSmallPhone ? 21 : isTablet ? 27 : 24;
-  const railInset = isSmallPhone ? 20 : 24;
+  // Slightly larger courier proportions for clear, crisp visibility along the line
+  const riderW = isSmallPhone ? 36 : isTablet ? 48 : 42;
+  const riderH = isSmallPhone ? 27 : isTablet ? 36 : 32;
+  const railInset = isSmallPhone ? 22 : 26;
 
   const clampedIdx = Math.max(0, Math.min(steps.length - 1, currentStep - 1));
   const progressRatio = steps.length > 1 ? clampedIdx / (steps.length - 1) : 1;
 
   const riderRatio = useSharedValue(progressRatio);
-  const idleBob = useSharedValue(0);
-  const hopY = useSharedValue(0);
+  const steadyGlideY = useSharedValue(0);
   const leanDeg = useSharedValue(0);
-  const bounceScale = useSharedValue(1);
   const facingDir = useSharedValue(1);
   const trailOpacity = useSharedValue(0);
   const reactionPop = useSharedValue(1);
+  const cuteReactionFloat = useSharedValue(0);
 
   useEffect(() => {
     const prevStep = prevStepRef.current;
@@ -196,54 +195,37 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
     setIsTraveling(true);
     facingDir.value = forward ? 1 : -1;
 
-    // Slow, graceful cruise strictly along the track line
+    // Smooth, steady horizontal cruise along the delivery line (no jumping/hopping)
     riderRatio.value = withTiming(progressRatio, {
       duration: TRAVEL_DURATION_MS,
       easing: Easing.inOut(Easing.cubic),
     });
 
-    // Cute takeoff micro-wheelie -> aerodynamic forward lean -> soft brake settle
+    // Subtle, calm aerodynamic glide tilt — steady on track without wheelies or hops
     leanDeg.value = withSequence(
-      withTiming(forward ? -8 : 8, {
-        duration: 240,
+      withTiming(forward ? 2.5 : -2.5, {
+        duration: 280,
         easing: Easing.out(Easing.quad),
       }),
-      withTiming(forward ? 5 : -5, {
-        duration: 740,
-        easing: Easing.inOut(Easing.ease),
-      }),
-      withSpring(0, { damping: 11, stiffness: 200 }),
-    );
-
-    // Subtle suspension dip during cruise, cute celebratory double-hop upon arrival
-    hopY.value = withSequence(
-      withTiming(-3, { duration: 300, easing: Easing.out(Easing.quad) }),
-      withTiming(0, { duration: 550, easing: Easing.inOut(Easing.ease) }),
-      withTiming(-5, { duration: 220, easing: Easing.out(Easing.quad) }),
-      withSpring(0, { damping: 9, stiffness: 240 }),
-    );
-
-    bounceScale.value = withSequence(
-      withTiming(1.06, { duration: 200 }),
       withDelay(
-        850,
-        withSequence(
-          withTiming(1.1, { duration: 120 }),
-          withSpring(1, { damping: 10, stiffness: 230 }),
-        ),
+        680,
+        withTiming(0, {
+          duration: 290,
+          easing: Easing.inOut(Easing.cubic),
+        }),
       ),
     );
 
     trailOpacity.value = withSequence(
-      withTiming(1, { duration: 160 }),
-      withDelay(880, withTiming(0, { duration: 280 })),
+      withTiming(1, { duration: 180 }),
+      withDelay(800, withTiming(0, { duration: 270 })),
     );
 
     reactionPop.value = withSequence(
-      withTiming(0.86, { duration: 120 }),
+      withTiming(0.88, { duration: 120 }),
       withDelay(
-        TRAVEL_DURATION_MS - 180,
-        withSpring(1, { damping: 9, stiffness: 260 }),
+        TRAVEL_DURATION_MS - 200,
+        withSpring(1, { damping: 12, stiffness: 220 }),
       ),
     );
 
@@ -261,10 +243,19 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
     AccessibilityInfo.isReduceMotionEnabled()
       .then(reduced => {
         if (!active || reduced) return;
-        idleBob.value = withRepeat(
+        // Very gentle engine hum / breeze float for cute reaction bubble (never jumps!)
+        steadyGlideY.value = withRepeat(
           withSequence(
-            withTiming(-1.2, { duration: 520, easing: Easing.inOut(Easing.ease) }),
-            withTiming(0, { duration: 520, easing: Easing.inOut(Easing.ease) }),
+            withTiming(-0.6, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+            withTiming(0, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+          ),
+          -1,
+          true,
+        );
+        cuteReactionFloat.value = withRepeat(
+          withSequence(
+            withTiming(-3, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
+            withTiming(0, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
           ),
           -1,
           true,
@@ -274,7 +265,7 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
     return () => {
       active = false;
     };
-  }, [idleBob]);
+  }, [steadyGlideY, cuteReactionFloat]);
 
   // Center rider along the horizontal track line from center of stop 1 to center of last stop
   const railLength = Math.max(0, trackWidth - railInset * 2);
@@ -284,10 +275,19 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
       {
         translateX: railInset + riderRatio.value * railLength - riderW * 0.5,
       },
-      { translateY: idleBob.value + hopY.value },
-      { scaleX: facingDir.value * bounceScale.value },
-      { scaleY: bounceScale.value },
+      { translateY: steadyGlideY.value },
+      { scaleX: facingDir.value },
       { rotate: `${leanDeg.value}deg` },
+    ],
+  }));
+
+  const cuteBubbleStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: railInset + riderRatio.value * railLength - 18,
+      },
+      { translateY: cuteReactionFloat.value },
+      { scale: reactionPop.value },
     ],
   }));
 
@@ -298,9 +298,8 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
         translateX:
           railInset +
           riderRatio.value * railLength +
-          (facingDir.value === 1 ? -riderW * 0.85 : riderW * 0.52),
+          (facingDir.value === 1 ? -riderW * 0.82 : riderW * 0.48),
       },
-      { translateY: hopY.value * 0.5 },
     ],
   }));
 
@@ -333,10 +332,20 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
     : currentStep === 1
     ? '📍 Pinned'
     : currentStep === 2
-    ? '⚡ Fast'
+    ? '⚡ Express'
     : currentStep === 3
-    ? '🛡️ Safe'
+    ? '🛡️ Secured'
     : '✨ Ready';
+
+  const cuteRiderReaction = isTraveling
+    ? '💨'
+    : currentStep === 1
+    ? '👋 Hi!'
+    : currentStep === 2
+    ? '📦 Fast'
+    : currentStep === 3
+    ? '✨ Safe'
+    : '🎉 Yay!';
 
   return (
     <View
@@ -424,8 +433,32 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
         style={styles.trackStage}
         onLayout={e => setTrackWidth(e.nativeEvent.layout.width)}
       >
-        {/* Top Track Strip where the miniature rider hugs the delivery line */}
-        <View style={[styles.riderLane, { height: riderH + 2 }]}>
+        {/* Top Track Strip where the rider glides steadily along the delivery line with cute reactions */}
+        <View style={[styles.riderLane, { height: riderH + 20 }]}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.cuteReactionBubble,
+              {
+                bottom: riderH + 2,
+                backgroundColor: isDark
+                  ? 'rgba(30, 58, 138, 0.9)'
+                  : '#FFFFFF',
+                borderColor: tokens.brand.accentBorder,
+              },
+              cuteBubbleStyle,
+            ]}
+          >
+            <Text
+              style={[
+                styles.cuteReactionText,
+                { color: isDark ? '#F8FAFC' : tokens.brand.primary },
+              ]}
+            >
+              {cuteRiderReaction}
+            </Text>
+          </Animated.View>
+
           <Animated.View
             pointerEvents="none"
             style={[styles.breezeCluster, { bottom: 6 }, breezeAnimStyle]}
@@ -679,5 +712,19 @@ const styles = StyleSheet.create({
   nodeLabel: {
     marginTop: 3,
     letterSpacing: 0.1,
+  },
+  cuteReactionBubble: {
+    position: 'absolute',
+    left: 0,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 10,
+    borderWidth: 1,
+    zIndex: 6,
+    elevation: 2,
+  },
+  cuteReactionText: {
+    fontSize: 9,
+    fontWeight: '800',
   },
 });

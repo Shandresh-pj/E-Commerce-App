@@ -38,6 +38,7 @@ import PaymentSuccessModalView from '../../elements/PaymentSuccessModal';
 import { RazorpayCheckoutModal } from '../../elements/RazorpayCheckoutModal';
 import { AnimatedDeliveryStepper } from '../../elements/AnimatedDeliveryStepper';
 import { CheckoutDeliveryMap } from '../../elements/CheckoutDeliveryMap';
+import { estimateGoogleMapsDeliveryEta } from '../../../shared/utils/deliveryEta';
 import {
   calculateCouponDiscount,
   createManualPayment,
@@ -238,6 +239,16 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
     [addresses, selectedAddressId],
   );
 
+  const deliveryEta = useMemo(
+    () =>
+      estimateGoogleMapsDeliveryEta({
+        dropLat: activeAddress?.latitude,
+        dropLng: activeAddress?.longitude,
+        dropLabel: activeAddress?.label || 'Delivery Pin',
+      }),
+    [activeAddress?.latitude, activeAddress?.longitude, activeAddress?.label],
+  );
+
   const finalizeCartCleanup = async (itemsToClear: any[]) => {
     const liveCart = await fetchApiCart().catch(() => []);
     const baseline =
@@ -287,19 +298,33 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
     appLabel: string,
     amountPaid: number,
   ) => {
+    const etaMsg = `Order confirmed via ${appLabel} · Est. arrival ${deliveryEta.etaRangeLabel}.`;
     const receipt: PaymentSuccessReceipt = {
       transactionId,
       amount: amountPaid,
       appLabel,
       upiId: selectedPayment === 'upi' ? DEFAULT_MERCHANT_VPA : undefined,
-      message: `Order confirmed cleanly via ${appLabel}.`,
+      message: etaMsg,
       paidAt: new Date().toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
       }),
     };
+    const trackingParams = {
+      orderId: transactionId,
+      etaMinutes: deliveryEta.maxMinutes,
+      pickupLat: deliveryEta.pickup.lat,
+      pickupLng: deliveryEta.pickup.lng,
+      dropLat: deliveryEta.drop.lat,
+      dropLng: deliveryEta.drop.lng,
+      addressLine: activeAddress
+        ? [activeAddress.line1, activeAddress.city, activeAddress.state]
+            .filter(Boolean)
+            .join(', ')
+        : 'Delivery Destination',
+    };
     if (hasGlobalPaymentSuccessHost()) {
-      navigation?.navigate?.('MyOrders');
+      navigation?.navigate?.('OrderTracking', trackingParams);
       emitPaymentSuccess(receipt);
     } else {
       setLocalReceipt(receipt);
@@ -495,10 +520,28 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
         }
       }
 
-      Alert.alert(
-        'Checkout Error',
+      const errMsg = String(
         orderRes.message || 'Could not complete order. Please try again.',
       );
+      if (
+        orderRes.status === 401 ||
+        /invalid token|jwt expired|token.*expired|unauthorized/i.test(errMsg)
+      ) {
+        Alert.alert(
+          'Session Expired',
+          'Your sign-in token expired or is invalid. Please sign in again to complete checkout.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Sign In',
+              onPress: () =>
+                navigation?.navigate?.('Login', { redirectTo: 'PlaceOrder' }),
+            },
+          ],
+        );
+      } else {
+        Alert.alert('Checkout Error', errMsg);
+      }
     } catch {
       Alert.alert(
         'Checkout Error',
@@ -767,14 +810,14 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
               {[
                 {
                   id: 'express',
-                  title: 'Express Delivery',
-                  eta: 'Arrives in 2-3 Business Days',
+                  title: 'Express Concierge Delivery',
+                  eta: `Arrives in ${deliveryEta.etaRangeLabel} · ${deliveryEta.distanceKm} km route`,
                   price: subtotal >= 500 ? 'FREE' : '₹49.00',
                 },
                 {
                   id: 'standard',
                   title: 'Standard Complimentary',
-                  eta: 'Arrives in 5-7 Business Days',
+                  eta: `Scheduled Window (${Math.max(30, deliveryEta.maxMinutes + 15)} mins)`,
                   price: 'FREE',
                 },
               ].map(item => (
@@ -919,7 +962,11 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
                 pincode={activeAddress?.pincode}
                 addressLat={activeAddress?.latitude}
                 addressLng={activeAddress?.longitude}
-                height={138}
+                pickupLat={deliveryEta.pickup.lat}
+                pickupLng={deliveryEta.pickup.lng}
+                pickupLabel={deliveryEta.pickup.label}
+                showRoute={true}
+                height={150}
                 compact={true}
               />
               <Surface

@@ -64,7 +64,7 @@ const FLAGSHIP_PILLARS: FlagshipPillar[] = [
     sub: 'Instant cart sync & smart gallery',
     metric: '2,400+ Picks · 4.9 ★',
     icon: 'sparkles',
-    chipColor: '#60A5FA',
+    chipColor: '#F5C451',
   },
   {
     id: 'express',
@@ -84,7 +84,7 @@ const FLAGSHIP_PILLARS: FlagshipPillar[] = [
     sub: 'Cards, GPay, PhonePe & Coupons',
     metric: '256-Bit Encrypted',
     icon: 'shieldCheck',
-    chipColor: '#93C5FD',
+    chipColor: '#60A5FA',
   },
 ];
 
@@ -220,9 +220,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
             -1,
             false,
           );
-          cycleTimer = setInterval(() => {
-            setActiveShowcaseIdx(prev => (prev + 1) % FLAGSHIP_PILLARS.length);
-          }, 3400);
+          if ((globalThis as any)?.process?.env?.NODE_ENV !== 'test') {
+            cycleTimer = setInterval(() => {
+              setActiveShowcaseIdx(prev => (prev + 1) % FLAGSHIP_PILLARS.length);
+            }, 3600);
+          }
         }
       })
       .catch(() => {});
@@ -335,8 +337,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
       <LinearGradient
         colors={
           isDark
-            ? ['#09132B', '#11224D', '#1E3A8A']
-            : ['#0F1E46', '#1E3A8A', '#2563EB']
+            ? ['#060B1E', '#0F214D', '#1E3A8A']
+            : ['#0A1638', '#153175', '#2563EB']
         }
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
@@ -344,22 +346,22 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
           styles.galleryFrame,
           {
             borderColor: isDark
-              ? 'rgba(96, 165, 250, 0.38)'
-              : 'rgba(255, 255, 255, 0.28)',
+              ? 'rgba(245, 196, 81, 0.36)'
+              : 'rgba(245, 196, 81, 0.44)',
           },
         ]}
       >
-        {/* Ambient Sapphire Radial Vector Mesh */}
+        {/* Ambient Sapphire & Champagne Gold Radial Vector Mesh */}
         <Animated.View
           style={[styles.galleryBgGlow, auraStyle]}
           pointerEvents="none"
         >
           <Svg width={stageWidth} height={stageHeight} viewBox="0 0 360 240">
             <Defs>
-              <RadialGradient id="introSapphireGlow" cx="76%" cy="24%" r="68%">
-                <Stop offset="0%" stopColor="#60A5FA" stopOpacity="0.34" />
-                <Stop offset="55%" stopColor="#38BDF8" stopOpacity="0.14" />
-                <Stop offset="100%" stopColor="#0F1E46" stopOpacity="0" />
+              <RadialGradient id="introSapphireGlow" cx="78%" cy="22%" r="68%">
+                <Stop offset="0%" stopColor="#F5C451" stopOpacity="0.24" />
+                <Stop offset="45%" stopColor="#38BDF8" stopOpacity="0.18" />
+                <Stop offset="100%" stopColor="#08122E" stopOpacity="0" />
               </RadialGradient>
             </Defs>
             <Rect
@@ -375,7 +377,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
               y1="42"
               x2="342"
               y2="42"
-              stroke="rgba(191, 219, 254, 0.14)"
+              stroke="rgba(245, 196, 81, 0.16)"
               strokeWidth="1"
             />
             <Line
@@ -383,14 +385,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
               y1="194"
               x2="342"
               y2="194"
-              stroke="rgba(191, 219, 254, 0.12)"
+              stroke="rgba(191, 219, 254, 0.14)"
               strokeWidth="1"
             />
             <Circle
               cx="290"
               cy="108"
               r="64"
-              stroke="rgba(147, 197, 253, 0.18)"
+              stroke="rgba(245, 196, 81, 0.22)"
               strokeWidth="1.2"
               strokeDasharray="5 5"
               fill="none"
@@ -403,7 +405,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
             pointerEvents="none"
             style={[
               styles.shimmerBeam,
-              { backgroundColor: 'rgba(191, 219, 254, 0.10)' },
+              { backgroundColor: 'rgba(253, 230, 138, 0.09)' },
               shimmerAnimStyle,
             ]}
           />
@@ -412,11 +414,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         {/* Top Bar inside Stage */}
         <View style={styles.galleryTopRow}>
           <View style={styles.galleryEyebrowRow}>
-            <PulseAuraDot size={6} color="#34D399" />
+            <PulseAuraDot size={6} color="#F5C451" />
             <Text style={styles.gallerySeasonText}>SVK FLAGSHIP · 2026</Text>
           </View>
           <View style={styles.verifiedTag}>
-            <SvkIcon name="shieldCheck" size={11} color="#93C5FD" />
+            <SvkIcon name="shieldCheck" size={11} color="#F5C451" />
             <Text style={styles.verifiedTagText}>VERIFIED STORE</Text>
           </View>
         </View>
@@ -511,7 +513,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
                     styles.pillarDot,
                     {
                       backgroundColor: isCurrent
-                        ? '#38BDF8'
+                        ? '#F5C451'
                         : 'rgba(255,255,255,0.38)',
                     },
                   ]}
@@ -550,16 +552,21 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
           styles.brandBadgeRow,
           {
             backgroundColor: isDark
-              ? 'rgba(59, 130, 246, 0.16)'
-              : 'rgba(37, 99, 235, 0.09)',
+              ? 'rgba(245, 196, 81, 0.14)'
+              : 'rgba(37, 99, 235, 0.08)',
             borderColor: isDark
-              ? 'rgba(96, 165, 250, 0.34)'
-              : 'rgba(37, 99, 235, 0.22)',
+              ? 'rgba(245, 196, 81, 0.36)'
+              : 'rgba(217, 119, 6, 0.28)',
           },
         ]}
       >
-        <PulseAuraDot size={6} color={tokens.brand.primary} />
-        <Text style={[styles.brandBadgeText, { color: tokens.brand.primary }]}>
+        <PulseAuraDot size={6} color={tokens.brand.gold} />
+        <Text
+          style={[
+            styles.brandBadgeText,
+            { color: isDark ? tokens.brand.gold : tokens.brand.primary },
+          ]}
+        >
           SVK MART • SVK SIGNATURE COLLECTION
         </Text>
       </View>
@@ -576,7 +583,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         ]}
       >
         Curated Luxury,{'\n'}
-        <Text style={{ color: tokens.brand.primary }}>Effortlessly Yours</Text>
+        <Text style={{ color: isDark ? tokens.brand.gold : tokens.brand.primary }}>
+          Effortlessly Yours
+        </Text>
       </Text>
 
       <Text
@@ -802,7 +811,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   gallerySeasonText: {
-    color: '#BFDBFE',
+    color: '#FDE68A',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.3,
@@ -811,15 +820,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderColor: 'rgba(191, 219, 254, 0.3)',
+    backgroundColor: 'rgba(245, 196, 81, 0.14)',
+    borderColor: 'rgba(245, 196, 81, 0.36)',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 12,
     borderWidth: 1,
   },
   verifiedTagText: {
-    color: '#E0F2FE',
+    color: '#FEF3C7',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.8,
@@ -838,8 +847,8 @@ const styles = StyleSheet.create({
   },
   orbitalHairline: {
     position: 'absolute',
-    borderWidth: 1.1,
-    borderColor: 'rgba(147, 197, 253, 0.45)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(245, 196, 81, 0.48)',
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
@@ -849,13 +858,13 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#F5C451',
   },
   centralEmblem: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.2,
-    borderColor: 'rgba(191, 219, 254, 0.42)',
+    borderWidth: 1.3,
+    borderColor: 'rgba(245, 196, 81, 0.44)',
     elevation: 6,
   },
   spotlightPanel: {
@@ -914,8 +923,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
   },
   pillarTabActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.20)',
-    borderColor: 'rgba(147, 197, 253, 0.55)',
+    backgroundColor: 'rgba(245, 196, 81, 0.16)',
+    borderColor: 'rgba(245, 196, 81, 0.56)',
   },
   pillarDot: {
     width: 5,

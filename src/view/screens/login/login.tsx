@@ -85,7 +85,7 @@ const DOMAIN_SUGGESTIONS = [
 const MAX_RESEND_ATTEMPTS = 3;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export const Login = ({ navigation, dispatch }: any) => {
+export const Login = ({ navigation, route, dispatch }: any) => {
   const insets = useSafeAreaInsets();
   const { isDark, tokens } = useTheme();
   const { width, isTablet, formMaxWidth, contentPadding, fs } = useResponsive();
@@ -222,9 +222,18 @@ export const Login = ({ navigation, dispatch }: any) => {
         duration: Toast.durations.SHORT,
       });
 
-      navigation?.replace?.('Home');
+      const redirectTo = route?.params?.redirectTo;
+      const redirectTab = route?.params?.redirectTab;
+      const redirectParams = route?.params?.redirectParams;
+      if (redirectTo === 'Home' && redirectTab) {
+        navigation?.replace?.('Home', { screen: redirectTab });
+      } else if (redirectTo && redirectTo !== 'Login') {
+        navigation?.replace?.(redirectTo, redirectParams);
+      } else {
+        navigation?.replace?.('Home');
+      }
     },
-    [dispatch, exitProgress, navigation],
+    [dispatch, exitProgress, navigation, route?.params],
   );
 
   const runEmailCheck = useCallback(async (targetEmail: string) => {

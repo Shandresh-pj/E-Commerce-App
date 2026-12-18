@@ -389,6 +389,35 @@ export const resolveUserRoleLabel = (userObj: any): string => {
   return 'Customer';
 };
 
+export const hasAuthenticatedSession = async (): Promise<boolean> => {
+  const [storedUser, storageToken, secureToken] = await Promise.all([
+    getAsyncData('user'),
+    getAsyncData('authToken'),
+    SecureStorageService.getAuthToken().catch(() => null),
+  ]);
+  const userObj = storedUser?.user || storedUser || null;
+  return Boolean(
+    (typeof storageToken === 'string' && storageToken.trim()) ||
+      (typeof secureToken === 'string' && secureToken.trim()) ||
+      (userObj &&
+        (userObj.id || userObj.Id || userObj._id || userObj.email || userObj.phone)),
+  );
+};
+
+export const ensureLoggedInOrRedirect = async (
+  navigation: any,
+  redirectTo?: string,
+  redirectParams?: Record<string, any>,
+): Promise<boolean> => {
+  const loggedIn = await hasAuthenticatedSession();
+  if (loggedIn) return true;
+  navigation?.navigate?.('Login', {
+    ...(redirectTo ? { redirectTo } : {}),
+    ...(redirectParams ? { redirectParams } : {}),
+  });
+  return false;
+};
+
 /**
  * Step-by-step client application access control verification:
  *   Step 1 (AUTH): Verifies session/token when `requireAuth` is true.
@@ -407,17 +436,9 @@ export const authorizeClientFlow = async (
   const requireAuth = options?.requireAuth !== false;
 
   // Step 1: Authentication / Token check
-  const [storedUser, storageToken, secureToken] = await Promise.all([
-    getAsyncData('user'),
-    getAsyncData('authToken'),
-    SecureStorageService.getAuthToken().catch(() => null),
-  ]);
+  const hasSession = await hasAuthenticatedSession();
+  const storedUser = requireAuth && hasSession ? await getAsyncData('user') : await getAsyncData('user');
   const userObj = storedUser?.user || storedUser || null;
-  const hasSession = Boolean(
-    (typeof storageToken === 'string' && storageToken.trim()) ||
-      (typeof secureToken === 'string' && secureToken.trim()) ||
-      (userObj && (userObj.id || userObj.Id || userObj._id || userObj.email || userObj.phone)),
-  );
 
   if (requireAuth && !hasSession) {
     return {
@@ -469,9 +490,38 @@ export const authorizeClientFlow = async (
     permissions = await fetchUserRolePermissions();
   }
 
+  const roleId = Number(
+    userObj?.role_id ?? userObj?.roleId ?? userObj?.RoleId ?? 0,
+  );
+  const isCustomerRole =
+    roleLower === 'customer' || roleLower === 'user' || roleId === 8;
+  const targetModule = String(moduleNameOrPath || '')
+    .toLowerCase()
+    .trim()
+    .replace(/^\/+|\/+$/g, '');
+  const CUSTOMER_SELF_SERVICE_MODULES = new Set([
+    'cart',
+    'orders',
+    'wishlist',
+    'addresses',
+    'profile',
+  ]);
+  const hasExplicitRuleForModule =
+    Array.isArray(permissions) &&
+    permissions
+      .filter((item): item is RolePermissionItem =>
+        Boolean(item && typeof item === 'object'),
+      )
+      .some(item => doesMenuMatch(item.permission?.menu || item.menu, targetModule));
+
+  // Storefront self-service modules (Cart, Orders, Wishlist, Addresses, Profile) are
+  // allowed for Customers unless an explicit RBAC rule on that module restricts them.
   const permitted = isSuperAdmin
     ? true
-    : hasMenuPermission(permissions, moduleNameOrPath, action);
+    : hasMenuPermission(permissions, moduleNameOrPath, action) ||
+      (isCustomerRole &&
+        CUSTOMER_SELF_SERVICE_MODULES.has(targetModule) &&
+        !hasExplicitRuleForModule);
 
   if (!permitted) {
     return {

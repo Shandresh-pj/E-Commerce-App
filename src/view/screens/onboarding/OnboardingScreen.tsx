@@ -71,7 +71,7 @@ const SLIDES: OnboardingSlide[] = [
     badgeText: 'Curated Store',
     statLabel: 'Verified Originals',
     statValue: '2,400+ Picks',
-    gradientColors: ['#0F1E46', '#1E3A8A', '#2563EB'],
+    gradientColors: ['#070F29', '#142B66', '#2563EB'],
     renderPreviewScene: size => (
       <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
@@ -210,7 +210,7 @@ const SLIDES: OnboardingSlide[] = [
     badgeText: 'Member Perks',
     statLabel: 'Instant Savings',
     statValue: 'Up to 20% Off',
-    gradientColors: ['#131C48', '#312E81', '#4F46E5'],
+    gradientColors: ['#0B1333', '#23286B', '#4F46E5'],
     renderPreviewScene: size => (
       <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
@@ -296,7 +296,7 @@ const SLIDES: OnboardingSlide[] = [
     badgeText: '10-Min Live',
     statLabel: 'Google Map + GPS',
     statValue: 'Live Rider Tracking',
-    gradientColors: ['#091A3A', '#13316B', '#0284C7'],
+    gradientColors: ['#061530', '#0F2E68', '#0284C7'],
     renderPreviewScene: size => (
       <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
@@ -375,7 +375,7 @@ const SLIDES: OnboardingSlide[] = [
     badgeText: 'Pure Promise',
     statLabel: 'Checkout Security',
     statValue: 'Razorpay · 24/7',
-    gradientColors: ['#0B1736', '#1E3A8A', '#0F766E'],
+    gradientColors: ['#08142B', '#14335E', '#0F766E'],
     renderPreviewScene: size => (
       <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
@@ -556,17 +556,19 @@ const ParallaxSlide: React.FC<{
             style={[
               styles.stageCard,
               {
-                borderColor: 'rgba(191, 219, 254, 0.34)',
+                borderColor: 'rgba(245, 196, 81, 0.36)',
               },
             ]}
           >
             <View style={styles.stageTopBar}>
               <View style={styles.floatingStoryBadge}>
-                <PulseAuraDot size={6} color="#38BDF8" />
-                <SvkIcon name={item.badgeIcon} size={12} color="#E0F2FE" />
+                <PulseAuraDot size={6} color="#F5C451" />
+                <SvkIcon name={item.badgeIcon} size={12} color="#FDE68A" />
                 <Text style={styles.floatingBadgeText}>{item.badgeText}</Text>
               </View>
-              <Text style={styles.stageIndexHint}>0{index + 1}</Text>
+              <Text style={[styles.stageIndexHint, { color: 'rgba(253, 230, 138, 0.85)' }]}>
+                0{index + 1}
+              </Text>
             </View>
 
             <View style={styles.illustrationCenter}>
@@ -749,7 +751,7 @@ export const OnboardingScreen = ({ navigation }: any) => {
     if (currentIndex < SLIDES.length - 1) {
       scrollToSlide(currentIndex + 1);
     } else {
-      navigation.replace('Login');
+      navigation.replace('Home');
     }
   };
 
@@ -760,7 +762,7 @@ export const OnboardingScreen = ({ navigation }: any) => {
   };
 
   const handleSkip = () => {
-    navigation.replace('Login');
+    navigation.replace('Home');
   };
 
   const topSafe = Math.max(insets.top + 8, StatusBar.currentHeight || 16);
@@ -843,7 +845,7 @@ export const OnboardingScreen = ({ navigation }: any) => {
         ]}
       >
         <LinearGradient
-          colors={['#2563EB', '#38BDF8', '#10B981']}
+          colors={['#2563EB', '#F5C451', '#10B981']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={[styles.topProgressFill, { width: progressFillWidth }]}
@@ -1038,8 +1040,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    borderColor: 'rgba(191, 219, 254, 0.34)',
+    backgroundColor: 'rgba(245, 196, 81, 0.14)',
+    borderColor: 'rgba(245, 196, 81, 0.38)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 13,
@@ -1069,17 +1071,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.14)',
-    backgroundColor: 'rgba(4, 10, 26, 0.28)',
+    borderTopColor: 'rgba(245, 196, 81, 0.2)',
+    backgroundColor: 'rgba(4, 10, 26, 0.34)',
   },
   statLabel: {
-    color: 'rgba(226, 232, 240, 0.78)',
+    color: 'rgba(226, 232, 240, 0.82)',
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.3,
   },
   statValue: {
-    color: '#FFFFFF',
+    color: '#FDE68A',
     fontSize: 12,
     fontWeight: '900',
   },

@@ -134,6 +134,24 @@ export interface ResolvedProductStock {
   canPurchase: boolean;
 }
 
+export const resolveDefaultVariant = (product: any): any => {
+  if (!product) return undefined;
+  if (product.selectedVariant && typeof product.selectedVariant === 'object') {
+    return product.selectedVariant;
+  }
+  const variants = Array.isArray(product.variants) ? product.variants : [];
+  if (variants.length === 0) return undefined;
+  return (
+    variants.find((v: any) => {
+      const rawStock = v?.Stock ?? v?.stock ?? v?.stock_in_hand;
+      if (rawStock === undefined || rawStock === null || rawStock === '') {
+        return true;
+      }
+      return toNumber(rawStock) > 0;
+    }) || variants[0]
+  );
+};
+
 /**
  * Resolves live stock using `selectedVariant.Stock` for variant products when a
  * variant is selected, or `stock_in_hand` (with `stock` fallback) at product level.

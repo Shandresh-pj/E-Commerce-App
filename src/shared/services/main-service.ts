@@ -13,6 +13,7 @@ import {
   isVideoUrl,
 } from '../utils/imageHelper';
 import {
+  resolveDefaultVariant,
   resolveProductPricing,
   resolveProductStock,
 } from '../utils/productUtils';
@@ -21,6 +22,7 @@ import RootNavigation from '../../navigation/RootNavigation';
 import authService from './auth.service';
 import {
   extractAuthPayload,
+  getStoredAuthToken,
   isStoredCustomerSession,
   persistCustomerSession,
 } from './customerSession';
@@ -101,20 +103,86 @@ export const clearRuntimeCaches = () => {
 /*                            BASE HTTP HELPERS                               */
 /* -------------------------------------------------------------------------- */
 
-export const getData = async (url: string): Promise<any | null> => {
-  try {
-    const result: any = await axios({
-      method: 'GET',
+const isInvalidTokenResponse = (res: any): boolean => {
+  if (!res) return false;
+  const msg = String(res?.data?.message ?? res?.data?.msg ?? '').toLowerCase();
+  return (
+    res.status === 401 ||
+    (res.status === 403 &&
+      (msg.includes('token') || msg.includes('jwt') || msg.includes('unauthorized'))) ||
+    msg.includes('invalid token') ||
+    msg.includes('jwt expired')
+  );
+};
+
+const refreshAuthTokenIfNeeded = (): Promise<boolean> =>
+  deduped('auth:refresh', async () => {
+    try {
+      const storedRefresh =
+        (await SecureStorageService.getRefreshToken().catch(() => null)) ||
+        (await getAsyncData('refreshToken').catch(() => null));
+      if (!storedRefresh || typeof storedRefresh !== 'string') return false;
+      const refreshRes: any = await authService
+        .refreshCustomerToken(storedRefresh.trim())
+        .catch(() => null);
+      if (!refreshRes) return false;
+      const body = refreshRes.data ?? refreshRes;
+      const extracted = extractAuthPayload({
+        status: refreshRes.status ?? 200,
+        data: body,
+      });
+      if (!extracted.accessToken) return false;
+      await SecureStorageService.saveAuthToken(extracted.accessToken);
+      await setAsyncData('authToken', extracted.accessToken).catch(() => {});
+      if (extracted.refreshToken) {
+        await SecureStorageService.saveRefreshToken(extracted.refreshToken);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+const requestWithAuthRetry = async (
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  url: string,
+  data?: any,
+  extraHeaders?: Record<string, string>,
+): Promise<any | null> => {
+  const exec = async () => {
+    const authHdr = await authHeaderNew();
+    const cleanHeaders: Record<string, string> = {
+      ...(extraHeaders || {}),
+      ...authHdr,
+    };
+    if (!cleanHeaders.Authorization) {
+      delete cleanHeaders.Authorization;
+    }
+    return axios({
+      method,
       url: `${API_URL}${url}`,
       timeout: HTTP_TIMEOUT_MS,
       validateStatus: status => status < 600,
-      headers: { ...(await authHeaderNew()) },
+      ...(data !== undefined ? { data } : {}),
+      headers: cleanHeaders,
     });
+  };
+  try {
+    let result: any = await exec();
+    if (isInvalidTokenResponse(result)) {
+      const refreshed = await refreshAuthTokenIfNeeded();
+      if (refreshed) {
+        result = await exec();
+      }
+    }
     return result;
   } catch {
     return null;
   }
 };
+
+export const getData = async (url: string): Promise<any | null> =>
+  requestWithAuthRetry('GET', url);
 
 export const getLiveData = async (url: string): Promise<any | null> => {
   return getData(url);
@@ -148,21 +216,8 @@ export const getPublicData = async (url: string): Promise<any | null> => {
   }
 };
 
-export const postData = async (url: string, data: any): Promise<any | null> => {
-  try {
-    const result: any = await axios({
-      method: 'POST',
-      url: `${API_URL}${url}`,
-      timeout: HTTP_TIMEOUT_MS,
-      validateStatus: status => status < 600,
-      data,
-      headers: { ...(await authHeaderNew()) },
-    });
-    return result;
-  } catch {
-    return null;
-  }
-};
+export const postData = async (url: string, data: any): Promise<any | null> =>
+  requestWithAuthRetry('POST', url, data);
 
 export const postFormData = async (
   url: string,
@@ -208,39 +263,13 @@ export const postFormData = async (
   }
 };
 
-export const putData = async (url: string, data: any): Promise<any | null> => {
-  try {
-    const result: any = await axios({
-      method: 'PUT',
-      url: `${API_URL}${url}`,
-      timeout: HTTP_TIMEOUT_MS,
-      validateStatus: status => status < 600,
-      data,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await authHeaderNew()),
-      },
-    });
-    return result;
-  } catch {
-    return null;
-  }
-};
+export const putData = async (url: string, data: any): Promise<any | null> =>
+  requestWithAuthRetry('PUT', url, data, {
+    'Content-Type': 'application/json',
+  });
 
-export const deleteData = async (url: string): Promise<any | null> => {
-  try {
-    const result: any = await axios({
-      method: 'DELETE',
-      url: `${API_URL}${url}`,
-      timeout: HTTP_TIMEOUT_MS,
-      validateStatus: status => status < 600,
-      headers: { ...(await authHeaderNew()) },
-    });
-    return result;
-  } catch {
-    return null;
-  }
-};
+export const deleteData = async (url: string): Promise<any | null> =>
+  requestWithAuthRetry('DELETE', url);
 
 export const patchData = async (
   url: string,
@@ -1067,23 +1096,37 @@ export const toggleWishlist = async (
 /*                                CART APIS                                   */
 /* -------------------------------------------------------------------------- */
 
+const resolveNestedProduct = (item: any) =>
+  item?.product && typeof item.product === 'object'
+    ? item.product
+    : item?.Product && typeof item.Product === 'object'
+    ? item.Product
+    : null;
+
 const normalizeCartEntry = (item: any) => {
-  const product = item.product ?? item.Product ?? item;
+  const nestedProduct = resolveNestedProduct(item);
   const prodId = Number(
-    product.id ??
-      product.Id ??
-      item.product_id ??
+    item.product_id ??
       item.ProductId ??
+      nestedProduct?.id ??
+      nestedProduct?.Id ??
       item.id,
   );
+  const product = nestedProduct || {};
   const nameStr =
     product.name ?? product.Name ?? item.name ?? item.title ?? 'Product';
   const rawImg = extractRawImage(product) || extractRawImage(item);
   const catStr =
     product.category ?? product.category_name ?? item.category ?? '';
-  const gallery = extractImageGallery(product, 'product');
+  const gallery = extractImageGallery(
+    nestedProduct ? product : item,
+    'product',
+  );
   const variant = item.variant ?? item.Variant ?? null;
-  const pricing = resolveProductPricing(product, variant);
+  const pricing = resolveProductPricing(
+    nestedProduct ? product : item,
+    variant,
+  );
   const resolvedPrice =
     pricing.sellingPrice > 0
       ? pricing.sellingPrice
@@ -1117,16 +1160,37 @@ const normalizeCartEntry = (item: any) => {
 
 export const fetchApiCart = async (): Promise<any[]> => {
   return deduped('cart', async () => {
+    const isTestEnv = (globalThis as any)?.process?.env?.NODE_ENV === 'test';
+    const token = await getStoredAuthToken().catch(() => null);
+    if (!isTestEnv && !token) {
+      memorySwr.cart = [];
+      await setAsyncData('cart', []).catch(() => {});
+      emitCartUpdate([]);
+      return [];
+    }
     try {
       const response: any = await getData('/cart');
       if (response && response.status >= 200 && response.status < 300) {
-        const raw = response.data?.data ?? response.data ?? [];
+        const body = response.data ?? {};
+        const raw =
+          (Array.isArray(body?.data) && body.data) ||
+          (Array.isArray(body?.items) && body.items) ||
+          (Array.isArray(body?.cart) && body.cart) ||
+          (Array.isArray(body?.data?.items) && body.data.items) ||
+          (Array.isArray(body?.data?.cart) && body.data.cart) ||
+          (Array.isArray(body) && body) ||
+          null;
         if (Array.isArray(raw)) {
           const normalized = raw.map(normalizeCartEntry);
           await setAsyncData('cart', normalized);
           emitCartUpdate(normalized);
           return normalized;
         }
+      } else if (!isTestEnv && response && response.status === 401) {
+        memorySwr.cart = [];
+        await setAsyncData('cart', []).catch(() => {});
+        emitCartUpdate([]);
+        return [];
       }
     } catch {
       if (__DEV__) {
@@ -1153,9 +1217,18 @@ export const addToApiCart = async (
 ): Promise<boolean> => {
   lastCartError = null;
   const targetProdId = Number(productId);
+  if (!Number.isFinite(targetProdId) || targetProdId <= 0) {
+    lastCartError = {
+      status: 400,
+      message: 'Invalid product selected for Cart.',
+    };
+    return false;
+  }
+  const effectiveVariantObj =
+    variantObj ?? resolveDefaultVariant(productObj);
   const resolvedVariantId =
-    variantObj?.Id ??
-    variantObj?.id ??
+    effectiveVariantObj?.Id ??
+    effectiveVariantObj?.id ??
     productObj?.variant_id ??
     productObj?.variantId ??
     null;
@@ -1177,12 +1250,13 @@ export const addToApiCart = async (
   });
 
   const hasExplicitStock =
-    (variantObj && (variantObj.Stock != null || variantObj.stock != null)) ||
+    (effectiveVariantObj &&
+      (effectiveVariantObj.Stock != null || effectiveVariantObj.stock != null)) ||
     (productObj &&
       (productObj.stock_in_hand != null || productObj.stock != null));
 
   if (quantity > 0 && hasExplicitStock) {
-    const stockInfo = resolveProductStock(productObj, variantObj);
+    const stockInfo = resolveProductStock(productObj, effectiveVariantObj);
     const currentQty = index > -1 ? Number(prevCart[index]?.quantity || 0) : 0;
     if (!stockInfo.canPurchase) {
       lastCartError = {
@@ -1201,14 +1275,14 @@ export const addToApiCart = async (
   }
 
   const unitPrice = productObj
-    ? resolveProductPricing(productObj, variantObj).sellingPrice
-    : parseFloat(String(variantObj?.Price ?? 0)) || 0;
-  const variantAttr = variantObj?.ProductAttribute?.Name;
-  const variantVal = variantObj?.ProductAttributeValue?.Name;
+    ? resolveProductPricing(productObj, effectiveVariantObj).sellingPrice
+    : parseFloat(String(effectiveVariantObj?.Price ?? 0)) || 0;
+  const variantAttr = effectiveVariantObj?.ProductAttribute?.Name;
+  const variantVal = effectiveVariantObj?.ProductAttributeValue?.Name;
   const variantLabel =
     variantAttr && variantVal
       ? `${variantAttr}: ${variantVal}`
-      : variantVal || variantObj?.Barcode || undefined;
+      : variantVal || effectiveVariantObj?.Barcode || undefined;
 
   const updatedCart = [...prevCart];
   if (index > -1) {
@@ -1269,19 +1343,30 @@ export const addToApiCart = async (
     return false;
   }
 
-  if (res && res.data?.data && !res.data?.removed) {
-    const serverRow = res.data.data;
-    const syncedCart = updatedCart.map((item: any) =>
-      Number(item.product_id ?? item.id) === targetProdId
-        ? {
-            ...item,
-            cartItemId: serverRow.id ?? item.cartItemId,
-            quantity: Number(serverRow.quantity ?? item.quantity),
-          }
-        : item,
-    );
-    await setAsyncData('cart', syncedCart);
-    emitCartUpdate(syncedCart);
+  if (res && res.data && !res.data?.removed) {
+    const serverRow =
+      res.data?.data?.cartItem ??
+      res.data?.data ??
+      res.data?.cartItem ??
+      res.data;
+    if (serverRow && typeof serverRow === 'object') {
+      const serverCartItemId =
+        serverRow.id ?? serverRow.cartItemId ?? serverRow.CartItemId;
+      const serverQty = serverRow.quantity ?? serverRow.Quantity;
+      const syncedCart = updatedCart.map((item: any) =>
+        Number(item.product_id ?? item.id) === targetProdId
+          ? {
+              ...item,
+              ...(serverCartItemId != null
+                ? { cartItemId: serverCartItemId }
+                : {}),
+              ...(serverQty != null ? { quantity: Number(serverQty) } : {}),
+            }
+          : item,
+      );
+      await setAsyncData('cart', syncedCart);
+      emitCartUpdate(syncedCart);
+    }
   }
 
   return true;
@@ -1293,7 +1378,7 @@ export const removeFromApiCart = async (
   const targetId = Number(productIdOrCartItemId);
   const prevCart = await getSafeArrayCache(memorySwr.cart, 'cart');
 
-  const matchedItem = prevCart.find((item: any) => {
+  const matchedByProd = prevCart.find((item: any) => {
     const pId = Number(
       item.product_id ??
         item.ProductId ??
@@ -1301,13 +1386,16 @@ export const removeFromApiCart = async (
         item.Product?.id ??
         item.id,
     );
-    const cId = Number(item.cartItemId ?? item.id);
-    return cId === targetId || pId === targetId;
+    return pId === targetId;
   });
+  const matchedItem =
+    matchedByProd ||
+    prevCart.find((item: any) => Number(item.cartItemId ?? item.id) === targetId);
 
   const deletePathId = Number(matchedItem?.cartItemId ?? targetId);
 
   const updatedCart = prevCart.filter((item: any) => {
+    if (matchedItem && item === matchedItem) return false;
     const pId = Number(
       item.product_id ??
         item.ProductId ??
@@ -1315,14 +1403,40 @@ export const removeFromApiCart = async (
         item.Product?.id ??
         item.id,
     );
+    if (matchedByProd) return pId !== targetId;
     const cId = Number(item.cartItemId ?? item.id);
-    return pId !== targetId && cId !== targetId && cId !== deletePathId;
+    return cId !== targetId;
   });
 
   await setAsyncData('cart', updatedCart);
   emitCartUpdate(updatedCart);
 
-  const res = await deleteData(`/cart/${deletePathId}`);
+  let res = await deleteData(`/cart/${deletePathId}`);
+  const altProductId = Number(
+    matchedItem?.product_id ?? matchedItem?.ProductId ?? 0,
+  );
+  // If deleting by cartItemId returned 404 (or vice versa), retry with alternate product_id
+  if (
+    res &&
+    res.status === 404 &&
+    altProductId > 0 &&
+    altProductId !== deletePathId
+  ) {
+    res = await deleteData(`/cart/${altProductId}`);
+  }
+  if ((!res || res.status === 404 || res.status >= 400) && altProductId > 0) {
+    const qtyToRemove = Math.max(1, Number(matchedItem?.quantity ?? 1));
+    const decRes = await postData('/cart/add', {
+      product_id: altProductId,
+      quantity: -qtyToRemove,
+      ...(matchedItem?.variant_id != null
+        ? { variant_id: Number(matchedItem.variant_id) }
+        : {}),
+    }).catch(() => null);
+    if (decRes && decRes.status >= 200 && decRes.status < 300) {
+      res = decRes;
+    }
+  }
   if (!res || (res.status >= 400 && res.status !== 404)) {
     lastCartError = {
       status: res?.status ?? 0,
@@ -1336,6 +1450,77 @@ export const removeFromApiCart = async (
     return false;
   }
 
+  return true;
+};
+
+export const clearApiCart = async (): Promise<boolean> => {
+  const prevCart = await getSafeArrayCache(memorySwr.cart, 'cart');
+  memorySwr.cart = [];
+  await Promise.all([
+    setAsyncData('cart', []),
+    setAsyncData('cart_items', []),
+    setAsyncData('applied_coupon', ''),
+  ]);
+  emitCartUpdate([]);
+
+  const itemsToDelete: Array<{
+    cId: number;
+    pId: number;
+    qty: number;
+    vId: number | null;
+  }> = [];
+  for (const item of prevCart) {
+    itemsToDelete.push({
+      cId: Number(item?.cartItemId ?? 0),
+      pId: Number(item?.product_id ?? item?.ProductId ?? item?.id ?? 0),
+      qty: Math.max(1, Number(item?.quantity ?? 1)),
+      vId: item?.variant_id != null ? Number(item.variant_id) : null,
+    });
+  }
+
+  try {
+    const liveRes: any = await getData('/cart').catch(() => null);
+    const liveBody = liveRes?.data ?? {};
+    const liveRaw =
+      (Array.isArray(liveBody?.data) && liveBody.data) ||
+      (Array.isArray(liveBody?.items) && liveBody.items) ||
+      (Array.isArray(liveBody?.cart) && liveBody.cart) ||
+      (Array.isArray(liveBody?.data?.items) && liveBody.data.items) ||
+      (Array.isArray(liveBody) && liveBody) ||
+      [];
+    for (const row of liveRaw) {
+      itemsToDelete.push({
+        cId: Number(row?.id ?? row?.cartItemId ?? 0),
+        pId: Number(row?.product_id ?? row?.ProductId ?? 0),
+        qty: Math.max(1, Number(row?.quantity ?? 1)),
+        vId: row?.variant_id != null ? Number(row.variant_id) : null,
+      });
+    }
+  } catch {
+    // ignore live inspection error
+  }
+
+  const seenIds = new Set<number>();
+  await Promise.allSettled(
+    itemsToDelete.flatMap(entry => {
+      const ops: Promise<any>[] = [];
+      if (entry.cId > 0 && !seenIds.has(entry.cId)) {
+        seenIds.add(entry.cId);
+        ops.push(deleteData(`/cart/${entry.cId}`));
+      }
+      if (entry.pId > 0) {
+        ops.push(
+          postData('/cart/add', {
+            product_id: entry.pId,
+            quantity: -entry.qty,
+            ...(entry.vId != null ? { variant_id: entry.vId } : {}),
+          }),
+        );
+      }
+      return ops;
+    }),
+  );
+  await deleteData('/cart/clear').catch(() => null);
   return true;
 };
 

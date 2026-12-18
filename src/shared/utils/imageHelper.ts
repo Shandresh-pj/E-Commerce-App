@@ -196,6 +196,13 @@ export const collectRawImageInputs = (img: unknown): string[] => {
       obj.ImageName,
       obj.image,
       obj.Image,
+      obj.ProductImage,
+      obj.primary_image,
+      obj.main_image,
+      obj.Images,
+      obj.images,
+      obj.Original,
+      obj.Medium,
       obj.path,
       obj.src,
       obj.location,
@@ -251,10 +258,14 @@ export const collectRawVideoInputs = (video: unknown): string[] => {
     const candidates = [
       obj.video,
       obj.Video,
+      obj.Videos,
       obj.videoUrl,
+      obj.VideoUrl,
       obj.video_url,
       obj.VideoPath,
       obj.videoPath,
+      obj.video_path,
+      obj.VideoName,
       obj.url,
       obj.uri,
       obj.secure_url,
@@ -305,18 +316,40 @@ export const buildVideoUrl = (videoInput?: unknown): string | null => {
   return baseUrl ? `${baseUrl}/${cleaned}` : `/${cleaned}`;
 };
 
+const normalizeMediaDedupKey = (uri: string): string => {
+  const trimmed = (uri || '').trim();
+  if (!trimmed) return '';
+  if (/^data:/i.test(trimmed)) return trimmed;
+  const withoutHashQuery = trimmed.split('#')[0].split('?')[0].trim();
+  return withoutHashQuery
+    .replace(/^https?:\/\//i, '')
+    .replace(/^\/+|\/+$/g, '')
+    .toLowerCase();
+};
+
+const dedupeMediaUrls = (urls: string[]): string[] => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const url of urls) {
+    if (!url) continue;
+    const key = normalizeMediaDedupKey(url);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(url);
+  }
+  return out;
+};
+
 export const buildVideoGallery = (sources: unknown[]): string[] => {
   const rawInputs: string[] = [];
   for (const src of sources) {
     rawInputs.push(...collectRawVideoInputs(src));
   }
-  return Array.from(
-    new Set(
-      rawInputs
-        .filter(raw => !isInvalidImageToken(raw))
-        .map(raw => buildVideoUrl(raw))
-        .filter((u): u is string => Boolean(u)),
-    ),
+  return dedupeMediaUrls(
+    rawInputs
+      .filter(raw => !isInvalidImageToken(raw))
+      .map(raw => buildVideoUrl(raw))
+      .filter((u): u is string => Boolean(u)),
   );
 };
 
@@ -394,13 +427,11 @@ export const getUniqueProductImages = (product: any): string[] => {
   for (const src of primarySources) {
     rawInputs.push(...collectRawImageInputs(src));
   }
-  return Array.from(
-    new Set(
-      rawInputs
-        .filter(raw => !isInvalidImageToken(raw) && !isVideoUrl(raw))
-        .map(raw => buildImageUrl(raw, product.name, 'product', product.category))
-        .filter(uri => Boolean(uri) && !isFallbackImageUrl(uri)),
-    ),
+  return dedupeMediaUrls(
+    rawInputs
+      .filter(raw => !isInvalidImageToken(raw) && !isVideoUrl(raw))
+      .map(raw => buildImageUrl(raw, product.name, 'product', product.category))
+      .filter(uri => Boolean(uri) && !isFallbackImageUrl(uri)),
   );
 };
 
@@ -414,13 +445,11 @@ export const buildImageGallery = (
   for (const src of sources) {
     rawInputs.push(...collectRawImageInputs(src));
   }
-  const resolved = Array.from(
-    new Set(
-      rawInputs
-        .filter(raw => !isInvalidImageToken(raw) && !isVideoUrl(raw))
-        .map(raw => buildImageUrl(raw, name, type, category))
-        .filter(Boolean),
-    ),
+  const resolved = dedupeMediaUrls(
+    rawInputs
+      .filter(raw => !isInvalidImageToken(raw) && !isVideoUrl(raw))
+      .map(raw => buildImageUrl(raw, name, type, category))
+      .filter(Boolean),
   );
   const realImages = resolved.filter(uri => !isFallbackImageUrl(uri));
   if (realImages.length > 0) {

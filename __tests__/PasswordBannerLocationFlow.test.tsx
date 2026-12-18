@@ -1147,7 +1147,8 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
     }
   }, 15000);
 
-  test('Home preserves cached items on cold-start outage, hides Recommended For You, and performs single +1 cart add', async () => {
+  test('Home preserves cached items on cold-start outage, hides Recommended For You, and performs single +1 cart add when authenticated', async () => {
+    await setAsyncData('authToken', 'test-customer-token');
     await setAsyncData('selected_delivery_address', {
       isCurrentLocation: false,
       label: 'Home',
@@ -1388,7 +1389,7 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
         ),
       ).toHaveLength(2);
 
-      // 3. AttractiveProductCard renders multi-image badge, cycles photos, and morphs to stepper when cartQuantity > 0
+      // 3. AttractiveProductCard renders minimal luxury card and morphs to stepper when cartQuantity > 0
       const onInc = jest.fn();
       const onDec = jest.fn();
       let cardTree!: ReactTestRenderer.ReactTestRenderer;
@@ -1410,22 +1411,9 @@ describe('Password Set/Change, Home Banner Showcase, and Location+Push Home Gate
         );
       });
 
-      expect(extractAllText(cardTree.root)).toContain('1/3');
-      const nextPhotoBtn = cardTree.root.findByProps({
-        accessibilityLabel: 'Next photo for Fresh Chicken Pack (1 of 3)',
-      });
-      await act(async () => {
-        nextPhotoBtn.props.onPress();
-      });
-      expect(extractAllText(cardTree.root)).toContain('2/3');
-
-      const thumb3Btn = cardTree.root.findByProps({
-        accessibilityLabel: 'Preview photo 3 for Fresh Chicken Pack',
-      });
-      await act(async () => {
-        thumb3Btn.props.onPress();
-      });
-      expect(extractAllText(cardTree.root)).toContain('3/3');
+      const cardText = extractAllText(cardTree.root);
+      expect(cardText).toContain('Fresh Chicken Pack');
+      expect(cardText).toContain('2');
 
       const decBtn = cardTree.root.findByProps({
         accessibilityLabel: 'Decrease quantity of Fresh Chicken Pack',
