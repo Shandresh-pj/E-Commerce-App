@@ -365,6 +365,40 @@ describe('ThemeProvider, responsive hooks, icons, and redesigned WelcomeScreen',
     expect(joined).toContain('SVK SIGNATURE COLLECTION');
     expect(joined).toContain('Curated Luxury');
     expect(joined).toContain('Effortlessly Yours');
+    expect(joined).toContain('Curated Originals');
+
+    // Switch flagship spotlight pillar tabs (Catalog -> Dispatch -> Pay)
+    const dispatchTab = renderer.root.findByProps({
+      accessibilityLabel: 'Show Dispatch',
+    });
+    await act(async () => {
+      dispatchTab.props.onPress();
+    });
+    const dispatchTexts = renderer.root
+      .findAllByType(RN.Text)
+      .map(n =>
+        Array.isArray(n.props.children)
+          ? n.props.children.join('')
+          : String(n.props.children ?? ''),
+      )
+      .join(' ');
+    expect(dispatchTexts).toContain('10-Min Doorstep ETA');
+
+    const payTab = renderer.root.findByProps({
+      accessibilityLabel: 'Show Pay',
+    });
+    await act(async () => {
+      payTab.props.onPress();
+    });
+    const payTexts = renderer.root
+      .findAllByType(RN.Text)
+      .map(n =>
+        Array.isArray(n.props.children)
+          ? n.props.children.join('')
+          : String(n.props.children ?? ''),
+      )
+      .join(' ');
+    expect(payTexts).toContain('One-Tap Checkout');
 
     // Interactive ThemeTogglePill starts in Light mode -> Accessibility label "Switch to Dark Mode"
     const toggleBtn = renderer.root.findByProps({
@@ -455,6 +489,45 @@ describe('ThemeProvider, responsive hooks, icons, and redesigned WelcomeScreen',
           : String(n.props.children ?? ''),
       );
     expect(afterTexts.join(' ')).toContain('02 / 04');
+
+    // Step through to slides 3 & 4 and verify Enter SVK MART + Previous slide button
+    await act(async () => {
+      onboardingTree.root
+        .findByProps({ accessibilityLabel: 'Continue' })
+        .props.onPress();
+    });
+    await act(async () => {
+      onboardingTree.root
+        .findByProps({ accessibilityLabel: 'Continue' })
+        .props.onPress();
+    });
+    const finalSlideTexts = onboardingTree.root
+      .findAllByType(RN.Text)
+      .map(n =>
+        Array.isArray(n.props.children)
+          ? n.props.children.join('')
+          : String(n.props.children ?? ''),
+      )
+      .join(' ');
+    expect(finalSlideTexts).toContain('04 / 04');
+    expect(finalSlideTexts).toContain('Enter SVK MART');
+
+    // Step backward via Previous slide button
+    const prevBtn = onboardingTree.root.findByProps({
+      accessibilityLabel: 'Previous slide',
+    });
+    await act(async () => {
+      prevBtn.props.onPress();
+    });
+    const backTexts = onboardingTree.root
+      .findAllByType(RN.Text)
+      .map(n =>
+        Array.isArray(n.props.children)
+          ? n.props.children.join('')
+          : String(n.props.children ?? ''),
+      )
+      .join(' ');
+    expect(backTexts).toContain('03 / 04');
 
     await act(async () => {
       onboardingTree.unmount();

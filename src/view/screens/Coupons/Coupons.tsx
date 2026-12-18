@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
+  RefreshControl,
   View,
   Text,
   TextInput,
@@ -19,7 +20,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Toast from 'react-native-root-toast';
-import { setAsyncData } from '../../../shared/utils/storage';
+import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
+import {
+  fetchAllCoupons,
+  getCachedCoupons,
+  validateCouponCode,
+} from '../../../shared/services/main-service';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
 import { MovingBackground } from '../../elements/MovingBackground';
@@ -30,8 +37,10 @@ import {
   PulseAuraDot,
   ScalePressable,
 } from '../../../design-system/components/AnimatedPrimitives';
+import { SvkLoader } from '../../../design-system/components/SvkLoader';
 
 type Coupon = {
+  id?: string | number;
   code: string;
   badge: string;
   category: 'percent' | 'flat' | 'delivery';
@@ -39,58 +48,54 @@ type Coupon = {
   desc: string;
   expiry: string;
   min?: number;
+  discountPercent?: number;
+  discountAmount?: number;
+  freeShipping?: boolean;
 };
 
-const COUPONS: Coupon[] = [
-  {
-    code: 'SVK20',
-    badge: '20%',
-    category: 'percent',
-    title: '20% off welcome privilege',
-    desc: 'Save up to ₹200 on SVK MART curated drops',
-    expiry: 'Limited time offer',
-  },
-  {
-    code: 'SVK50',
-    badge: '₹50',
-    category: 'flat',
-    title: '₹50 off your order',
-    desc: 'On orders above ₹149',
-    expiry: 'Expires in 3 days',
-    min: 149,
-  },
-  {
-    code: 'ATELIER20',
-    badge: '20%',
-    category: 'percent',
-    title: '20% off curated picks',
-    desc: 'Up to ₹150 instant savings',
-    expiry: 'Expires in 7 days',
-  },
-  {
-    code: 'FREEDEL',
-    badge: 'FREE',
-    category: 'delivery',
-    title: 'Complimentary express delivery',
-    desc: 'No minimum order value',
-    expiry: 'Expires Sunday',
-  },
-  {
-    code: 'VIP100',
-    badge: '₹100',
-    category: 'flat',
-    title: '₹100 off on ₹599+',
-    desc: 'Member privilege offer',
-    expiry: 'Expires in 2 days',
-    min: 599,
-  },
-];
+const toCouponCard = (raw: any): Coupon => {
+  const code = String(raw?.code || '').trim().toUpperCase();
+  const type = String(raw?.type || raw?.category || '').toLowerCase();
+  const pct = Number(raw?.discountPercent ?? (type === 'percent' ? raw?.value : 0)) || 0;
+  const flat = Number(raw?.discountAmount ?? (type === 'flat' ? raw?.value : 0)) || 0;
+  const isDelivery = type === 'free_shipping' || type === 'delivery' || Boolean(raw?.freeShipping);
+  const category: 'percent' | 'flat' | 'delivery' = isDelivery
+    ? 'delivery'
+    : pct > 0
+    ? 'percent'
+    : 'flat';
+  const badge = isDelivery
+    ? 'FREE'
+    : pct > 0
+    ? `${pct}%`
+    : flat > 0
+    ? `₹${flat}`
+    : 'DEAL';
+  return {
+    id: raw?.id ?? code,
+    code,
+    badge,
+    category,
+    title: raw?.title || `${badge} Offer on ${code}`,
+    desc: raw?.description || raw?.desc || `Use ${code} at checkout`,
+    expiry: raw?.expiry || 'Active Offer',
+    min: raw?.minSpend ?? raw?.min ?? undefined,
+    discountPercent: pct || undefined,
+    discountAmount: flat || undefined,
+    freeShipping: isDelivery,
+  };
+};
 
 const CouponsScreen = () => {
   const insets = useSafeAreaInsets();
   const { isDark, tokens } = useTheme();
   const { width, maxContentWidth, contentPadding, isTablet, isLandscape } =
     useResponsive();
+  const [coupons, setCoupons] = useState<Coupon[]>(() =>
+    getCachedCoupons().map(toCouponCard),
+  );
+  const [loading, setLoading] = useState(() => getCachedCoupons().length === 0);
+  const [refreshing, setRefreshing] = useState(false);
   const [input, setInput] = useState('');
   const [applied, setApplied] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'percent' | 'flat' | 'delivery'>(
@@ -98,11 +103,79 @@ const CouponsScreen = () => {
   );
   const bannerScale = useSharedValue(1);
 
-  const apply = (code: string) => {
+  const loadCoupons = useCallback(async (isPull = false) => {
+    const access = await authorizeClientFlow('Coupons', 'READ', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      setLoading(false);
+      setRefreshing(false);
+      Toast.show(access.reason || 'Coupons access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    if (isPull) setRefreshing(true);
+    try {
+      const [list, saved] = await Promise.all([
+        fetchAllCoupons(),
+        getAsyncData('applied_coupon'),
+      ]);
+      if (Array.isArray(list)) {
+        setCoupons(list.map(toCouponCard));
+      }
+      if (saved) {
+        const codeStr = typeof saved === 'string' ? saved : saved?.code;
+        if (codeStr) setApplied(String(codeStr).toUpperCase());
+      }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCoupons();
+  }, [loadCoupons]);
+
+  const apply = async (code: string, matchedCoupon?: Coupon) => {
+    const access = await authorizeClientFlow('Coupons', 'READ', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Coupons access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     const clean = code.trim().toUpperCase();
     if (!clean) return;
+    if (clean === applied) {
+      setApplied(null);
+      await setAsyncData('applied_coupon', '' as any);
+      Toast.show(`Coupon ${clean} removed`, { duration: Toast.durations.SHORT });
+      return;
+    }
+    let couponObj = matchedCoupon || coupons.find(c => c.code === clean);
+    if (!matchedCoupon) {
+      const validation = await validateCouponCode(clean);
+      if (!validation?.valid) {
+        Toast.show(validation?.message || 'Invalid coupon code', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      if (validation.coupon) {
+        couponObj = toCouponCard(validation.coupon);
+      }
+    }
     setApplied(clean);
-    setAsyncData('applied_coupon', clean as any);
+    await setAsyncData('applied_coupon', {
+      code: clean,
+      discountPercent: couponObj?.discountPercent,
+      discountAmount: couponObj?.discountAmount,
+      freeShipping: couponObj?.freeShipping,
+    } as any);
     bannerScale.value = withSequence(
       withTiming(0.95, { duration: 100 }),
       withSpring(1, { damping: 12, stiffness: 260 }),
@@ -116,8 +189,8 @@ const CouponsScreen = () => {
 
   const visibleCoupons = useMemo(
     () =>
-      filter === 'all' ? COUPONS : COUPONS.filter(c => c.category === filter),
-    [filter],
+      filter === 'all' ? coupons : coupons.filter(c => c.category === filter),
+    [coupons, filter],
   );
   const useTwoColGrid = isTablet || (isLandscape && width >= 680);
 
@@ -135,6 +208,13 @@ const CouponsScreen = () => {
       />
 
       <ScrollView
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadCoupons(true)}
+            tintColor={tokens.brand.primary}
+          />
+        }
         contentContainerStyle={[
           s.scroll,
           {
@@ -158,24 +238,28 @@ const CouponsScreen = () => {
             >
               <View style={{ flex: 1 }}>
                 <View style={s.heroPill}>
-                  <PulseAuraDot size={6} color="#F5C451" />
+                  <PulseAuraDot size={6} color="#93C5FD" />
                   <Text style={s.heroPillText}>SVK MART PRIVILEGES</Text>
                 </View>
                 <Text style={s.heroTitle}>
                   {applied
                     ? `${applied} Ready for Checkout!`
-                    : `${COUPONS.length} Active Vouchers`}
+                    : `${coupons.length} Active Vouchers`}
                 </Text>
                 <Text style={s.heroSub}>
-                  Tap any perforated ticket below to lock savings instantly.
+                  Tap any perforated pass below to apply or remove savings.
                 </Text>
               </View>
               <View style={s.heroIconCircle}>
-                <SvkIcon name="sparkles" size={24} color="#F5C451" />
+                <SvkIcon name="sparkles" size={24} color="#BFDBFE" />
               </View>
             </LinearGradient>
           </Animated.View>
         </FadeInSlideView>
+
+        {loading && coupons.length === 0 ? (
+          <SvkLoader variant="section" size="md" label="Loading offers..." />
+        ) : null}
 
         <FadeInSlideView delay={65}>
           <View
@@ -183,14 +267,14 @@ const CouponsScreen = () => {
               s.applyCard,
               {
                 backgroundColor: tokens.surface.glassStrong,
-                borderColor: tokens.border.gold,
+                borderColor: 'rgba(37, 99, 235, 0.35)',
               },
             ]}
           >
             <View
-              style={[s.applyIcon, { backgroundColor: tokens.brand.goldSoft }]}
+              style={[s.applyIcon, { backgroundColor: tokens.brand.primarySoft }]}
             >
-              <SvkIcon name="tag" size={18} color={tokens.content.gold} />
+              <SvkIcon name="tag" size={18} color={tokens.brand.primary} />
             </View>
             <TextInput
               style={[s.applyInput, { color: tokens.content.primary }]}
@@ -278,14 +362,14 @@ const CouponsScreen = () => {
                 distance={16}
                 style={useTwoColGrid ? s.couponGridItemTablet : undefined}
               >
-                <ScalePressable onPress={() => apply(c.code)} scaleTo={0.985}>
+                <ScalePressable onPress={() => apply(c.code, c)} scaleTo={0.985}>
                   <View
                     style={[
                       s.coupon,
                       {
                         backgroundColor: tokens.surface.glassStrong,
                         borderColor: isApplied
-                          ? tokens.brand.gold
+                          ? tokens.semantic.success
                           : tokens.surface.glassBorder,
                       },
                     ]}
@@ -293,15 +377,17 @@ const CouponsScreen = () => {
                     <LinearGradient
                       colors={
                         isApplied
-                          ? tokens.gradients.gold
-                          : tokens.gradients.primary
+                          ? ['#059669', '#10B981']
+                          : idx % 2 === 1
+                          ? ['#4F46E5', '#7C3AED']
+                          : ['#1D4ED8', '#3B82F6']
                       }
                       style={s.couponStub}
                     >
                       <Text
                         style={[
                           s.couponPercent,
-                          { color: isApplied ? '#050816' : '#FFFFFF' },
+                          { color: '#FFFFFF' },
                         ]}
                       >
                         {c.badge}
@@ -309,7 +395,7 @@ const CouponsScreen = () => {
                       <Text
                         style={[
                           s.couponStubOff,
-                          { color: isApplied ? '#050816' : 'rgba(255,255,255,0.78)' },
+                          { color: 'rgba(255,255,255,0.84)' },
                         ]}
                       >
                         {c.category === 'delivery' ? 'SHIP' : 'SAVE'}
@@ -325,10 +411,25 @@ const CouponsScreen = () => {
                         <View
                           style={[
                             s.codePill,
-                            { backgroundColor: isDark ? '#0A1229' : '#0B1220' },
+                            {
+                              backgroundColor: isApplied
+                                ? 'rgba(16, 185, 129, 0.14)'
+                                : isDark
+                                ? 'rgba(59, 130, 246, 0.18)'
+                                : 'rgba(37, 99, 235, 0.10)',
+                            },
                           ]}
                         >
-                          <Text style={[s.codeText, { color: tokens.brand.gold }]}>
+                          <Text
+                            style={[
+                              s.codeText,
+                              {
+                                color: isApplied
+                                  ? tokens.semantic.success
+                                  : tokens.brand.primary,
+                              },
+                            ]}
+                          >
                             {c.code}
                           </Text>
                         </View>
@@ -345,7 +446,7 @@ const CouponsScreen = () => {
                                 { color: tokens.semantic.success },
                               ]}
                             >
-                              SELECTED
+                              APPLIED
                             </Text>
                           </View>
                         )}
@@ -374,12 +475,12 @@ const CouponsScreen = () => {
                           <SvkIcon
                             name="clock"
                             size={13}
-                            color={tokens.content.gold}
+                            color={tokens.brand.primary}
                           />
                           <Text
                             style={[
                               s.couponExpiry,
-                              { color: tokens.content.gold },
+                              { color: tokens.content.secondary },
                             ]}
                           >
                             {c.expiry}
@@ -486,18 +587,18 @@ const s = StyleSheet.create({
     marginBottom: 6,
   },
   heroPillText: {
-    color: '#F5C451',
+    color: '#BFDBFE',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
   },
   heroTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '900' },
-  heroSub: { color: 'rgba(255,255,255,0.78)', fontSize: 12, marginTop: 3 },
+  heroSub: { color: 'rgba(255,255,255,0.82)', fontSize: 12, marginTop: 3 },
   heroIconCircle: {
     width: 48,
     height: 48,
     borderRadius: 16,
-    backgroundColor: 'rgba(245,196,81,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -21,20 +21,24 @@ import { useNavigation } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import {
   extractImageGallery,
+  extractVideoList,
   fetchAllProductsComplete,
   fetchCategories,
   fetchProductDetail,
   fetchApiCart,
   addToApiCart,
+  getLastCartError,
   removeFromApiCart,
-  subscribeCartUpdates,
 } from '../../../shared/services/main-service';
+import {
+  resolveProductPricing,
+  resolveProductStock,
+} from '../../../shared/utils/productUtils';
 import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
 import ApiProductDetailModal, {
   ApiProductDetail,
 } from '../../elements/ApiProductDetailModal';
 import {
-  buildImageGallery,
   buildImageUrl,
   getFallbackImage,
 } from '../../../shared/utils/imageHelper';
@@ -44,13 +48,14 @@ import { MovingBackground } from '../../elements/MovingBackground';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
-import { AddToCartButton } from '../../../design-system/components/AddToCartButton';
 import {
   FadeInSlideView,
   ScalePressable,
   ThemeTogglePill,
 } from '../../../design-system/components/AnimatedPrimitives';
+import Toast from 'react-native-root-toast';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 
 const GUTTER = 12;
 const RECENT_KEY = 'recent_searches';
@@ -68,19 +73,15 @@ const TRENDING = [
 const getPriceInfo = (item: any) => {
   if (item.product_type === 'variant' && item.variants?.length > 0) {
     const prices = item.variants
-      .map((v: any) => parseFloat(String(v.Price ?? '0')))
-      .filter((p: number) => !isNaN(p));
+      .map((v: any) => resolveProductPricing(item, v).sellingPrice)
+      .filter((p: number) => p > 0);
     if (prices.length > 0) return { price: Math.min(...prices) };
   }
-  return { price: parseFloat(String(item.price ?? '0')) || 0 };
+  return { price: resolveProductPricing(item).sellingPrice };
 };
 
-const getDiscountPercent = (item: any) => {
-  const price = parseFloat(String(item.price ?? '0')) || 0;
-  const mrp = parseFloat(String(item.mrp || item.compare_at_price || '0')) || 0;
-  if (mrp > price && price > 0) return Math.round(((mrp - price) / mrp) * 100);
-  return 0;
-};
+const getDiscountPercent = (item: any) =>
+  resolveProductPricing(item).discountPercent;
 
 const ProductCard = React.memo(
   ({
@@ -193,45 +194,75 @@ const ProductCard = React.memo(
           <Text style={[card.unit, { color: tokens.content.tertiary }]}>
             {item.unit || item.weight || 'per unit'}
           </Text>
-          <View style={card.footer}>
-            <View>
-              <Text style={[card.price, { color: tokens.content.brand }]}>
-                ₹{price.toLocaleString('en-IN')}
+          <View style={card.priceRow}>
+            <Text style={[card.price, { color: tokens.content.brand }]}>
+              ₹{price.toLocaleString('en-IN')}
+            </Text>
+            {mrp > price && (
+              <Text style={[card.mrp, { color: tokens.content.tertiary }]}>
+                ₹{mrp.toLocaleString('en-IN')}
               </Text>
-              {mrp > price && (
-                <Text style={[card.mrp, { color: tokens.content.tertiary }]}>
-                  ₹{mrp.toLocaleString('en-IN')}
-                </Text>
-              )}
-            </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                <AddToCartButton
-                  variant="compact"
-                  quantity={qty}
-                  inStock={inStock}
-                  onAdd={() => onAdd(item.id)}
-                  onIncrement={() => onIncrease(item.id)}
-                  onDecrement={() => onDecrease(item.id)}
-                  showFloatingFeedback={false}
-                  addAccessibilityLabel={`Add ${item.name} to cart`}
-                  decrementAccessibilityLabel={`Decrease quantity of ${item.name}`}
-                />
-                {inStock && (
+            )}
+          </View>
+          {inStock ? (
+            <View style={card.actionRow}>
+              <View style={card.actionLeft}>
+                {qty === 0 ? (
                   <TouchableOpacity
-                    style={[card.buyBtn, { backgroundColor: tokens.brand.gold }]}
-                    onPress={() => onBuy(item.id)}
+                    style={[
+                      card.addBtn,
+                      { backgroundColor: tokens.brand.primary },
+                    ]}
+                    onPress={() => onAdd(item.id)}
                     activeOpacity={0.82}
                   >
-                    <Text style={card.buyTxt}>BUY</Text>
+                    <Text style={card.addTxt}>+ Add</Text>
                   </TouchableOpacity>
+                ) : (
+                  <View
+                    style={[
+                      card.stepper,
+                      { backgroundColor: tokens.brand.primary },
+                    ]}
+                  >
+                    <TouchableOpacity
+                      style={card.stepBtn}
+                      onPress={() => onDecrease(item.id)}
+                    >
+                      <Text style={card.stepTxt}>−</Text>
+                    </TouchableOpacity>
+                    <Text style={card.stepQty}>{qty}</Text>
+                    <TouchableOpacity
+                      style={card.stepBtn}
+                      onPress={() => onIncrease(item.id)}
+                    >
+                      <Text style={card.stepTxt}>+</Text>
+                    </TouchableOpacity>
+                  </View>
                 )}
               </View>
+              <View style={card.actionRight}>
+                <TouchableOpacity
+                  style={[card.buyBtn, { backgroundColor: tokens.brand.gold }]}
+                  onPress={() => onBuy(item.id)}
+                  activeOpacity={0.82}
+                >
+                  <Text style={card.buyTxt}>Buy</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        </ScalePressable>
-      );
-    },
-  );
+          ) : (
+            <View style={[card.notifyBtn, { borderColor: tokens.border.strong }]}>
+              <Text style={[card.notifyTxt, { color: tokens.content.secondary }]}>
+                OUT OF STOCK
+              </Text>
+            </View>
+          )}
+        </View>
+      </ScalePressable>
+    );
+  },
+);
 
 const SearchScreen = () => {
   const insets = useSafeAreaInsets();
@@ -279,7 +310,12 @@ const SearchScreen = () => {
             image: product.image ?? rawItem.image ?? '',
             images: product.images ?? rawItem.images ?? [],
             unit: product.unit ?? product.weight ?? rawItem.unit ?? '',
-            points: parseFloat(product.price ?? rawItem.price ?? '0') || 0,
+            points:
+              parseFloat(
+                String(
+                  product.retail_price ?? product.price ?? rawItem.price ?? '0',
+                ),
+              ) || 0,
             quantity: rawItem.quantity ?? rawItem.Quantity ?? 1,
             variantId:
               rawItem.variant_id ??
@@ -319,39 +355,8 @@ const SearchScreen = () => {
 
   useEffect(() => {
     load();
-    const unsubCart = subscribeCartUpdates(raw => {
-      if (Array.isArray(raw)) {
-        const mapped = raw.map((rawItem: any) => {
-          const product = rawItem.product ?? rawItem.Product ?? rawItem;
-          return {
-            cartItemId: rawItem.cartItemId ?? rawItem.id ?? rawItem.Id,
-            id:
-              product.id ??
-              product.Id ??
-              rawItem.product_id ??
-              rawItem.ProductId ??
-              rawItem.id,
-            name: product.name ?? rawItem.name ?? 'Product',
-            image: product.image ?? rawItem.image ?? '',
-            images: product.images ?? rawItem.images ?? [],
-            unit: product.unit ?? product.weight ?? rawItem.unit ?? '',
-            points: parseFloat(product.price ?? rawItem.price ?? '0') || 0,
-            quantity: rawItem.quantity ?? rawItem.Quantity ?? 1,
-            variantId:
-              rawItem.variant_id ??
-              rawItem.VariantId ??
-              product.variant_id ??
-              null,
-          };
-        });
-        setCartItems(mapped);
-      }
-    });
     const t = setTimeout(() => inputRef.current?.focus(), 350);
-    return () => {
-      unsubCart();
-      clearTimeout(t);
-    };
+    return () => clearTimeout(t);
   }, [load]);
 
   const trimmed = query.trim().toLowerCase();
@@ -410,10 +415,30 @@ const SearchScreen = () => {
   );
 
   const addToCart = useCallback(
-    async (id: number) => {
-      const product = allProducts.find(p => Number(p.id) === Number(id));
+    async (id: number, variantObj?: any) => {
+      const product =
+        allProducts.find(p => Number(p.id) === Number(id)) ||
+        (detailProduct && Number(detailProduct.id) === Number(id)
+          ? detailProduct
+          : undefined);
       if (!product) return;
-      const priceVal = parseFloat(String(product.price ?? '0')) || 0;
+      const stockInfo = resolveProductStock(product, variantObj);
+      if (!stockInfo.canPurchase) {
+        Toast.show('This product is currently out of stock.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      const access = await authorizeClientFlow('Cart', 'CREATE', {
+        requireAuth: false,
+      });
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart access is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      const priceVal = resolveProductPricing(product, variantObj).sellingPrice;
       const existingIndex = cartItems.findIndex(
         i => Number(i.id) === Number(id),
       );
@@ -433,75 +458,67 @@ const SearchScreen = () => {
       setCartItems(updated);
       await setAsyncData('cart_items', updated as any);
 
-      const success = await addToApiCart(id, 1, product);
+      const success = await addToApiCart(id, 1, product, variantObj);
       if (success) {
         await loadCart();
       } else {
         const stored = (await getAsyncData('cart_items')) || [];
         setCartItems(Array.isArray(stored) ? stored : []);
+        const err = getLastCartError();
+        if (err?.message) {
+          Toast.show(err.message, { duration: Toast.durations.SHORT });
+        }
       }
     },
-    [cartItems, allProducts, loadCart],
+    [cartItems, allProducts, detailProduct, loadCart],
   );
 
   const handleBuy = useCallback(
     async (id: number) => {
       const product = allProducts.find(p => Number(p.id) === Number(id));
+      if (product && !resolveProductStock(product).canPurchase) {
+        Toast.show('This product is currently out of stock.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      const access = await authorizeClientFlow('Orders', 'CREATE', {
+        requireAuth: true,
+      });
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Please sign in to place an order.', {
+          duration: Toast.durations.SHORT,
+        });
+        if (access.code === 'AUTH_REQUIRED') {
+          navigation.navigate('Login');
+        }
+        return;
+      }
       const qty = getQty(id);
       if (qty === 0) {
         await addToCart(id);
       }
-      const buyNowItem = product
-        ? {
-            id: Number(product.id),
-            name: product.name,
-            title: product.name,
-            price: parseFloat(String(product.price ?? '0')) || 0,
-            image: product.image,
-            images: product.images,
-            category: product.category,
-            unit: product.base_unit || product.unit || '',
-            quantity: Math.max(1, qty || 1),
-          }
-        : undefined;
-      navigation.navigate('PlaceOrder', buyNowItem ? { buyNowItem } : undefined);
+      navigation.navigate('PlaceOrder');
     },
     [allProducts, getQty, navigation, addToCart],
   );
 
-  const handleBuyNowFromModal = useCallback(
-    async (prod: any, selectedVariant?: any, desiredQty?: number) => {
-      const targetId = Number(prod.id);
-      const unitPrice = selectedVariant
-        ? parseFloat(String(selectedVariant.Price ?? '0')) || 0
-        : parseFloat(String(prod.price ?? '0')) || 0;
-      const buyNowItem = {
-        id: targetId,
-        name: prod.name,
-        title: prod.name,
-        price: unitPrice,
-        image: prod.image,
-        images: prod.images,
-        category: prod.category,
-        unit: prod.base_unit || prod.unit || '',
-        quantity: Math.max(1, Number(desiredQty) || 1),
-        variantId: selectedVariant?.Id ?? null,
-        variantLabel:
-          selectedVariant?.ProductAttributeValue?.Name ||
-          selectedVariant?.ProductAttribute?.Name ||
-          null,
-      };
-      setDetailVisible(false);
-      navigation.navigate('PlaceOrder', { buyNowItem });
-    },
-    [navigation],
-  );
-
   const increase = useCallback(
-    async (id: number) => {
+    async (id: number, variantObj?: any) => {
+      const access = await authorizeClientFlow('Cart', 'UPDATE', {
+        requireAuth: false,
+      });
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart update is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       const product =
         allProducts.find(p => Number(p.id) === Number(id)) ||
-        cartItems.find(i => Number(i.id) === Number(id));
+        (detailProduct && Number(detailProduct.id) === Number(id)
+          ? detailProduct
+          : undefined);
       const updated = cartItems.map(i =>
         Number(i.id) === Number(id)
           ? { ...i, quantity: (i.quantity || 1) + 1 }
@@ -510,21 +527,36 @@ const SearchScreen = () => {
       setCartItems(updated);
       await setAsyncData('cart_items', updated as any);
 
-      const success = await addToApiCart(id, 1, product);
+      const success = await addToApiCart(id, 1, product, variantObj);
       if (success) {
         await loadCart();
       } else {
         const stored = (await getAsyncData('cart_items')) || [];
         setCartItems(Array.isArray(stored) ? stored : []);
+        const err = getLastCartError();
+        if (err?.message) {
+          Toast.show(err.message, { duration: Toast.durations.SHORT });
+        }
       }
     },
-    [allProducts, cartItems, loadCart],
+    [allProducts, detailProduct, cartItems, loadCart],
   );
 
   const decrease = useCallback(
     async (id: number) => {
       const item = cartItems.find(i => Number(i.id) === Number(id));
       if (!item) return;
+      const access = await authorizeClientFlow(
+        'Cart',
+        (item.quantity || 1) <= 1 ? 'DELETE' : 'UPDATE',
+        { requireAuth: false },
+      );
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart update is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
       const cartItemId = item.cartItemId;
 
       const updated = cartItems
@@ -540,17 +572,18 @@ const SearchScreen = () => {
       let success = false;
       if ((item.quantity || 1) <= 1) {
         if (cartItemId) {
-          success = await removeFromApiCart(cartItemId, id);
+          success = await removeFromApiCart(cartItemId);
         } else {
           const raw = await fetchApiCart();
           const match = raw?.find(
-            (r: any) =>
-              Number(r.product?.id ?? r.product_id ?? r.id) === Number(id),
+            (r: any) => Number(r.product?.id ?? r.product_id) === Number(id),
           );
-          success = await removeFromApiCart(match?.cartItemId ?? match?.id ?? id, id);
+          if (match?.id) {
+            success = await removeFromApiCart(match.id);
+          }
         }
       } else {
-        success = await addToApiCart(id, -1, item);
+        success = await addToApiCart(id, -1);
       }
 
       if (success) {
@@ -582,15 +615,15 @@ const SearchScreen = () => {
   const openDetail = useCallback(
     async (id: number) => {
       const localProd = allProducts.find(p => Number(p.id) === Number(id));
-      const localGallery = localProd
-        ? extractImageGallery(localProd, 'product')
-        : [];
       if (localProd) {
+        const localGallery = extractImageGallery(localProd, 'product');
+        const localVideos = extractVideoList(localProd);
         setDetailProduct({
           ...localProd,
-          stock_in_hand: localProd.stock_in_hand ?? localProd.stock ?? 50,
           image: localGallery[0] || localProd.image,
           images: localGallery,
+          video: localVideos[0] ?? localProd.video ?? null,
+          videos: localVideos,
         });
         setDetailLoading(false);
       } else {
@@ -600,27 +633,15 @@ const SearchScreen = () => {
       setDetailVisible(true);
       const data = await fetchProductDetail(id);
       if (data) {
-        const mergedGallery = buildImageGallery(
-          [
-            data.image,
-            ...(Array.isArray(data.images) ? data.images : []),
-            ...extractImageGallery(data, 'product'),
-            ...localGallery,
-          ],
-          data.name || localProd?.name,
-          'product',
-          data.category || localProd?.category,
-        );
+        const mergedSource = { ...localProd, ...data };
+        const mergedGallery = extractImageGallery(mergedSource, 'product');
+        const mergedVideos = extractVideoList(mergedSource);
         setDetailProduct({
-          ...(localProd || {}),
-          ...data,
-          stock_in_hand:
-            data.stock_in_hand ??
-            data.stock ??
-            localProd?.stock_in_hand ??
-            50,
-          image: mergedGallery[0] || data.image,
+          ...mergedSource,
+          image: mergedGallery[0] || data.image || localProd?.image,
           images: mergedGallery,
+          video: mergedVideos[0] ?? data.video ?? localProd?.video ?? null,
+          videos: mergedVideos,
         });
       }
       setDetailLoading(false);
@@ -934,10 +955,10 @@ const SearchScreen = () => {
         productDetail={detailProduct}
         loading={detailLoading}
         qty={detailProduct ? getQty(detailProduct.id) : 0}
-        onAdd={addToCart}
-        onIncrease={increase}
+        cartItems={cartItems}
+        onAdd={(id, variant) => addToCart(id, variant)}
+        onIncrease={(id, variant) => increase(id, variant)}
         onDecrease={decrease}
-        onBuyNow={handleBuyNowFromModal}
         related={allProducts}
         onSelectRelated={openDetail}
         onViewCart={() => navigation.navigate('Cart')}
@@ -1157,19 +1178,19 @@ const s = StyleSheet.create({
 
 const card = StyleSheet.create({
   root: {
-    borderWidth: 1.2,
-    borderRadius: 20,
-    padding: 9,
+    borderWidth: 1,
+    borderRadius: 15,
+    padding: 8,
     shadowColor: '#1E3A8A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
     shadowRadius: 8,
-    elevation: 4,
+    elevation: 3,
   },
   imgBox: {
     width: '100%',
-    height: 112,
-    borderRadius: 14,
+    height: 92,
+    borderRadius: 11,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
@@ -1209,30 +1230,80 @@ const card = StyleSheet.create({
   },
   oosLabel: { fontSize: 10.5, fontWeight: '800', color: '#FFFFFF' },
   name: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
-    marginTop: 7,
-    lineHeight: 16,
-    height: 32,
+    marginTop: 6,
+    lineHeight: 15.5,
+    height: 31,
   },
-  unit: { fontSize: 10.5, marginTop: 2 },
-  footer: {
+  unit: { fontSize: 10, marginTop: 1 },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 5,
+    marginTop: 4,
+    marginBottom: 6,
+  },
+  price: { fontSize: 13.5, fontWeight: '900' },
+  mrp: {
+    fontSize: 9.5,
+    textDecorationLine: 'line-through',
+  },
+  actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 7,
+    gap: 6,
   },
-  price: { fontSize: 14.5, fontWeight: '900' },
-  mrp: {
-    fontSize: 10,
-    textDecorationLine: 'line-through',
+  actionLeft: { flex: 1, alignItems: 'flex-start' },
+  actionRight: { flex: 1, alignItems: 'flex-end' },
+  addBtn: {
+    width: '100%',
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  addTxt: { fontSize: 10.5, fontWeight: '900', color: '#FFFFFF' },
   buyBtn: {
-    borderRadius: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    width: '100%',
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  buyTxt: { fontSize: 11, fontWeight: '900', color: '#0B1220' },
+  buyTxt: { fontSize: 10.5, fontWeight: '900', color: '#050816' },
+  stepper: {
+    width: '100%',
+    height: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    overflow: 'hidden',
+  },
+  stepBtn: {
+    width: 22,
+    height: 28,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  stepTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  stepQty: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  notifyBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 5,
+    alignItems: 'center',
+  },
+  notifyTxt: { fontSize: 9.5, fontWeight: '800' },
 });
 
 export default SearchScreen;

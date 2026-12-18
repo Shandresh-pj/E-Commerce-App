@@ -33,7 +33,7 @@ export function useResponsive() {
     : width;
   const formMaxWidth = isTablet || isLargeTablet ? 480 : width;
 
-  const scale = Math.max(0.86, Math.min(shortSide / BASE_WIDTH, 1.18));
+  const scale = Math.max(0.84, Math.min(shortSide / BASE_WIDTH, 1.16));
 
   const fs = (size: number) =>
     Math.round(PixelRatio.roundToNearestPixel(size * scale));

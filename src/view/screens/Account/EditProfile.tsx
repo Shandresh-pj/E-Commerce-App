@@ -15,7 +15,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
-import { updateMyProfile } from '../../../shared/services/main-service';
+import {
+  createProfile,
+  updateMyProfile,
+} from '../../../shared/services/main-service';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { buildImageUrl } from '../../../shared/utils/imageHelper';
 import { useTheme } from '../../../shared/context/ThemeContext';
@@ -75,15 +79,34 @@ const EditProfileScreen = () => {
       Alert.alert('Name required', 'Please enter your full name.');
       return;
     }
+    const isCreateMode =
+      route.params?.mode === 'create' ||
+      (!d?.id && !d?.Id && !d?._id && !d?.userId);
+    const access = await authorizeClientFlow(
+      'Profile',
+      isCreateMode ? 'CREATE' : 'UPDATE',
+      { requireAuth: true },
+    );
+    if (!access.allowed) {
+      Alert.alert(
+        access.code === 'AUTH_REQUIRED' ? 'Sign In Required' : 'Access Restricted',
+        access.reason || 'Profile update is restricted.',
+      );
+      return;
+    }
     setSaving(true);
     try {
       const formData = new FormData();
       formData.append('name', fullName.trim());
-      formData.append('email', email.trim());
-      formData.append('mobilenumber', mobile.trim());
-
-      const addr = d?.address || d?.Address || 'N/A';
-      formData.append('address', String(addr));
+      if (email.trim()) {
+        formData.append('email', email.trim());
+      }
+      if (mobile.trim()) {
+        formData.append('mobilenumber', mobile.trim());
+      }
+      if (d?.address || d?.Address) {
+        formData.append('address', String(d?.address || d?.Address));
+      }
 
       if (avatarUri && !avatarUri.startsWith('http')) {
         const filename = avatarUri.split('/').pop() || 'avatar.jpg';
@@ -101,12 +124,20 @@ const EditProfileScreen = () => {
         } as any);
       }
 
-      const res = await updateMyProfile(formData);
+      let res = await updateMyProfile(
+        formData,
+        d?.id || d?.Id || d?._id || d?.userId,
+      );
+      if ((!res || res.status === 404) && isCreateMode) {
+        res = await createProfile(formData);
+      }
       const status = res?.status;
       const msg =
         res?.data?.message ||
         (status === 200 || status === 201
-          ? 'Profile updated!'
+          ? isCreateMode
+            ? 'Profile created!'
+            : 'Profile updated!'
           : 'Update failed.');
       if (status === 200 || status === 201) {
         Alert.alert('Success', msg, [

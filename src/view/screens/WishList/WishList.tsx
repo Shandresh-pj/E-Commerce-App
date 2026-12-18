@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -17,7 +17,6 @@ import {
 } from '../../../shared/utils/imageHelper';
 import {
   addToApiCart,
-  extractImageGallery,
   extractRawImage,
   fetchMyWishlist,
   subscribeWishlistUpdates,
@@ -36,6 +35,7 @@ import {
   ScalePressable,
 } from '../../../design-system/components/AnimatedPrimitives';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 
 const GUTTER = 12;
 
@@ -56,14 +56,12 @@ const WishCard = ({
   const [removing, setRemoving] = useState(false);
   const [moving, setMoving] = useState(false);
 
-  const imageUrl =
-    extractImageGallery(product, 'product')[0] ||
-    buildImageUrl(
-      product.image || (product.images && product.images[0]),
-      product.name,
-      'product',
-      product.category,
-    );
+  const imageUrl = buildImageUrl(
+    product.image || (product.images && product.images[0]),
+    product.name,
+    'product',
+    product.category,
+  );
   const fallbackImg = getFallbackImage(
     product.name,
     'product',
@@ -106,6 +104,7 @@ const WishCard = ({
             category={product.category || product.name}
             fallbackUri={fallbackImg}
             source={{ uri: imageUrl }}
+            containerStyle={s.img}
             style={s.img}
             resizeMode="cover"
           />
@@ -140,7 +139,7 @@ const WishCard = ({
 
         <ScalePressable onPress={handleMove} disabled={moving}>
           <LinearGradient
-            colors={tokens.gradients.gold}
+            colors={['#2563EB', '#4F46E5']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={s.addBtnInner}
@@ -149,12 +148,12 @@ const WishCard = ({
               <SvkLoader
                 variant="inline"
                 size="sm"
-                color={tokens.brand.onGold}
+                color="#FFFFFF"
               />
             ) : (
               <>
-                <SvkIcon name="cart" size={14} color={tokens.brand.onGold} />
-                <Text style={[s.addBtnText, { color: tokens.brand.onGold }]}>
+                <SvkIcon name="cart" size={14} color="#FFFFFF" />
+                <Text style={[s.addBtnText, { color: '#FFFFFF' }]}>
                   Move to Bag
                 </Text>
               </>
@@ -176,6 +175,7 @@ export default function WishListScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [wishlistItems, setWishlistItems] = useState<any[]>([]);
+  const hasLoadedOnceRef = useRef(false);
 
   const effectiveWidth = Math.min(width, maxContentWidth);
   const cardWidth = cellWidth(
@@ -195,10 +195,14 @@ export default function WishListScreen() {
         item.image ||
         null;
       return {
-        wishlistId: item.id ?? item.Id,
+        wishlistId: item.wishlistItemId ?? item.id ?? item.Id,
         id: product.id ?? product.Id ?? item.product_id ?? item.ProductId ?? item.id,
         name: product.name ?? item.name ?? 'Product',
-        points: parseFloat(product.price ?? item.price ?? '0') || 0,
+        category: product.category ?? item.category ?? '',
+        points:
+          parseFloat(
+            product.retail_price ?? product.price ?? item.price ?? '0',
+          ) || 0,
         image: resolvedImg,
         images: product.images ?? item.images ?? [],
         unit: product.unit ?? product.weight ?? item.unit ?? '',
@@ -208,10 +212,22 @@ export default function WishListScreen() {
 
   const fetchWishlist = useCallback(
     async (isPull = false) => {
-      if (!isPull) setLoading(true);
+      const access = await authorizeClientFlow('Wishlist', 'READ', {
+        requireAuth: false,
+      });
+      if (!access.allowed) {
+        setLoading(false);
+        setRefreshing(false);
+        Toast.show(access.reason || 'Wishlist access is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      if (!isPull && !hasLoadedOnceRef.current) setLoading(true);
       try {
         const dataList = await fetchMyWishlist();
         if (Array.isArray(dataList)) {
+          hasLoadedOnceRef.current = true;
           setWishlistItems(mapWishlist(dataList));
         }
       } catch {
@@ -242,9 +258,18 @@ export default function WishListScreen() {
   );
 
   const removeItem = useCallback(async (productId: number) => {
+    const access = await authorizeClientFlow('Wishlist', 'DELETE', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Wishlist remove access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     try {
-      const nextWished = await toggleWishlist(productId, true);
-      if (!nextWished) {
+      const finalState = await toggleWishlist(productId, true);
+      if (finalState === false) {
         setWishlistItems(prev => prev.filter(item => item.id !== productId));
         Toast.show('Removed from wishlist', {
           duration: Toast.durations.SHORT,
@@ -258,6 +283,24 @@ export default function WishListScreen() {
   }, []);
 
   const moveToCart = async (product: any) => {
+    const cartAccess = await authorizeClientFlow('Cart', 'CREATE', {
+      requireAuth: false,
+    });
+    if (!cartAccess.allowed) {
+      Toast.show(cartAccess.reason || 'Cart access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    const wishAccess = await authorizeClientFlow('Wishlist', 'DELETE', {
+      requireAuth: false,
+    });
+    if (!wishAccess.allowed) {
+      Toast.show(wishAccess.reason || 'Wishlist update is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     try {
       const success = await addToApiCart(product.id, 1, {
         name: product.name,
@@ -316,8 +359,10 @@ export default function WishListScreen() {
           Saved Favorites
         </Text>
         {wishlistItems.length > 0 ? (
-          <View style={[s.countBadge, { backgroundColor: tokens.brand.gold }]}>
-            <Text style={s.countText}>{wishlistItems.length}</Text>
+          <View style={[s.countBadge, { backgroundColor: tokens.brand.primary }]}>
+            <Text style={[s.countText, { color: '#FFFFFF' }]}>
+              {wishlistItems.length}
+            </Text>
           </View>
         ) : (
           <View style={{ width: 36 }} />
@@ -381,8 +426,8 @@ export default function WishListScreen() {
                 >
                   <View style={{ flex: 1 }}>
                     <View style={s.summaryTagRow}>
-                      <PulseAuraDot size={6} color="#F5C451" />
-                      <Text style={s.summaryEyebrow}>SVK MART WISHLIST</Text>
+                      <PulseAuraDot size={6} color="#93C5FD" />
+                      <Text style={s.summaryEyebrow}>SVK MART PRIVÉ WISHLIST</Text>
                     </View>
                     <Text style={s.summaryCountText}>
                       {wishlistItems.length} saved piece
@@ -395,7 +440,7 @@ export default function WishListScreen() {
                     style={s.summaryCartBtn}
                     activeOpacity={0.85}
                   >
-                    <Text style={s.summaryCartBtnText}>View Cart</Text>
+                    <Text style={s.summaryCartBtnText}>View Cart →</Text>
                   </TouchableOpacity>
                 </LinearGradient>
               </FadeInSlideView>
@@ -496,19 +541,19 @@ const s = StyleSheet.create({
     marginBottom: 3,
   },
   summaryEyebrow: {
-    color: '#F5C451',
+    color: '#BFDBFE',
     fontSize: 9.5,
     fontWeight: '800',
     letterSpacing: 1,
   },
   summaryCountText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
   summaryCartBtn: {
-    backgroundColor: '#F5C451',
-    paddingHorizontal: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: 12,
   },
-  summaryCartBtnText: { color: '#050816', fontSize: 11.5, fontWeight: '900' },
+  summaryCartBtnText: { color: '#1E3A8A', fontSize: 11.5, fontWeight: '900' },
   subHeading: {
     fontWeight: '800',
     fontSize: 12.5,
@@ -530,8 +575,7 @@ const s = StyleSheet.create({
     width: '100%',
     height: 136,
     borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
+    position: 'relative',
     overflow: 'hidden',
   },
   img: { width: '100%', height: '100%' },

@@ -13,7 +13,6 @@ import Animated, {
   Easing,
   Extrapolation,
   interpolate,
-  interpolateColor,
   SharedValue,
   useAnimatedScrollHandler,
   useAnimatedStyle,
@@ -26,15 +25,14 @@ import LinearGradient from 'react-native-linear-gradient';
 import Svg, {
   Circle,
   Defs,
-  Line,
   LinearGradient as SvgGradient,
   Path,
+  Polygon,
   Rect,
   Stop,
 } from 'react-native-svg';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
-import { BRAND_COLORS } from '../../../design-system/tokens/colors';
 import { SvkLogo } from '../../../design-system/logo/SvkLogo';
 import { SvkIcon, SvkIconName } from '../../../design-system/icons/SvkIcon';
 import { MovingBackground } from '../../elements/MovingBackground';
@@ -56,7 +54,8 @@ interface OnboardingSlide {
   badgeText: string;
   statLabel: string;
   statValue: string;
-  renderIllustration: (size: number, isDark: boolean) => React.ReactNode;
+  gradientColors: readonly [string, string, string];
+  renderPreviewScene: (size: number, isDark: boolean) => React.ReactNode;
 }
 
 const SLIDES: OnboardingSlide[] = [
@@ -64,290 +63,389 @@ const SLIDES: OnboardingSlide[] = [
     id: '1',
     eyebrow: 'CURATED TREASURES',
     title: 'Handpicked With Love',
-    subtitle: 'Timeless finds tailored to your taste',
+    subtitle: 'Verified originals & instant cart sync',
     description:
-      'Explore an artisanal collection of luxury essentials, daily favorites, and verified originals crafted to elevate your lifestyle.',
-    accentColor: BRAND_COLORS.primary,
+      'Browse multi-gallery collections, tap Add for zero-blink stepper controls, and save your wishlist favorites across every device.',
+    accentColor: '#3B82F6',
     badgeIcon: 'sparkles',
-    badgeText: 'Atelier Edit',
+    badgeText: 'Curated Store',
     statLabel: 'Verified Originals',
     statValue: '2,400+ Picks',
-    renderIllustration: (size, isDark) => (
-      <Svg width={size} height={size * 0.72} viewBox="0 0 300 216" fill="none">
+    gradientColors: ['#0F1E46', '#1E3A8A', '#2563EB'],
+    renderPreviewScene: size => (
+      <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
-          <SvgGradient id="discoverHalo" x1="0" y1="0" x2="300" y2="216">
-            <Stop
-              offset="0%"
-              stopColor={BRAND_COLORS.primaryHover}
-              stopOpacity={isDark ? '0.32' : '0.16'}
-            />
-            <Stop
-              offset="100%"
-              stopColor={BRAND_COLORS.rose}
-              stopOpacity={isDark ? '0.18' : '0.09'}
-            />
+          <SvgGradient id="obGlassCard" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.22" />
+            <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.06" />
           </SvgGradient>
-          <SvgGradient id="goldShine" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0%" stopColor={BRAND_COLORS.goldChampagne} />
-            <Stop offset="100%" stopColor={BRAND_COLORS.gold} />
+          <SvgGradient id="obAccent" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0%" stopColor="#60A5FA" />
+            <Stop offset="100%" stopColor="#38BDF8" />
           </SvgGradient>
         </Defs>
-        <Circle cx="150" cy="108" r="90" fill="url(#discoverHalo)" />
-        <Circle
-          cx="150"
-          cy="108"
-          r="72"
-          stroke={isDark ? 'rgba(245,196,81,0.34)' : 'rgba(37,99,235,0.22)'}
+        {/* Ambient spotlight circle */}
+        <Circle cx="150" cy="93" r="76" fill="rgba(56, 189, 248, 0.14)" />
+        {/* Left mini product showcase card */}
+        <Rect
+          x="36"
+          y="24"
+          width="112"
+          height="136"
+          rx="18"
+          fill="url(#obGlassCard)"
+          stroke="rgba(191, 219, 254, 0.36)"
           strokeWidth="1.4"
-          strokeDasharray="6 6"
         />
         <Rect
-          x="58"
-          y="40"
-          width="112"
-          height="112"
-          rx="22"
-          fill={isDark ? 'rgba(13, 23, 48, 0.88)' : 'rgba(255, 255, 255, 0.94)'}
-          stroke={
-            isDark ? 'rgba(96, 165, 250, 0.45)' : 'rgba(37, 99, 235, 0.25)'
-          }
-          strokeWidth="2"
+          x="48"
+          y="36"
+          width="88"
+          height="64"
+          rx="12"
+          fill="rgba(255, 255, 255, 0.16)"
+        />
+        {/* Heart chip inside card */}
+        <Circle cx="122" cy="49" r="10" fill="rgba(255, 255, 255, 0.92)" />
+        <Path
+          d="M122 53.5 L118 49.6 C116.8 48.4 117.2 46.2 119 46 C120.4 45.8 121.4 46.8 122 47.6 C122.6 46.8 123.6 45.8 125 46 C126.8 46.2 127.2 48.4 126 49.6 Z"
+          fill="#F43F5E"
         />
         <Rect
-          x="128"
-          y="66"
-          width="112"
-          height="112"
-          rx="22"
-          fill={isDark ? 'rgba(19, 32, 64, 0.94)' : 'rgba(255, 255, 255, 0.98)'}
-          stroke="url(#goldShine)"
-          strokeWidth="2.2"
+          x="48"
+          y="110"
+          width="66"
+          height="8"
+          rx="4"
+          fill="rgba(255, 255, 255, 0.85)"
         />
+        <Rect
+          x="48"
+          y="124"
+          width="42"
+          height="7"
+          rx="3.5"
+          fill="#93C5FD"
+        />
+        <Rect
+          x="48"
+          y="138"
+          width="40"
+          height="14"
+          rx="6"
+          fill="url(#obAccent)"
+        />
+        <Rect
+          x="94"
+          y="138"
+          width="42"
+          height="14"
+          rx="6"
+          fill="#FFFFFF"
+        />
+
+        {/* Overlapping elevated floating quality badge card */}
+        <Rect
+          x="140"
+          y="46"
+          width="126"
+          height="98"
+          rx="18"
+          fill="rgba(11, 22, 51, 0.88)"
+          stroke="rgba(147, 197, 253, 0.55)"
+          strokeWidth="1.6"
+        />
+        <Circle cx="176" cy="84" r="20" fill="rgba(59, 130, 246, 0.25)" />
         <Circle
-          cx="184"
-          cy="122"
-          r="30"
-          stroke="url(#goldShine)"
-          strokeWidth="3.8"
+          cx="176"
+          cy="84"
+          r="13"
+          stroke="#60A5FA"
+          strokeWidth="2.4"
         />
         <Path
-          d="M 205 143 L 224 162"
-          stroke="url(#goldShine)"
-          strokeWidth="5"
+          d="M185 93 L195 103"
+          stroke="#60A5FA"
+          strokeWidth="3.2"
           strokeLinecap="round"
         />
-        <Line
-          x1="78"
-          y1="72"
-          x2="112"
-          y2="72"
-          stroke={isDark ? BRAND_COLORS.primaryLight : BRAND_COLORS.primary}
-          strokeWidth="3"
-          strokeLinecap="round"
+        <Rect
+          x="204"
+          y="70"
+          width="46"
+          height="8"
+          rx="4"
+          fill="#FFFFFF"
         />
-        <Line
-          x1="78"
-          y1="86"
-          x2="104"
-          y2="86"
-          stroke={isDark ? 'rgba(203,213,225,0.45)' : 'rgba(100,116,139,0.4)'}
-          strokeWidth="2.5"
-          strokeLinecap="round"
+        <Rect
+          x="204"
+          y="85"
+          width="34"
+          height="6"
+          rx="3"
+          fill="rgba(191, 219, 254, 0.72)"
         />
-        <Path
-          d="M110 88l3.5 7 7 3.5-7 3.5-3.5 7-3.5-7-7-3.5 7-3.5 3.5-7z"
-          fill={BRAND_COLORS.gold}
+        <Rect
+          x="156"
+          y="114"
+          width="94"
+          height="16"
+          rx="8"
+          fill="rgba(16, 185, 129, 0.22)"
+          stroke="rgba(52, 211, 153, 0.45)"
+          strokeWidth="1"
         />
       </Svg>
     ),
   },
   {
     id: '2',
-    eyebrow: 'CHAMPAGNE PRIVILEGES',
+    eyebrow: 'REWARDS & VOUCHERS',
     title: 'Instant Rewards & Care',
-    subtitle: 'Effortless perks & silky checkout',
+    subtitle: 'Perforated coupons & SVK Wallet savings',
     description:
-      'Unlock curated member offers, instant SVK Wallet cashbacks, and silky one-tap checkout protected by enterprise security.',
-    accentColor: BRAND_COLORS.gold,
+      'Unlock one-tap perforated voucher tickets, instant SVK Wallet perks, and apply member promo discounts right in your bag.',
+    accentColor: '#4F46E5',
     badgeIcon: 'crown',
-    badgeText: 'VIP Tier',
-    statLabel: 'Member Savings',
+    badgeText: 'Member Perks',
+    statLabel: 'Instant Savings',
     statValue: 'Up to 20% Off',
-    renderIllustration: (size, isDark) => (
-      <Svg width={size} height={size * 0.72} viewBox="0 0 300 216" fill="none">
+    gradientColors: ['#131C48', '#312E81', '#4F46E5'],
+    renderPreviewScene: size => (
+      <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
-          <SvgGradient id="shieldHalo" x1="0" y1="0" x2="300" y2="216">
-            <Stop
-              offset="0%"
-              stopColor={BRAND_COLORS.gold}
-              stopOpacity={isDark ? '0.26' : '0.20'}
-            />
-            <Stop
-              offset="100%"
-              stopColor={BRAND_COLORS.primaryHover}
-              stopOpacity={isDark ? '0.22' : '0.12'}
-            />
-          </SvgGradient>
-          <SvgGradient id="boltGold" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0%" stopColor={BRAND_COLORS.goldChampagne} />
-            <Stop offset="100%" stopColor={BRAND_COLORS.gold} />
+          <SvgGradient id="obTicketStub" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0%" stopColor="#38BDF8" />
+            <Stop offset="100%" stopColor="#2563EB" />
           </SvgGradient>
         </Defs>
-        <Circle cx="150" cy="108" r="90" fill="url(#shieldHalo)" />
-        <Path
-          d="M 150 32 L 216 60 V 114 C 216 156 150 184 150 184 C 150 184 84 156 84 114 V 60 Z"
-          fill={isDark ? 'rgba(13, 23, 48, 0.94)' : 'rgba(255, 255, 255, 0.97)'}
-          stroke={isDark ? BRAND_COLORS.gold : BRAND_COLORS.primary}
-          strokeWidth="2.4"
+        <Circle cx="150" cy="93" r="76" fill="rgba(129, 140, 248, 0.16)" />
+        {/* Elevated Perforated Voucher Pass */}
+        <Rect
+          x="36"
+          y="42"
+          width="228"
+          height="92"
+          rx="18"
+          fill="rgba(255, 255, 255, 0.96)"
         />
-        <Path
-          d="M 156 68 L 128 114 H 154 L 144 150 L 176 104 H 150 Z"
-          fill="url(#boltGold)"
+        <Rect
+          x="36"
+          y="42"
+          width="74"
+          height="92"
+          rx="18"
+          fill="url(#obTicketStub)"
         />
+        {/* Ticket center notch line */}
         <Path
-          d="M74 56l3 6 6 3-6 3-3 6-3-6-6-3 6-3 3-6z"
-          fill={BRAND_COLORS.gold}
+          d="M112 52 V124"
+          stroke="#CBD5E1"
+          strokeWidth="1.8"
+          strokeDasharray="4 4"
         />
-        <Circle cx="230" cy="136" r="5" fill={BRAND_COLORS.rose} />
+        {/* Percentage graphic inside stub */}
+        <Circle cx="64" cy="78" r="7" stroke="#FFFFFF" strokeWidth="2.5" />
+        <Circle cx="82" cy="98" r="7" stroke="#FFFFFF" strokeWidth="2.5" />
+        <Path
+          d="M64 100 L82 76"
+          stroke="#FFFFFF"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+        {/* Copy lines & APPLY pill inside white voucher body */}
+        <Rect x="128" y="60" width="64" height="16" rx="6" fill="#EFF6FF" />
+        <Rect x="136" y="66" width="48" height="4" rx="2" fill="#2563EB" />
+        <Rect x="128" y="84" width="112" height="8" rx="4" fill="#1E293B" />
+        <Rect x="128" y="99" width="84" height="6" rx="3" fill="#64748B" />
+        <Rect x="202" y="58" width="48" height="20" rx="10" fill="#10B981" />
+
+        {/* Security & Cashback Floating Badge */}
+        <Rect
+          x="166"
+          y="114"
+          width="112"
+          height="42"
+          rx="14"
+          fill="#0F172A"
+          stroke="rgba(56, 189, 248, 0.55)"
+          strokeWidth="1.4"
+        />
+        <Circle cx="188" cy="135" r="10" fill="#2563EB" />
+        <Path
+          d="M184 135 L187 138 L193 132"
+          stroke="#FFFFFF"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Rect x="206" y="128" width="56" height="6" rx="3" fill="#FFFFFF" />
+        <Rect x="206" y="138" width="40" height="5" rx="2.5" fill="#93C5FD" />
       </Svg>
     ),
   },
   {
     id: '3',
-    eyebrow: 'DELIVERED WITH CARE',
+    eyebrow: 'LIVE 10-MIN DISPATCH',
     title: 'Magic at Your Door',
-    subtitle: 'Live journey tracking & push updates',
+    subtitle: 'Mini scooter rider & live Google Maps pin',
     description:
-      'Enable Location & Push alerts so your parcel glides seamlessly to your doorstep with real-time ETAs and arrival updates.',
-    accentColor: BRAND_COLORS.rose,
+      'Watch your delivery scooter glide through each milestone with live Google Maps pin precision and instant push arrival alerts.',
+    accentColor: '#0EA5E9',
     badgeIcon: 'navigationRider',
     badgeText: '10-Min Live',
-    statLabel: 'Location + Push',
-    statValue: 'Live Tracking',
-    renderIllustration: (size, isDark) => (
-      <Svg width={size} height={size * 0.72} viewBox="0 0 300 216" fill="none">
+    statLabel: 'Google Map + GPS',
+    statValue: 'Live Rider Tracking',
+    gradientColors: ['#091A3A', '#13316B', '#0284C7'],
+    renderPreviewScene: size => (
+      <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
-          <SvgGradient id="routeGrad" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0%" stopColor={BRAND_COLORS.primaryHover} />
-            <Stop offset="50%" stopColor={BRAND_COLORS.rose} />
-            <Stop offset="100%" stopColor={BRAND_COLORS.gold} />
+          <SvgGradient id="obRouteLine" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0%" stopColor="#38BDF8" />
+            <Stop offset="100%" stopColor="#10B981" />
+          </SvgGradient>
+          <SvgGradient id="obRiderHeadBeam" x1="0" y1="0.5" x2="1" y2="0.5">
+            <Stop offset="0%" stopColor="#93C5FD" stopOpacity="0.7" />
+            <Stop offset="100%" stopColor="#93C5FD" stopOpacity="0" />
           </SvgGradient>
         </Defs>
-        <Circle
-          cx="150"
-          cy="108"
-          r="88"
-          fill={isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(37, 99, 235, 0.10)'}
-        />
+        {/* Frosted Map Container */}
         <Rect
-          x="50"
-          y="40"
-          width="200"
-          height="136"
-          rx="22"
-          fill={isDark ? 'rgba(13, 23, 48, 0.94)' : 'rgba(255, 255, 255, 0.97)'}
-          stroke={
-            isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(37, 99, 235, 0.18)'
-          }
-          strokeWidth="2"
+          x="26"
+          y="22"
+          width="248"
+          height="142"
+          rx="20"
+          fill="rgba(255, 255, 255, 0.12)"
+          stroke="rgba(147, 197, 253, 0.36)"
+          strokeWidth="1.4"
         />
+        {/* Subtle map grid lines */}
         <Path
-          d="M 78 138 Q 136 68 222 98"
-          stroke="url(#routeGrad)"
-          strokeWidth="4.2"
-          strokeDasharray="7 6"
+          d="M26 70 H274 M26 118 H274 M102 22 V164 M198 22 V164"
+          stroke="rgba(255, 255, 255, 0.08)"
+          strokeWidth="1"
+        />
+        {/* Curved route between Hub and Home Pin */}
+        <Path
+          d="M 60 128 Q 145 78 236 82"
+          stroke="url(#obRouteLine)"
+          strokeWidth="4.5"
+          strokeDasharray="6 5"
+          strokeLinecap="round"
           fill="none"
         />
-        <Circle cx="222" cy="98" r="18" fill="rgba(245, 196, 81, 0.24)" />
-        <Circle cx="222" cy="98" r="8" fill={BRAND_COLORS.gold} />
-        <Rect
-          x="72"
-          y="124"
-          width="26"
-          height="26"
-          rx="8"
-          fill={BRAND_COLORS.primary}
-        />
+        {/* Store Hub Origin Node */}
+        <Circle cx="60" cy="128" r="10" fill="#2563EB" stroke="#FFFFFF" strokeWidth="2.5" />
+        {/* Customer Destination Pulse Pin */}
+        <Circle cx="236" cy="82" r="18" fill="rgba(16, 185, 129, 0.24)" />
+        <Circle cx="236" cy="82" r="9" fill="#10B981" stroke="#FFFFFF" strokeWidth="2.5" />
+
+        {/* Miniature Realistic Scooter Courier along Route */}
+        <Polygon points="168,85 186,79 186,93 168,89" fill="url(#obRiderHeadBeam)" />
+        <Rect x="122" y="72" width="16" height="12" rx="3" fill="#2563EB" />
+        <Path d="M139 74 C140 71, 145 71, 148 74 L152 84 L142 84 Z" fill="#60A5FA" />
+        <Circle cx="146" cy="67" r="5" fill="#0F172A" />
+        <Path d="M147 65 C149.5 65, 151.5 66.5, 151 68.5 L147 68 Z" fill="#38BDF8" />
         <Path
-          d="M168 54l2.5 5 5 2.5-5 2.5-2.5 5-2.5-5-5-2.5 5-2.5 2.5-5z"
-          fill={BRAND_COLORS.rose}
+          d="M126 91 C128 86, 134 85, 142 86 L154 86 L159 76 L165 77 L162 88 C165 89, 167 92, 168 95 L129 95 Z"
+          fill="#FFFFFF"
         />
+        <Circle cx="134" cy="98" r="6" fill="#0F172A" />
+        <Circle cx="134" cy="98" r="2.8" fill="#E2E8F0" />
+        <Circle cx="163" cy="98" r="6" fill="#0F172A" />
+        <Circle cx="163" cy="98" r="2.8" fill="#E2E8F0" />
+
+        {/* ETA Telemetry Pill */}
+        <Rect x="42" y="34" width="108" height="22" rx="11" fill="#0F172A" />
+        <Circle cx="55" cy="45" r="3.5" fill="#10B981" />
+        <Rect x="64" y="42" width="74" height="6" rx="3" fill="#E2E8F0" />
       </Svg>
     ),
   },
   {
     id: '4',
-    eyebrow: 'THOUGHTFUL GIFTING',
+    eyebrow: 'RAZORPAY & CONCIERGE',
     title: 'Wrapped With Warmth',
-    subtitle: 'Signature notes & effortless returns',
+    subtitle: 'Razorpay Checkout, UPI apps & priority care',
     description:
-      'Every order arrives wrapped in bespoke care with instant wishlist sharing, seasonal coupon surprises, and 24/7 concierge assistance.',
-    accentColor: BRAND_COLORS.auroraViolet,
+      'Complete orders using Razorpay Signature-Verified Checkout or installed UPI apps, with selective item control and 24/7 concierge care.',
+    accentColor: '#10B981',
     badgeIcon: 'gift',
     badgeText: 'Pure Promise',
-    statLabel: 'Client Care',
-    statValue: '24/7 Priority',
-    renderIllustration: (size, isDark) => (
-      <Svg width={size} height={size * 0.72} viewBox="0 0 300 216" fill="none">
+    statLabel: 'Checkout Security',
+    statValue: 'Razorpay · 24/7',
+    gradientColors: ['#0B1736', '#1E3A8A', '#0F766E'],
+    renderPreviewScene: size => (
+      <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
-          <SvgGradient id="giftHalo" x1="0" y1="0" x2="300" y2="216">
-            <Stop
-              offset="0%"
-              stopColor={BRAND_COLORS.auroraViolet}
-              stopOpacity={isDark ? '0.32' : '0.18'}
-            />
-            <Stop
-              offset="100%"
-              stopColor={BRAND_COLORS.rose}
-              stopOpacity={isDark ? '0.24' : '0.12'}
-            />
-          </SvgGradient>
-          <SvgGradient id="ribbonSilk" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0%" stopColor={BRAND_COLORS.rose} />
-            <Stop offset="100%" stopColor={BRAND_COLORS.gold} />
+          <SvgGradient id="obRibbon" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0%" stopColor="#38BDF8" />
+            <Stop offset="100%" stopColor="#10B981" />
           </SvgGradient>
         </Defs>
-        <Circle cx="150" cy="108" r="88" fill="url(#giftHalo)" />
+        <Circle cx="150" cy="93" r="76" fill="rgba(16, 185, 129, 0.14)" />
+        {/* Artisan Gift Box */}
         <Rect
-          x="86"
-          y="88"
-          width="128"
-          height="88"
+          x="52"
+          y="72"
+          width="110"
+          height="78"
+          rx="16"
+          fill="rgba(255, 255, 255, 0.96)"
+        />
+        <Rect
+          x="44"
+          y="52"
+          width="126"
+          height="26"
+          rx="10"
+          fill="#EFF6FF"
+          stroke="rgba(37, 99, 235, 0.3)"
+          strokeWidth="1.4"
+        />
+        <Path d="M107 52 V150" stroke="url(#obRibbon)" strokeWidth="7" />
+        <Path
+          d="M107 52 C88 28, 62 38, 84 52"
+          stroke="#38BDF8"
+          strokeWidth="3.5"
+          fill="none"
+          strokeLinecap="round"
+        />
+        <Path
+          d="M107 52 C126 28, 152 38, 130 52"
+          stroke="#10B981"
+          strokeWidth="3.5"
+          fill="none"
+          strokeLinecap="round"
+        />
+
+        {/* Overlapping Encrypted Razorpay Checkout Card */}
+        <Rect
+          x="136"
+          y="42"
+          width="132"
+          height="100"
           rx="18"
-          fill={isDark ? 'rgba(13, 23, 48, 0.94)' : 'rgba(255, 255, 255, 0.97)'}
-          stroke="url(#ribbonSilk)"
-          strokeWidth="2.4"
+          fill="rgba(9, 17, 36, 0.94)"
+          stroke="rgba(52, 211, 153, 0.55)"
+          strokeWidth="1.5"
         />
-        <Rect
-          x="76"
-          y="64"
-          width="148"
-          height="30"
-          rx="12"
-          fill={isDark ? 'rgba(19, 32, 64, 0.98)' : BRAND_COLORS.lightTintIce}
-          stroke="url(#ribbonSilk)"
-          strokeWidth="2.4"
-        />
-        <Path d="M 150 64 V 176" stroke="url(#ribbonSilk)" strokeWidth="6" />
+        <Circle cx="164" cy="68" r="12" fill="#2563EB" />
         <Path
-          d="M 150 64 C 128 36, 98 48, 124 64"
-          stroke={BRAND_COLORS.gold}
-          strokeWidth="3.8"
-          fill="none"
+          d="M160 68 L163 71 L169 65"
+          stroke="#FFFFFF"
+          strokeWidth="2.2"
           strokeLinecap="round"
+          strokeLinejoin="round"
         />
-        <Path
-          d="M 150 64 C 172 36, 202 48, 176 64"
-          stroke={BRAND_COLORS.rose}
-          strokeWidth="3.8"
-          fill="none"
-          strokeLinecap="round"
-        />
-        <Circle cx="230" cy="54" r="5" fill={BRAND_COLORS.gold} />
-        <Path
-          d="M68 112l3 6 6 3-6 3-3 6-3-6-6-3 6-3 3-6z"
-          fill={BRAND_COLORS.rose}
-        />
+        <Rect x="184" y="61" width="66" height="6" rx="3" fill="#FFFFFF" />
+        <Rect x="184" y="72" width="44" height="5" rx="2.5" fill="#93C5FD" />
+        {/* Method pills */}
+        <Rect x="150" y="94" width="32" height="14" rx="6" fill="rgba(59, 130, 246, 0.25)" />
+        <Rect x="187" y="94" width="32" height="14" rx="6" fill="rgba(59, 130, 246, 0.25)" />
+        <Rect x="224" y="94" width="32" height="14" rx="6" fill="rgba(59, 130, 246, 0.25)" />
+        <Rect x="150" y="116" width="104" height="16" rx="8" fill="#10B981" />
       </Svg>
     ),
   },
@@ -383,54 +481,27 @@ const ParallaxSlide: React.FC<{
     const scale = interpolate(
       scrollX.value,
       inputRange,
-      [0.88, 1, 0.88],
+      [0.9, 1, 0.9],
       Extrapolation.CLAMP,
     );
     const translateY = interpolate(
       scrollX.value,
       inputRange,
-      [22, 0, 22],
-      Extrapolation.CLAMP,
-    );
-    const rotateY = interpolate(
-      scrollX.value,
-      inputRange,
-      [-9, 0, 9],
+      [18, 0, 18],
       Extrapolation.CLAMP,
     );
     const opacity = interpolate(
       scrollX.value,
       inputRange,
-      [0.38, 1, 0.38],
+      [0.45, 1, 0.45],
       Extrapolation.CLAMP,
     );
     return {
       opacity,
       transform: [
-        { perspective: 950 },
         { scale },
         { translateY: translateY + floatOffset.value * 0.45 },
-        { rotateY: `${rotateY}deg` },
       ],
-    };
-  });
-
-  const badgeParallaxStyle = useAnimatedStyle(() => {
-    const translateX = interpolate(
-      scrollX.value,
-      inputRange,
-      [44, 0, -44],
-      Extrapolation.CLAMP,
-    );
-    const opacity = interpolate(
-      scrollX.value,
-      inputRange,
-      [0, 1, 0],
-      Extrapolation.CLAMP,
-    );
-    return {
-      opacity,
-      transform: [{ translateX }],
     };
   });
 
@@ -438,13 +509,13 @@ const ParallaxSlide: React.FC<{
     const translateX = interpolate(
       scrollX.value,
       inputRange,
-      [42, 0, -42],
+      [34, 0, -34],
       Extrapolation.CLAMP,
     );
     const opacity = interpolate(
       scrollX.value,
       inputRange,
-      [0.24, 1, 0.24],
+      [0.3, 1, 0.3],
       Extrapolation.CLAMP,
     );
     return {
@@ -454,8 +525,8 @@ const ParallaxSlide: React.FC<{
   });
 
   const illustSize = isLandscape
-    ? Math.min(height * 0.46, 236)
-    : Math.min(width * 0.72, isSmallPhone ? 220 : 276);
+    ? Math.min(height * 0.48, 250)
+    : Math.min(width * 0.76, isSmallPhone ? 236 : 292);
 
   return (
     <View style={[styles.slidePage, { width }]}>
@@ -467,86 +538,46 @@ const ParallaxSlide: React.FC<{
         showsVerticalScrollIndicator={false}
         bounces={false}
       >
-        {/* Framed Gallery Card per Slide */}
+        {/* Flagship Sapphire Showcase Stage Card */}
         <Animated.View
           style={[
-            styles.stageCard,
+            styles.stageShadowWrap,
             {
-              backgroundColor: isDark
-                ? tokens.surface.card
-                : BRAND_COLORS.white,
-              borderColor: isDark
-                ? tokens.border.default
-                : tokens.surface.glassBorder,
-              shadowColor: isDark
-                ? BRAND_COLORS.navy
-                : BRAND_COLORS.primaryDeep,
-              maxWidth: isLandscape ? 320 : 380,
+              maxWidth: isLandscape ? 340 : 400,
+              shadowColor: isDark ? '#020617' : '#1E3A8A',
             },
             illustrationStyle,
           ]}
         >
-          <View style={styles.stageTopBar}>
-            <View
-              style={[
-                styles.floatingStoryBadge,
-                {
-                  backgroundColor: tokens.brand.accentSoft,
-                  borderColor: tokens.brand.accentBorder,
-                },
-              ]}
-            >
-              <PulseAuraDot size={6} color={item.accentColor} />
-              <SvkIcon
-                name={item.badgeIcon}
-                size={12}
-                color={tokens.brand.accent}
-              />
-              <Text
-                style={[
-                  styles.floatingBadgeText,
-                  { color: tokens.brand.accent },
-                ]}
-              >
-                {item.badgeText}
-              </Text>
-            </View>
-            <Animated.View style={badgeParallaxStyle}>
-              <Text
-                style={[
-                  styles.stageIndexHint,
-                  { color: tokens.content.tertiary },
-                ]}
-              >
-                0{index + 1}
-              </Text>
-            </Animated.View>
-          </View>
-
-          <View style={styles.illustrationCenter}>
-            {item.renderIllustration(illustSize, isDark)}
-          </View>
-
-          <View
+          <LinearGradient
+            colors={[...item.gradientColors]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
             style={[
-              styles.stageFooterStrip,
+              styles.stageCard,
               {
-                borderTopColor: tokens.border.subtle,
-                backgroundColor: isDark
-                  ? 'rgba(255,255,255,0.03)'
-                  : tokens.surface.base,
+                borderColor: 'rgba(191, 219, 254, 0.34)',
               },
             ]}
           >
-            <Text
-              style={[styles.statLabel, { color: tokens.content.tertiary }]}
-            >
-              {item.statLabel}
-            </Text>
-            <Text style={[styles.statValue, { color: tokens.content.primary }]}>
-              {item.statValue}
-            </Text>
-          </View>
+            <View style={styles.stageTopBar}>
+              <View style={styles.floatingStoryBadge}>
+                <PulseAuraDot size={6} color="#38BDF8" />
+                <SvkIcon name={item.badgeIcon} size={12} color="#E0F2FE" />
+                <Text style={styles.floatingBadgeText}>{item.badgeText}</Text>
+              </View>
+              <Text style={styles.stageIndexHint}>0{index + 1}</Text>
+            </View>
+
+            <View style={styles.illustrationCenter}>
+              {item.renderPreviewScene(illustSize, isDark)}
+            </View>
+
+            <View style={styles.stageFooterStrip}>
+              <Text style={styles.statLabel}>{item.statLabel}</Text>
+              <Text style={styles.statValue}>{item.statValue}</Text>
+            </View>
+          </LinearGradient>
         </Animated.View>
 
         <Animated.View
@@ -560,12 +591,16 @@ const ParallaxSlide: React.FC<{
             style={[
               styles.eyebrowPill,
               {
-                backgroundColor: tokens.brand.accentSoft,
-                borderColor: tokens.brand.accentBorder,
+                backgroundColor: isDark
+                  ? 'rgba(59, 130, 246, 0.16)'
+                  : 'rgba(37, 99, 235, 0.09)',
+                borderColor: isDark
+                  ? 'rgba(96, 165, 250, 0.34)'
+                  : 'rgba(37, 99, 235, 0.22)',
               },
             ]}
           >
-            <Text style={[styles.eyebrowText, { color: tokens.brand.accent }]}>
+            <Text style={[styles.eyebrowText, { color: tokens.brand.primary }]}>
               {item.eyebrow}
             </Text>
           </View>
@@ -575,7 +610,7 @@ const ParallaxSlide: React.FC<{
               styles.slideTitle,
               {
                 color: tokens.content.primary,
-                fontSize: fs(isSmallPhone ? 24 : 28),
+                fontSize: fs(isSmallPhone ? 23 : 27),
                 textAlign: isLandscape ? 'left' : 'center',
               },
             ]}
@@ -587,8 +622,8 @@ const ParallaxSlide: React.FC<{
             style={[
               styles.slideSubtitle,
               {
-                color: tokens.brand.accent,
-                fontSize: fs(14),
+                color: tokens.brand.primary,
+                fontSize: fs(isSmallPhone ? 13 : 14),
                 textAlign: isLandscape ? 'left' : 'center',
               },
             ]}
@@ -601,8 +636,8 @@ const ParallaxSlide: React.FC<{
               styles.slideDescription,
               {
                 color: tokens.content.secondary,
-                fontSize: fs(13.5),
-                lineHeight: fs(20.5),
+                fontSize: fs(isSmallPhone ? 12.5 : 13.5),
+                lineHeight: fs(isSmallPhone ? 18.5 : 20),
                 textAlign: isLandscape ? 'left' : 'center',
               },
             ]}
@@ -631,13 +666,13 @@ const AnimatedDot: React.FC<{
     const dotWidth = interpolate(
       scrollX.value,
       inputRange,
-      [8, 28, 8],
+      [8, 26, 8],
       Extrapolation.CLAMP,
     );
     const opacity = interpolate(
       scrollX.value,
       inputRange,
-      [0.38, 1, 0.38],
+      [0.32, 1, 0.32],
       Extrapolation.CLAMP,
     );
     return {
@@ -678,11 +713,11 @@ export const OnboardingScreen = ({ navigation }: any) => {
         if (!active || reduced) return;
         floatOffset.value = withRepeat(
           withSequence(
-            withTiming(-7, {
-              duration: 2200,
+            withTiming(-6, {
+              duration: 2100,
               easing: Easing.inOut(Easing.sin),
             }),
-            withTiming(7, { duration: 2200, easing: Easing.inOut(Easing.sin) }),
+            withTiming(6, { duration: 2100, easing: Easing.inOut(Easing.sin) }),
           ),
           -1,
           true,
@@ -698,17 +733,6 @@ export const OnboardingScreen = ({ navigation }: any) => {
     onScroll: event => {
       scrollX.value = event.contentOffset.x;
     },
-  });
-
-  const ambientHaloStyle = useAnimatedStyle(() => {
-    const color = interpolateColor(
-      scrollX.value,
-      SLIDES.map((_, idx) => idx * Math.max(1, width)),
-      SLIDES.map(slide => slide.accentColor),
-    );
-    return {
-      borderColor: color,
-    };
   });
 
   const progressFillWidth = `${
@@ -729,9 +753,17 @@ export const OnboardingScreen = ({ navigation }: any) => {
     }
   };
 
+  const handleBack = () => {
+    if (currentIndex > 0) {
+      scrollToSlide(currentIndex - 1);
+    }
+  };
+
   const handleSkip = () => {
     navigation.replace('Login');
   };
+
+  const topSafe = Math.max(insets.top + 8, StatusBar.currentHeight || 16);
 
   return (
     <MovingBackground style={styles.container}>
@@ -741,12 +773,12 @@ export const OnboardingScreen = ({ navigation }: any) => {
         translucent
       />
 
-      {/* Top Bar */}
+      {/* Top Navigation & Progress Header */}
       <View
         style={[
           styles.headerBar,
           {
-            paddingTop: Math.max(insets.top + 8, 16),
+            paddingTop: topSafe,
             paddingHorizontal: contentPadding,
             maxWidth: isTablet ? 960 : width,
             alignSelf: 'center',
@@ -762,19 +794,19 @@ export const OnboardingScreen = ({ navigation }: any) => {
         />
 
         <View style={styles.headerActions}>
-          <Animated.View
+          <View
             style={[
               styles.stepPill,
-              { backgroundColor: tokens.surface.glassStrong },
-              ambientHaloStyle,
+              {
+                backgroundColor: tokens.surface.glassStrong,
+                borderColor: tokens.brand.primary,
+              },
             ]}
           >
-            <Text
-              style={[styles.stepPillText, { color: tokens.content.secondary }]}
-            >
+            <Text style={[styles.stepPillText, { color: tokens.brand.primary }]}>
               0{currentIndex + 1} / 0{SLIDES.length}
             </Text>
-          </Animated.View>
+          </View>
           <ThemeTogglePill compact />
           <TouchableOpacity
             onPress={handleSkip}
@@ -791,13 +823,13 @@ export const OnboardingScreen = ({ navigation }: any) => {
             <Text
               style={[styles.skipText, { color: tokens.content.secondary }]}
             >
-              Skip
+              Skip →
             </Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Progress Hairline */}
+      {/* Sapphire Gradient Progress Rail */}
       <View
         style={[
           styles.topProgressWrap,
@@ -811,14 +843,14 @@ export const OnboardingScreen = ({ navigation }: any) => {
         ]}
       >
         <LinearGradient
-          colors={tokens.gradients.accent}
+          colors={['#2563EB', '#38BDF8', '#10B981']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={[styles.topProgressFill, { width: progressFillWidth }]}
         />
       </View>
 
-      {/* Parallax Carousel */}
+      {/* Parallax Feature Carousel */}
       <Animated.ScrollView
         ref={scrollRef}
         horizontal
@@ -850,30 +882,48 @@ export const OnboardingScreen = ({ navigation }: any) => {
         ))}
       </Animated.ScrollView>
 
-      {/* Footer Bar */}
+      {/* Footer Navigation Bar */}
       <View
         style={[
           styles.footerBar,
           {
-            paddingBottom: Math.max(insets.bottom + 18, 26),
+            paddingBottom: Math.max(insets.bottom + 16, 24),
             paddingHorizontal: contentPadding,
-            maxWidth: isTablet ? 640 : width,
+            maxWidth: isTablet ? 680 : width,
             alignSelf: 'center',
             width: '100%',
           },
         ]}
       >
-        <View style={styles.dotsRow}>
-          {SLIDES.map((_, idx) => (
-            <AnimatedDot
-              key={idx}
-              index={idx}
-              width={width}
-              scrollX={scrollX}
-              accentColor={tokens.brand.accent}
-              onPress={() => scrollToSlide(idx)}
-            />
-          ))}
+        <View style={styles.footerLeftGroup}>
+          {currentIndex > 0 && (
+            <ScalePressable
+              onPress={handleBack}
+              style={[
+                styles.prevCircleBtn,
+                {
+                  backgroundColor: tokens.surface.glassStrong,
+                  borderColor: tokens.surface.glassBorder,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Previous slide"
+            >
+              <SvkIcon name="back" size={16} color={tokens.content.primary} />
+            </ScalePressable>
+          )}
+          <View style={styles.dotsRow}>
+            {SLIDES.map((_, idx) => (
+              <AnimatedDot
+                key={idx}
+                index={idx}
+                width={width}
+                scrollX={scrollX}
+                accentColor={tokens.brand.primary}
+                onPress={() => scrollToSlide(idx)}
+              />
+            ))}
+          </View>
         </View>
 
         <View style={styles.nextWrapper}>
@@ -883,16 +933,11 @@ export const OnboardingScreen = ({ navigation }: any) => {
                 ? 'Enter SVK MART'
                 : 'Continue'
             }
-            variant="accent"
+            variant="sapphire"
             onPress={handleNext}
+            accessibilityLabel="Continue"
             style={styles.nextButton}
-            rightIcon={
-              <SvkIcon
-                name="arrowUpRight"
-                size={17}
-                color={tokens.brand.accentContrast}
-              />
-            }
+            rightIcon={<SvkIcon name="arrowUpRight" size={17} color="#FFFFFF" />}
           />
         </View>
       </View>
@@ -915,35 +960,35 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
   stepPill: {
-    height: 36,
+    height: 34,
     paddingHorizontal: 11,
-    borderRadius: 18,
-    borderWidth: 1.5,
+    borderRadius: 17,
+    borderWidth: 1.4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepPillText: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.5,
   },
   skipButton: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
+    height: 34,
+    paddingHorizontal: 13,
+    borderRadius: 17,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   skipText: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   topProgressWrap: {
-    height: 3,
+    height: 3.5,
     borderRadius: 2,
     overflow: 'hidden',
     marginBottom: 4,
@@ -959,7 +1004,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingVertical: 10,
   },
   slideScrollLandscape: {
@@ -967,39 +1012,47 @@ const styles = StyleSheet.create({
     gap: 28,
     paddingHorizontal: 36,
   },
+  stageShadowWrap: {
+    width: '100%',
+    borderRadius: 26,
+    marginBottom: 18,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.22,
+    shadowRadius: 22,
+    elevation: 10,
+  },
   stageCard: {
     width: '100%',
     borderRadius: 26,
     borderWidth: 1.2,
     overflow: 'hidden',
-    marginBottom: 18,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
-    elevation: 8,
   },
   stageTopBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingTop: 12,
+    paddingTop: 13,
   },
   floatingStoryBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(191, 219, 254, 0.34)',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 14,
+    borderRadius: 13,
     borderWidth: 1,
   },
   floatingBadgeText: {
+    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   stageIndexHint: {
+    color: 'rgba(226, 232, 240, 0.72)',
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1,
@@ -1016,15 +1069,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(4, 10, 26, 0.28)',
   },
   statLabel: {
+    color: 'rgba(226, 232, 240, 0.78)',
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   statValue: {
+    color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   textWrapper: {
     alignItems: 'center',
@@ -1039,12 +1096,12 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 10,
+    marginBottom: 9,
   },
   eyebrowText: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.5,
+    letterSpacing: 1.4,
   },
   slideTitle: {
     fontWeight: '900',
@@ -1055,15 +1112,28 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   slideDescription: {
-    marginTop: 10,
+    marginTop: 9,
     fontWeight: '500',
   },
   footerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 12,
-    gap: 16,
+    paddingTop: 10,
+    gap: 12,
+  },
+  footerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  prevCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dotsRow: {
     flexDirection: 'row',
@@ -1076,10 +1146,10 @@ const styles = StyleSheet.create({
   },
   nextWrapper: {
     flex: 1,
-    maxWidth: 220,
+    maxWidth: 215,
   },
   nextButton: {
-    height: 52,
-    borderRadius: 26,
+    height: 50,
+    borderRadius: 25,
   },
 });

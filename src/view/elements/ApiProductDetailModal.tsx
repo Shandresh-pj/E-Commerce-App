@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,27 +11,41 @@ import {
   Share,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import LinearGradient from 'react-native-linear-gradient';
+import Video from 'react-native-video';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   checkWishlistStatus,
   extractImageGallery,
   extractVideoList,
+  isProductInWishlistCache,
+  subscribeWishlistUpdates,
   toggleWishlist,
 } from '../../shared/services/main-service';
+import { authorizeClientFlow } from '../../shared/utils/permissionHelper';
 import Toast from 'react-native-root-toast';
 import {
   buildImageUrl,
   getFallbackImage,
 } from '../../shared/utils/imageHelper';
+import {
+  formatProductDate,
+  getExpiryInfo,
+  resolveProductPricing,
+  resolveProductRating,
+  resolveProductStock,
+} from '../../shared/utils/productUtils';
 import { SvkIcon } from '../../design-system/icons/SvkIcon';
 import { BlurhashImage } from '../../design-system/components/BlurhashImage';
 import { useTheme } from '../../shared/context/ThemeContext';
 import { useResponsive } from '../../hooks/useResponsive';
 import { AnimatedCarousel } from '../../design-system/components/AnimatedCarousel';
 import { SvkLoader } from '../../design-system/components/SvkLoader';
-import { DetailSheetSkeleton } from '../../design-system/components/SkeletonState';
-import { AddToCartButton } from '../../design-system/components/AddToCartButton';
-import ProductVideoPlayer from './ProductVideoPlayer';
 
 const stripHtml = (html: string): string =>
   (html ?? '')
@@ -124,35 +138,17 @@ export type ApiProductDetail = {
   [key: string]: any;
 };
 
-const formatMetaDate = (raw?: string | null): string | null => {
-  if (!raw || typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return trimmed;
-  return parsed.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-};
-
 interface ApiProductDetailModalProps {
   visible: boolean;
   onClose: () => void;
   productDetail: ApiProductDetail | null;
   loading: boolean;
   qty: number;
-  isWishlisted?: boolean;
-  onAdd: (id: number) => void;
-  onIncrease: (id: number) => void;
-  onDecrease: (id: number) => void;
+  cartItems?: any[];
+  onAdd: (id: number, variant?: DetailVariant | null) => void;
+  onIncrease: (id: number, variant?: DetailVariant | null) => void;
+  onDecrease: (id: number, variant?: DetailVariant | null) => void;
   onViewCart?: () => void;
-  onBuyNow?: (
-    product: ApiProductDetail,
-    selectedVariant?: DetailVariant | null,
-    quantity?: number,
-  ) => void | Promise<void>;
   related?: any[];
   onSelectRelated?: (id: number) => void;
 }
@@ -168,38 +164,70 @@ const ApiProductDetailModal = ({
   productDetail,
   loading,
   qty,
-  isWishlisted,
+  cartItems,
   onAdd,
   onIncrease,
   onDecrease,
   onViewCart,
-  onBuyNow,
   related = [],
   onSelectRelated,
 }: ApiProductDetailModalProps) => {
   const insets = useSafeAreaInsets();
-  const { width: windowW, height: windowH } = useWindowDimensions();
-  const { isTablet, isSmallPhone, fs } = useResponsive();
+  const { width: windowW } = useWindowDimensions();
+  const { isTablet } = useResponsive();
   const { tokens, isDark } = useTheme();
-  const W = isTablet ? Math.min(windowW, 660) : windowW;
-  const carouselWidth = Math.max(240, W - 2);
+  const W = isTablet ? Math.min(windowW, 640) : windowW;
+  const carouselW = Math.max(200, W - 2);
 
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(
     null,
   );
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [wished, setWished] = useState(Boolean(isWishlisted));
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoLoading, setVideoLoading] = useState(true);
+  const [videoError, setVideoError] = useState(false);
+  const [wished, setWished] = useState(false);
   const [wishLoading, setWishLoading] = useState(false);
-  const [buyingNow, setBuyingNow] = useState(false);
+  const wishScale = useSharedValue(1);
+  const wishIconStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: wishScale.value }],
+  }));
   const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
-  const [fullscreenIndex, setFullscreenIndex] = useState<number | null>(null);
+  const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
   const lastProductIdRef = useRef<number | null>(null);
-  const firstVariantId =
-    productDetail?.product_type === 'variant' &&
-    Array.isArray(productDetail?.variants) &&
-    productDetail.variants.length > 0
-      ? productDetail.variants[0].Id
-      : null;
+  const firstVariantId = (() => {
+    if (
+      productDetail?.product_type !== 'variant' ||
+      !Array.isArray(productDetail?.variants) ||
+      productDetail.variants.length === 0
+    ) {
+      return null;
+    }
+    const available = productDetail.variants.find(v => Number(v?.Stock ?? 0) > 0);
+    return (available || productDetail.variants[0]).Id;
+  })();
+
+  const images: string[] = useMemo(
+    () => (productDetail ? extractImageGallery(productDetail, 'product') : []),
+    [productDetail],
+  );
+  const videos: string[] = useMemo(
+    () => (productDetail ? extractVideoList(productDetail) : []),
+    [productDetail],
+  );
+  const mediaItems: { type: 'image' | 'video'; uri: string }[] = useMemo(
+    () => [
+      ...images.map(uri => ({ type: 'image' as const, uri })),
+      ...videos.map(uri => ({ type: 'video' as const, uri })),
+    ],
+    [images, videos],
+  );
+  const mediaSignature = mediaItems.map(m => `${m.type}:${m.uri}`).join('|');
+  const safeActiveIndex =
+    mediaItems.length > 0
+      ? Math.min(activeImageIndex, mediaItems.length - 1)
+      : 0;
+  const lastMediaSigRef = useRef<string>('');
 
   const handleShare = async () => {
     if (!productDetail) return;
@@ -218,152 +246,145 @@ const ApiProductDetailModal = ({
   useEffect(() => {
     if (!visible) {
       lastProductIdRef.current = null;
+      lastMediaSigRef.current = '';
+      setVideoPlaying(false);
+      setVideoLoading(true);
+      setVideoError(false);
       return;
     }
     if (productDetail && lastProductIdRef.current !== productDetail.id) {
       lastProductIdRef.current = productDetail.id;
       setSelectedVariantId(firstVariantId);
       setActiveImageIndex(0);
-      setWished(Boolean(isWishlisted));
+      setVideoPlaying(false);
+      setVideoLoading(true);
+      setVideoError(false);
+      const cachedWish = isProductInWishlistCache(Number(productDetail.id));
+      setWished(Boolean(cachedWish));
       setFailedImages({});
-      setFullscreenIndex(null);
-      setBuyingNow(false);
-
-      if (
-        isWishlisted === undefined &&
-        (globalThis as any)?.process?.env?.NODE_ENV !== 'test'
-      ) {
+      setFullscreenImage(null);
+      if (productDetail.id) {
         let active = true;
-        checkWishlistStatus(productDetail.id)
+        const targetId = Number(productDetail.id);
+        checkWishlistStatus(targetId)
           .then(inWish => {
             if (active && lastProductIdRef.current === productDetail.id) {
-              setWished(Boolean(inWish));
+              setWished(inWish);
             }
           })
           .catch(() => {});
+        const unsubWish = subscribeWishlistUpdates(items => {
+          if (!active || lastProductIdRef.current !== productDetail.id) return;
+          const found = Array.isArray(items)
+            ? items.some(w => Number(w.product_id ?? w.ProductId ?? w.id) === targetId)
+            : false;
+          setWished(found);
+        });
         return () => {
           active = false;
+          unsubWish();
         };
       }
     }
-  }, [visible, productDetail, firstVariantId, isWishlisted]);
+  }, [visible, productDetail, firstVariantId]);
 
   useEffect(() => {
-    if (visible && isWishlisted !== undefined) {
-      setWished(Boolean(isWishlisted));
+    if (visible && firstVariantId != null && selectedVariantId == null) {
+      setSelectedVariantId(firstVariantId);
     }
-  }, [visible, isWishlisted]);
+  }, [visible, firstVariantId, selectedVariantId]);
+
+  useEffect(() => {
+    if (lastMediaSigRef.current !== mediaSignature) {
+      lastMediaSigRef.current = mediaSignature;
+      setFailedImages({});
+      setVideoError(false);
+      if (mediaItems.length > 0 && activeImageIndex >= mediaItems.length) {
+        setActiveImageIndex(0);
+      }
+    }
+  }, [mediaSignature, mediaItems.length, activeImageIndex]);
+
+  useEffect(() => {
+    if (mediaItems[safeActiveIndex]?.type !== 'video' && videoPlaying) {
+      setVideoPlaying(false);
+    }
+  }, [mediaItems, safeActiveIndex, videoPlaying]);
 
   if (!visible) return null;
 
-  const images: string[] = (() => {
-    if (!productDetail) return [];
-    return extractImageGallery(productDetail, 'product');
-  })();
-
-  const videos: string[] = (() => {
-    if (!productDetail) return [];
-    return extractVideoList(productDetail);
-  })();
-
-  const mediaItems: { type: 'image' | 'video'; uri: string; isPrimary?: boolean }[] =
-    [
-      ...images.map((uri, idx) => ({
-        type: 'image' as const,
-        uri,
-        isPrimary: idx === 0,
-      })),
-      ...videos.map(uri => ({ type: 'video' as const, uri })),
-    ];
+  const fallbackImgUri = getFallbackImage(
+    productDetail?.name,
+    'product',
+    productDetail?.category,
+  );
+  const videoPosterUri =
+    images.find((_, imgIdx) => !failedImages[imgIdx]) || fallbackImgUri;
 
   const isVariantType = productDetail?.product_type === 'variant';
-  const variantList: DetailVariant[] = Array.isArray(productDetail?.variants)
+  const variantsList = Array.isArray(productDetail?.variants)
     ? productDetail!.variants
     : [];
-  const selectedVariant = variantList.find(v => v.Id === selectedVariantId) ?? null;
+  const selectedVariant =
+    variantsList.find(v => v.Id === selectedVariantId) ?? null;
   const description = stripHtml(productDetail?.description ?? '');
-  const rawStock = isVariantType
-    ? selectedVariant?.Stock ??
-      productDetail?.stock_in_hand ??
-      productDetail?.stock
-    : productDetail?.stock_in_hand ?? productDetail?.stock;
-  const stock: number =
-    rawStock != null && !isNaN(Number(rawStock)) ? Number(rawStock) : 50;
-  const lowThreshold = Number(productDetail?.low_stock_threshold ?? 5) || 5;
-  const criticalThreshold =
-    Number(productDetail?.critical_stock_threshold ?? 2) || 2;
 
-  const price = selectedVariant
-    ? num(selectedVariant.Price)
-    : num(productDetail?.price);
-  const rawMrp = num(
-    (selectedVariant as any)?.Mrp ??
-      (selectedVariant as any)?.compare_at_price ??
-      productDetail?.mrp ??
-      productDetail?.compare_at_price ??
-      0,
+  const stockInfo = resolveProductStock(productDetail, selectedVariant);
+  const stock = stockInfo.quantity;
+
+  const pricing = resolveProductPricing(productDetail, selectedVariant);
+  const price = pricing.sellingPrice;
+  const mrp = pricing.originalPrice ?? 0;
+  const discount = pricing.discountPercent;
+
+  const activeQty = (() => {
+    if (isVariantType && selectedVariant && Array.isArray(cartItems)) {
+      const matched = cartItems.find(ci => {
+        const pId = Number(ci?.product_id ?? ci?.id);
+        if (pId !== Number(productDetail?.id)) return false;
+        const vId = ci?.variantId ?? ci?.variant_id ?? ci?.VariantId ?? null;
+        return vId != null
+          ? Number(vId) === Number(selectedVariant.Id)
+          : true;
+      });
+      if (matched) return Number(matched.quantity ?? 0);
+    }
+    return qty;
+  })();
+  const total = activeQty > 0 ? price * activeQty : price;
+
+  const unit = stockInfo.unit;
+  const ratingInfo = resolveProductRating(productDetail);
+  const manufactureDateFormatted = formatProductDate(
+    productDetail?.manufacture_date,
   );
-  const mrp = rawMrp > price ? rawMrp : 0;
-  const discount =
-    mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
-  const savingsAmount = mrp > price ? mrp - price : 0;
-  const total = qty > 0 ? price * qty : price;
-
-  const unit =
-    productDetail?.base_unit ||
-    productDetail?.unit ||
-    productDetail?.weight ||
-    '';
-  const unitConversions: any[] = Array.isArray(productDetail?.unitConversions)
-    ? productDetail!.unitConversions
+  const expiryInfo = getExpiryInfo(productDetail?.expiry_date);
+  const activeBarcode = String(
+    selectedVariant?.Barcode || productDetail?.barcode || '',
+  ).trim();
+  const productTypeLabel =
+    productDetail?.product_type === 'variant'
+      ? 'Variant'
+      : productDetail?.product_type === 'single'
+      ? 'Single'
+      : productDetail?.product_type
+      ? String(productDetail.product_type)
+      : '';
+  const attributesList = Array.isArray(productDetail?.Attributes)
+    ? productDetail!.Attributes.filter(
+        a => a && (a.AttributeName || a.AttributeValue),
+      )
     : [];
-  const apiAttributes: AttributeDetail[] = Array.isArray(
-    productDetail?.Attributes,
-  )
-    ? productDetail!.Attributes
-    : [];
-  const activeBarcode = selectedVariant?.Barcode || productDetail?.barcode || '';
-  const mfgFormatted = formatMetaDate(productDetail?.manufacture_date);
-  const expFormatted = formatMetaDate(productDetail?.expiry_date);
-  const ratingRaw = productDetail?.rating ?? productDetail?.avg_rating;
-  const rating =
-    ratingRaw != null && num(ratingRaw) > 0 ? num(ratingRaw).toFixed(1) : '4.8';
-
-  const stockBadge =
-    stock <= 0
-      ? {
-          label: 'Out of Stock',
-          color: tokens.semantic.error,
-          bg: tokens.semantic.errorSoft,
-        }
-      : stock <= criticalThreshold
-      ? {
-          label: `Only ${stock} left`,
-          color: tokens.semantic.error,
-          bg: tokens.semantic.errorSoft,
-        }
-      : stock <= lowThreshold
-      ? {
-          label: `Low Stock · ${stock} ${unit || 'left'}`,
-          color: tokens.semantic.warning,
-          bg: tokens.semantic.warningSoft,
-        }
-      : {
-          label: `In Stock · ${stock} ${unit || 'units'}`,
-          color: tokens.semantic.success,
-          bg: tokens.semantic.successSoft,
-        };
 
   const highlights: string[] = (() => {
-    const out: string[] = [];
-    if (apiAttributes.length > 0) {
-      apiAttributes.forEach((a: any) => {
-        if (a?.AttributeName && a?.AttributeValue) {
-          out.push(`${a.AttributeName}: ${a.AttributeValue}`);
-        } else if (a?.AttributeValue || a?.AttributeName) {
-          out.push(a.AttributeValue || a.AttributeName);
-        }
-      });
+    if (
+      Array.isArray(productDetail?.Attributes) &&
+      productDetail!.Attributes.length > 0
+    ) {
+      const attrLines = productDetail!.Attributes.map(
+        (a: any) => a?.AttributeValue || a?.AttributeName,
+      ).filter(Boolean);
+      if (attrLines.length > 0) return attrLines;
     }
     if (description) {
       const parts = description
@@ -375,63 +396,17 @@ const ApiProductDetailModal = ({
             /[a-zA-Z]{3,}/.test(p) &&
             !/[{}[\]"<>]|::|ProductAttribute|AttributeValue/i.test(p),
         );
-      for (const p of parts) {
-        if (!out.includes(p) && out.length < 4) out.push(p);
-      }
+      if (parts.length) return parts.slice(0, 5);
     }
-    return out.length > 0 ? out.slice(0, 5) : DEFAULT_HIGHLIGHTS;
+    return DEFAULT_HIGHLIGHTS;
   })();
-
-  const specRows: { label: string; value: string }[] = [
-    activeBarcode ? { label: 'Barcode / SKU', value: String(activeBarcode) } : null,
-    unit ? { label: 'Base Unit', value: String(unit) } : null,
-    mfgFormatted ? { label: 'Mfg Date', value: mfgFormatted } : null,
-    expFormatted ? { label: 'Best Before', value: expFormatted } : null,
-    productDetail?.product_type
-      ? {
-          label: 'Pack Type',
-          value:
-            String(productDetail.product_type).charAt(0).toUpperCase() +
-            String(productDetail.product_type).slice(1),
-        }
-      : null,
-    productDetail?.sale_channel
-      ? {
-          label: 'Availability',
-          value:
-            String(productDetail.sale_channel).toLowerCase() === 'both'
-              ? 'Express & Store'
-              : String(productDetail.sale_channel),
-        }
-      : null,
-  ].filter(Boolean) as { label: string; value: string }[];
-
-  const handleTriggerBuyNow = async () => {
-    if (!productDetail || stock <= 0 || buyingNow) return;
-    setBuyingNow(true);
-    try {
-      if (onBuyNow) {
-        await onBuyNow(productDetail, selectedVariant, Math.max(1, qty));
-      } else {
-        if (qty === 0) {
-          onAdd(productDetail.id);
-        }
-        onClose();
-        onViewCart?.();
-      }
-    } finally {
-      setBuyingNow(false);
-    }
-  };
 
   const relatedList = (related || [])
     .filter(r => r && r.id !== productDetail?.id)
     .slice(0, 8);
-  const letter =
-    String(productDetail?.name ?? '')
-      .trim()
-      .charAt(0)
-      .toUpperCase() || 'S';
+  const letter = productDetail?.name
+    ? productDetail.name[0].toUpperCase()
+    : 'S';
 
   return (
     <Modal
@@ -450,29 +425,18 @@ const ApiProductDetailModal = ({
             {
               backgroundColor: isDark ? '#0B132B' : '#FFFFFF',
               width: W,
-              maxHeight: Math.round(windowH * 0.92),
-              height:
-                !loading && productDetail
-                  ? Math.round(windowH * 0.89)
-                  : undefined,
               alignSelf: 'center',
             },
           ]}
         >
           {loading ? (
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingBottom: 32 }}
-            >
-              <DetailSheetSkeleton />
-              <View style={s.loaderBanner}>
-                <SvkLoader
-                  variant="inline"
-                  size="sm"
-                  label="Syncing product specifications…"
-                />
-              </View>
-            </ScrollView>
+            <View style={s.loaderBox}>
+              <SvkLoader
+                variant="section"
+                size="lg"
+                label="Loading product details…"
+              />
+            </View>
           ) : !productDetail ? (
             <View style={s.loaderBox}>
               <SvkIcon
@@ -490,13 +454,10 @@ const ApiProductDetailModal = ({
               </Text>
             </View>
           ) : (
-            <View style={{ flex: 1, maxHeight: windowH * 0.9 }}>
+            <React.Fragment>
               <ScrollView
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={[
-                  s.scrollContent,
-                  { paddingBottom: 158 + insets.bottom },
-                ]}
+                contentContainerStyle={s.scrollContent}
               >
                 {/* Hero Media Container */}
                 <View
@@ -506,7 +467,7 @@ const ApiProductDetailModal = ({
                   ]}
                 >
                   {/* Floating Action Buttons */}
-                  <View style={s.topActions}>
+                  <View style={[s.topActions, { top: insets.top + 10 }]}>
                     <Pressable
                       style={({ pressed }) => [
                         s.roundBtn,
@@ -518,8 +479,6 @@ const ApiProductDetailModal = ({
                         pressed && { transform: [{ scale: 0.9 }] },
                       ]}
                       onPress={onClose}
-                      accessibilityRole="button"
-                      accessibilityLabel="Close product detail"
                     >
                       <SvkIcon
                         name="back"
@@ -541,30 +500,59 @@ const ApiProductDetailModal = ({
                         ]}
                         onPress={async () => {
                           if (!productDetail || wishLoading) return;
-                          setWishLoading(true);
-                          try {
-                            const nextWished = await toggleWishlist(
-                              productDetail.id,
-                              wished,
-                              productDetail,
-                            );
-                            setWished(nextWished);
+                          const prevWished = wished;
+                          const nextTarget = !prevWished;
+                          const access = await authorizeClientFlow(
+                            'Wishlist',
+                            nextTarget ? 'CREATE' : 'DELETE',
+                            { requireAuth: true },
+                          );
+                          if (!access.allowed) {
                             Toast.show(
-                              nextWished
-                                ? 'Added to Wishlist ♥'
-                                : 'Removed from Wishlist',
+                              access.reason ||
+                                'Please sign in to save items to Wishlist.',
                               { duration: Toast.durations.SHORT },
                             );
-                          } catch {
-                            Toast.show('Unable to update wishlist right now', {
-                              duration: Toast.durations.SHORT,
-                            });
+                            return;
+                          }
+                          setWishLoading(true);
+                          wishScale.value = withSequence(
+                            withTiming(0.86, {
+                              duration: 85,
+                              easing: Easing.out(Easing.quad),
+                            }),
+                            withTiming(1.12, {
+                              duration: 165,
+                              easing: Easing.out(Easing.cubic),
+                            }),
+                            withTiming(1, {
+                              duration: 150,
+                              easing: Easing.inOut(Easing.quad),
+                            }),
+                          );
+                          try {
+                            const finalState = await toggleWishlist(
+                              Number(productDetail.id),
+                              prevWished,
+                              productDetail,
+                            );
+                            setWished(finalState);
+                            if (finalState === nextTarget) {
+                              Toast.show(
+                                finalState
+                                  ? 'Saved to Wishlist'
+                                  : 'Removed from Wishlist',
+                                { duration: Toast.durations.SHORT },
+                              );
+                            } else {
+                              Toast.show('Could not update Wishlist.', {
+                                duration: Toast.durations.SHORT,
+                              });
+                            }
                           } finally {
                             setWishLoading(false);
                           }
                         }}
-                        accessibilityRole="button"
-                        accessibilityLabel="Toggle product wishlist"
                       >
                         {wishLoading ? (
                           <SvkLoader
@@ -573,11 +561,15 @@ const ApiProductDetailModal = ({
                             color="#EF4444"
                           />
                         ) : (
-                          <SvkIcon
-                            name={wished ? 'heartFilled' : 'heart'}
-                            size={18}
-                            color={wished ? '#EF4444' : tokens.content.primary}
-                          />
+                          <Animated.View style={wishIconStyle}>
+                            <SvkIcon
+                              name={wished ? 'heartFilled' : 'heart'}
+                              size={18}
+                              color={
+                                wished ? tokens.brand.rose : tokens.content.primary
+                              }
+                            />
+                          </Animated.View>
                         )}
                       </Pressable>
 
@@ -592,8 +584,6 @@ const ApiProductDetailModal = ({
                           pressed && { transform: [{ scale: 0.9 }] },
                         ]}
                         onPress={handleShare}
-                        accessibilityRole="button"
-                        accessibilityLabel="Share product"
                       >
                         <SvkIcon
                           name="share"
@@ -606,58 +596,57 @@ const ApiProductDetailModal = ({
 
                   {/* Main Media Carousel */}
                   {mediaItems.length > 0 ? (
-                    <View style={{ width: carouselWidth, position: 'relative' }}>
+                    <View style={{ width: carouselW, position: 'relative' }}>
                       <AnimatedCarousel
                         data={mediaItems}
-                        itemWidth={carouselWidth}
+                        itemWidth={carouselW}
                         itemGap={0}
                         enable3D={false}
-                        activeIndex={activeImageIndex}
+                        activeIndex={safeActiveIndex}
                         showIndicators={mediaItems.length > 1}
                         indicatorColor={tokens.brand.accent}
-                        style={{ width: carouselWidth }}
-                        keyExtractor={(mediaItem, idx) =>
-                          `${mediaItem.type}-${mediaItem.uri}-${idx}`
+                        style={{ width: carouselW }}
+                        keyExtractor={(item, idx) =>
+                          `${productDetail?.id ?? 'p'}-${item.type}-${item.uri}-${idx}`
                         }
                         onIndexChange={idx => {
                           setActiveImageIndex(idx);
+                          if (mediaItems[idx]?.type !== 'video') {
+                            setVideoPlaying(false);
+                          }
                         }}
                         renderItem={({ item: mediaItem, index: idx }) =>
                           mediaItem.type === 'image' ? (
                             <TouchableOpacity
                               activeOpacity={0.92}
-                              onPress={() => setFullscreenIndex(idx)}
+                              onPress={() =>
+                                setFullscreenImage(
+                                  failedImages[idx]
+                                    ? fallbackImgUri
+                                    : mediaItem.uri,
+                                )
+                              }
                               style={{
-                                width: carouselWidth,
-                                height: isSmallPhone ? 220 : 254,
+                                width: carouselW,
+                                height: 250,
                                 justifyContent: 'center',
                                 alignItems: 'center',
                               }}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Inspect ${productDetail?.name} photo ${idx + 1}`}
                             >
                               <BlurhashImage
                                 category={
                                   productDetail?.category || productDetail?.name
                                 }
-                                fallbackUri={getFallbackImage(
-                                  productDetail?.name,
-                                  'product',
-                                  productDetail?.category,
-                                )}
+                                fallbackUri={fallbackImgUri}
                                 source={{
                                   uri: failedImages[idx]
-                                    ? getFallbackImage(
-                                        productDetail?.name,
-                                        'product',
-                                        productDetail?.category,
-                                      )
+                                    ? fallbackImgUri
                                     : mediaItem.uri,
                                 }}
                                 style={{
-                                  width: carouselWidth * 0.86,
-                                  height: isSmallPhone ? 204 : 236,
-                                  borderRadius: 18,
+                                  width: carouselW * 0.84,
+                                  height: 232,
+                                  borderRadius: 16,
                                 }}
                                 resizeMode="contain"
                                 onError={() =>
@@ -667,33 +656,101 @@ const ApiProductDetailModal = ({
                                   }))
                                 }
                               />
-                              {idx === 0 && mediaItems.length > 1 ? (
-                                <View style={s.primarySlidePill}>
-                                  <Text style={s.primarySlidePillText}>
-                                    PRIMARY
-                                  </Text>
-                                </View>
-                              ) : null}
                             </TouchableOpacity>
-                          ) : (
+                          ) : videoPlaying && safeActiveIndex === idx ? (
                             <View
                               style={{
-                                width: carouselWidth,
-                                height: isSmallPhone ? 220 : 254,
+                                width: carouselW,
+                                height: 250,
                                 justifyContent: 'center',
                                 alignItems: 'center',
-                                paddingHorizontal: 14,
                               }}
                             >
-                              <ProductVideoPlayer
-                                uri={mediaItem.uri}
-                                posterUri={images[0]}
-                                width={carouselWidth - 28}
-                                height={isSmallPhone ? 204 : 236}
-                                isActive={visible && activeImageIndex === idx}
-                                onOpenFullscreen={() => setFullscreenIndex(idx)}
-                              />
+                              <View
+                                style={[
+                                  s.videoPlayerBox,
+                                  { width: carouselW * 0.9, height: 232 },
+                                ]}
+                              >
+                                <Video
+                                  source={{ uri: mediaItem.uri }}
+                                  style={s.videoPlayer}
+                                  controls
+                                  resizeMode="contain"
+                                  paused={
+                                    !visible ||
+                                    !videoPlaying ||
+                                    safeActiveIndex !== idx
+                                  }
+                                  onLoadStart={() => setVideoLoading(true)}
+                                  onLoad={() => setVideoLoading(false)}
+                                  onReadyForDisplay={() => setVideoLoading(false)}
+                                  onEnd={() => setVideoPlaying(false)}
+                                  onError={() => {
+                                    setVideoLoading(false);
+                                    setVideoError(true);
+                                    setVideoPlaying(false);
+                                    Toast.show('Unable to play product video.', {
+                                      duration: Toast.durations.SHORT,
+                                    });
+                                  }}
+                                />
+                                {videoLoading && (
+                                  <View style={s.videoLoaderOverlay}>
+                                    <SvkLoader
+                                      variant="inline"
+                                      size="md"
+                                      color="#FFFFFF"
+                                    />
+                                  </View>
+                                )}
+                              </View>
                             </View>
+                          ) : (
+                            <TouchableOpacity
+                              activeOpacity={0.9}
+                              onPress={() => {
+                                setVideoError(false);
+                                setVideoLoading(true);
+                                setVideoPlaying(true);
+                              }}
+                              accessibilityRole="button"
+                              accessibilityLabel="Play product video"
+                              style={{
+                                width: carouselW,
+                                height: 250,
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <View
+                                style={[
+                                  s.videoPosterBox,
+                                  { width: carouselW * 0.88, height: 232 },
+                                ]}
+                              >
+                                <BlurhashImage
+                                  category={
+                                    productDetail?.category || productDetail?.name
+                                  }
+                                  fallbackUri={fallbackImgUri}
+                                  source={{ uri: videoPosterUri }}
+                                  style={s.videoPosterImg}
+                                  resizeMode="cover"
+                                />
+                                <View style={s.videoPosterScrim} />
+                                <View style={s.videoPlayCircle}>
+                                  <Text style={s.videoPlayTriangle}>▶</Text>
+                                </View>
+                                <View style={s.videoBadgePill}>
+                                  <Text style={s.videoBadgeText}>
+                                    {videoError
+                                      ? 'Video unavailable · Tap to retry'
+                                      : 'Tap to Watch Video'}
+                                  </Text>
+                                </View>
+                              </View>
+                            </TouchableOpacity>
                           )
                         }
                       />
@@ -702,14 +759,16 @@ const ApiProductDetailModal = ({
                         <>
                           <View style={s.galleryCounterPill}>
                             <Text style={s.galleryCounterText}>
-                              {activeImageIndex + 1} / {mediaItems.length}
+                              {safeActiveIndex + 1} / {mediaItems.length}
                             </Text>
                           </View>
-                          {activeImageIndex > 0 && (
+                          {safeActiveIndex > 0 && (
                             <TouchableOpacity
                               style={[s.galleryArrowBtn, s.galleryArrowLeft]}
                               onPress={() =>
-                                setActiveImageIndex(prev => Math.max(0, prev - 1))
+                                setActiveImageIndex(prev =>
+                                  Math.max(0, Math.min(prev, mediaItems.length - 1) - 1),
+                                )
                               }
                               activeOpacity={0.8}
                               accessibilityRole="button"
@@ -722,7 +781,7 @@ const ApiProductDetailModal = ({
                               />
                             </TouchableOpacity>
                           )}
-                          {activeImageIndex < mediaItems.length - 1 && (
+                          {safeActiveIndex < mediaItems.length - 1 && (
                             <TouchableOpacity
                               style={[s.galleryArrowBtn, s.galleryArrowRight]}
                               onPress={() =>
@@ -754,25 +813,6 @@ const ApiProductDetailModal = ({
                 {/* Thumbnail Strip (below hero section to prevent overlap) */}
                 {mediaItems.length > 1 && (
                   <View style={s.thumbBarWrapper}>
-                    {videos.length > 0 && (
-                      <View style={s.mediaSummaryBar}>
-                        <SvkIcon
-                          name="video"
-                          size={13}
-                          color={tokens.content.gold}
-                        />
-                        <Text
-                          style={[
-                            s.mediaSummaryText,
-                            { color: tokens.content.secondary },
-                          ]}
-                        >
-                          {images.length} {images.length === 1 ? 'Photo' : 'Photos'} ·{' '}
-                          {videos.length}{' '}
-                          {videos.length === 1 ? 'Product Video' : 'Videos'}
-                        </Text>
-                      </View>
-                    )}
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
@@ -780,7 +820,7 @@ const ApiProductDetailModal = ({
                     >
                       {mediaItems.map((item, idx) => (
                         <TouchableOpacity
-                          key={`${item.type}-${idx}`}
+                          key={`${item.type}-${item.uri}-${idx}`}
                           activeOpacity={0.85}
                           onPress={() => {
                             setActiveImageIndex(idx);
@@ -788,83 +828,57 @@ const ApiProductDetailModal = ({
                           accessibilityRole="button"
                           accessibilityLabel={
                             item.type === 'video'
-                              ? `Select product video ${idx + 1}`
-                              : `Select product photo ${idx + 1}`
+                              ? `Product video thumbnail ${idx + 1}`
+                              : `Product image thumbnail ${idx + 1}`
                           }
                           style={[
                             s.thumbBox,
                             {
                               borderColor:
-                                idx === activeImageIndex
-                                  ? tokens.brand.gold
-                                  : isDark
-                                  ? 'rgba(255,255,255,0.12)'
-                                  : 'rgba(15,23,42,0.12)',
+                                idx === safeActiveIndex
+                                  ? tokens.brand.accent
+                                  : 'transparent',
                             },
                           ]}
                         >
-                          {item.type === 'image' ? (
-                            <>
+                          {item.type === 'video' ? (
+                            <View style={s.thumbVideoWrap}>
                               <BlurhashImage
                                 category={
                                   productDetail?.category || productDetail?.name
                                 }
-                                fallbackUri={getFallbackImage(
-                                  productDetail?.name,
-                                  'product',
-                                  productDetail?.category,
-                                )}
-                                source={{
-                                  uri: failedImages[idx]
-                                    ? getFallbackImage(
-                                        productDetail?.name,
-                                        'product',
-                                        productDetail?.category,
-                                      )
-                                    : item.uri,
-                                }}
+                                fallbackUri={fallbackImgUri}
+                                source={{ uri: videoPosterUri }}
                                 style={s.thumbImg}
                                 resizeMode="cover"
-                                onError={() =>
-                                  setFailedImages(prev => ({
-                                    ...prev,
-                                    [idx]: true,
-                                  }))
-                                }
                               />
-                              {idx === 0 ? (
-                                <View style={s.thumbPrimaryTag}>
-                                  <Text style={s.thumbPrimaryTagText}>1st</Text>
-                                </View>
-                              ) : null}
-                            </>
-                          ) : (
-                            <View style={s.thumbVideoBox}>
-                              {images[0] ? (
-                                <BlurhashImage
-                                  category={
-                                    productDetail?.category ||
-                                    productDetail?.name
-                                  }
-                                  fallbackUri={getFallbackImage(
-                                    productDetail?.name,
-                                    'product',
-                                    productDetail?.category,
-                                  )}
-                                  source={{ uri: images[0] }}
-                                  style={s.thumbImg}
-                                  resizeMode="cover"
-                                />
-                              ) : null}
                               <View style={s.thumbVideoScrim}>
-                                <SvkIcon
-                                  name="play"
-                                  size={16}
-                                  color={tokens.brand.gold}
-                                />
-                                <Text style={s.thumbVideoText}>VIDEO</Text>
+                                <View style={s.thumbVideoPlayDot}>
+                                  <Text style={s.thumbVideoPlayIcon}>▶</Text>
+                                </View>
+                                <Text style={s.thumbVideoTag}>VIDEO</Text>
                               </View>
                             </View>
+                          ) : (
+                            <BlurhashImage
+                              category={
+                                productDetail?.category || productDetail?.name
+                              }
+                              fallbackUri={fallbackImgUri}
+                              source={{
+                                uri: failedImages[idx]
+                                  ? fallbackImgUri
+                                  : item.uri,
+                              }}
+                              style={s.thumbImg}
+                              resizeMode="cover"
+                              onError={() =>
+                                setFailedImages(prev => ({
+                                  ...prev,
+                                  [idx]: true,
+                                }))
+                              }
+                            />
                           )}
                         </TouchableOpacity>
                       ))}
@@ -874,8 +888,8 @@ const ApiProductDetailModal = ({
 
                 {/* Details Section */}
                 <View style={s.infoSection}>
-                  {/* Category Pill, Stock Health, Unit & Express Delivery Tag */}
-                  <View style={s.tagRowWrap}>
+                  {/* Category Pill & Express Delivery Tag */}
+                  <View style={s.tagRow}>
                     <View
                       style={[
                         s.catPill,
@@ -907,75 +921,63 @@ const ApiProductDetailModal = ({
                     ) : null}
                     <View
                       style={[
-                        s.catPill,
-                        { backgroundColor: stockBadge.bg },
-                      ]}
-                    >
-                      <Text
-                        style={[s.catPillText, { color: stockBadge.color }]}
-                      >
-                        {stockBadge.label}
-                      </Text>
-                    </View>
-                    <View
-                      style={[
                         s.deliveryPill,
                         { flexDirection: 'row', alignItems: 'center', gap: 4 },
                       ]}
                     >
                       <SvkIcon
-                        name="zap"
-                        size={11}
-                        color={tokens.content.gold}
+                        name="navigationRider"
+                        size={12}
+                        color={tokens.semantic.success}
                       />
                       <Text style={s.deliveryPillText}>
-                        10–60 Min Express
+                        Express 10-Min Delivery
                       </Text>
                     </View>
                   </View>
 
-                  {/* Title & Rating */}
+                  {/* Title & Actual Rating (only when supplied by backend) */}
                   <View style={s.titleRow}>
                     <Text
                       style={[
                         s.productTitle,
-                        {
-                          color: tokens.content.primary,
-                          fontSize: fs(isSmallPhone ? 20 : 22),
-                        },
+                        { color: tokens.content.primary },
                       ]}
                     >
                       {productDetail.name}
                     </Text>
-                    <View style={s.ratingMetaRow}>
-                      <View style={s.ratingChip}>
-                        <SvkIcon name="star" size={13} color="#F59E0B" />
-                        <Text style={s.ratingChipText}>{rating}</Text>
-                      </View>
-                      {productDetail?.approval_status ? (
-                        <View
-                          style={[
-                            s.verifiedMetaChip,
-                            {
-                              backgroundColor: isDark
-                                ? 'rgba(16, 185, 129, 0.14)'
-                                : '#ECFDF5',
-                            },
-                          ]}
+                    {ratingInfo ? (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          marginTop: 4,
+                        }}
+                      >
+                        <SvkIcon name="star" size={14} color="#F59E0B" />
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: '700',
+                            color: '#D97706',
+                            marginLeft: 4,
+                          }}
                         >
-                          <SvkIcon
-                            name="shieldCheck"
-                            size={12}
-                            color="#10B981"
-                          />
-                          <Text style={s.verifiedMetaText}>
-                            {productDetail.approval_status === 'Published'
-                              ? 'Verified Authentic'
-                              : productDetail.approval_status}
+                          {ratingInfo.formatted}
+                        </Text>
+                        {ratingInfo.reviewCount != null ? (
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              color: tokens.content.tertiary,
+                              marginLeft: 4,
+                            }}
+                          >
+                            ({ratingInfo.reviewCount})
                           </Text>
-                        </View>
-                      ) : null}
-                    </View>
+                        ) : null}
+                      </View>
+                    ) : null}
                   </View>
 
                   {/* Pricing Header Block */}
@@ -984,47 +986,24 @@ const ApiProductDetailModal = ({
                       s.priceBlock,
                       {
                         backgroundColor: isDark
-                          ? 'rgba(30, 41, 59, 0.65)'
+                          ? 'rgba(30, 41, 59, 0.6)'
                           : '#F8FAFC',
-                        borderColor: isDark
-                          ? 'rgba(255, 255, 255, 0.1)'
-                          : '#E2E8F0',
                       },
                     ]}
                   >
-                    <View>
-                      <View
-                        style={{ flexDirection: 'row', alignItems: 'baseline' }}
-                      >
+                    <View
+                      style={{ flexDirection: 'row', alignItems: 'baseline' }}
+                    >
+                      <Text style={[s.price, { color: tokens.brand.primary }]}>
+                        ₹{price.toFixed(2)}
+                      </Text>
+                      {mrp > price && (
                         <Text
-                          style={[s.price, { color: tokens.brand.primary }]}
+                          style={[s.mrp, { color: tokens.content.tertiary }]}
                         >
-                          ₹{price.toFixed(2)}
+                          ₹{mrp.toFixed(2)}
                         </Text>
-                        {unit ? (
-                          <Text
-                            style={[
-                              s.unitRateText,
-                              { color: tokens.content.tertiary },
-                            ]}
-                          >
-                            {' '}
-                            / {unit}
-                          </Text>
-                        ) : null}
-                        {mrp > price && (
-                          <Text
-                            style={[s.mrp, { color: tokens.content.tertiary }]}
-                          >
-                            ₹{mrp.toFixed(2)}
-                          </Text>
-                        )}
-                      </View>
-                      {savingsAmount > 0 ? (
-                        <Text style={s.savingsSub}>
-                          You save ₹{savingsAmount.toFixed(2)} on this pack
-                        </Text>
-                      ) : null}
+                      )}
                     </View>
                     {discount > 0 && (
                       <View style={s.discountBadge}>
@@ -1033,106 +1012,171 @@ const ApiProductDetailModal = ({
                     )}
                   </View>
                   <Text style={[s.taxNote, { color: tokens.content.tertiary }]}>
-                    Inclusive of all taxes · Delivered in 10 mins to 1 hour
+                    Inclusive of all taxes & free shipping options
                   </Text>
 
-                  {/* Interactive Variant Selector */}
-                  {variantList.length > 0 && (
+                  {/* Live Stock Availability Pill */}
+                  <View
+                    style={[
+                      s.stockBanner,
+                      {
+                        backgroundColor:
+                          stockInfo.status === 'out_of_stock'
+                            ? 'rgba(239, 68, 68, 0.12)'
+                            : stockInfo.status === 'critical_stock'
+                            ? 'rgba(249, 115, 22, 0.14)'
+                            : stockInfo.status === 'low_stock'
+                            ? 'rgba(245, 158, 11, 0.14)'
+                            : 'rgba(16, 185, 129, 0.12)',
+                        borderColor:
+                          stockInfo.status === 'out_of_stock'
+                            ? 'rgba(239, 68, 68, 0.32)'
+                            : stockInfo.status === 'critical_stock'
+                            ? 'rgba(249, 115, 22, 0.35)'
+                            : stockInfo.status === 'low_stock'
+                            ? 'rgba(245, 158, 11, 0.35)'
+                            : 'rgba(16, 185, 129, 0.32)',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        s.stockDot,
+                        {
+                          backgroundColor:
+                            stockInfo.status === 'out_of_stock'
+                              ? '#EF4444'
+                              : stockInfo.status === 'critical_stock'
+                              ? '#F97316'
+                              : stockInfo.status === 'low_stock'
+                              ? '#F59E0B'
+                              : '#10B981',
+                        },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        s.stockBannerText,
+                        {
+                          color:
+                            stockInfo.status === 'out_of_stock'
+                              ? '#DC2626'
+                              : stockInfo.status === 'critical_stock'
+                              ? '#EA580C'
+                              : stockInfo.status === 'low_stock'
+                              ? '#D97706'
+                              : '#059669',
+                        },
+                      ]}
+                    >
+                      {stockInfo.status === 'out_of_stock'
+                        ? 'Out of Stock'
+                        : `${stockInfo.label} · ${stockInfo.formattedQty} available`}
+                    </Text>
+                  </View>
+
+                  {/* Product Variants */}
+                  {isVariantType && variantsList.length > 0 && (
                     <View style={s.section}>
                       <Text
-                        style={[
-                          s.blockTitle,
-                          { color: tokens.content.primary },
-                        ]}
+                        style={[s.blockTitle, { color: tokens.content.primary }]}
                       >
-                        Select Pack / Variant
+                        Select Option
                       </Text>
                       <ScrollView
                         horizontal
                         showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={s.variantsRail}
                       >
-                        {variantList.map((variant, vIdx) => {
-                          const isVarActive = variant.Id === selectedVariantId;
-                          const varLabel =
-                            variant.ProductAttributeValue?.Name ||
-                            variant.ProductAttributeValue?.AttributeValueCode ||
-                            `Option ${vIdx + 1}`;
-                          const varGroup =
-                            variant.ProductAttribute?.Name ||
-                            variant.ProductAttribute?.AttributeNameCode ||
-                            'Variant';
-                          const varPrice = num(variant.Price);
-                          const varStock = Number(variant.Stock ?? 0);
-                          return (
-                            <TouchableOpacity
-                              key={variant.Id ?? vIdx}
-                              onPress={() => setSelectedVariantId(variant.Id)}
-                              activeOpacity={0.85}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Select variant ${varLabel}`}
-                              style={[
-                                s.variantCard,
-                                {
-                                  backgroundColor: isVarActive
-                                    ? isDark
-                                      ? 'rgba(37, 99, 235, 0.24)'
-                                      : '#EFF6FF'
-                                    : isDark
-                                    ? 'rgba(30, 41, 59, 0.6)'
-                                    : '#F8FAFC',
-                                  borderColor: isVarActive
-                                    ? tokens.brand.gold
-                                    : isDark
-                                    ? 'rgba(255, 255, 255, 0.1)'
-                                    : '#CBD5E1',
-                                },
-                              ]}
-                            >
-                              <Text
+                        <View style={s.variantRow}>
+                          {variantsList.map(variant => {
+                            const isSelected = variant.Id === selectedVariantId;
+                            const variantStock = Math.max(
+                              0,
+                              Number(variant.Stock ?? 0),
+                            );
+                            const isOutOfStock = variantStock <= 0;
+                            const attrName = variant.ProductAttribute?.Name;
+                            const attrValue =
+                              variant.ProductAttributeValue?.Name;
+                            const label =
+                              attrName && attrValue
+                                ? `${attrName}: ${attrValue}`
+                                : attrValue || variant.Barcode || `Option ${variant.Id}`;
+                            const varPrice = resolveProductPricing(
+                              productDetail,
+                              variant,
+                            ).sellingPrice;
+
+                            return (
+                              <TouchableOpacity
+                                key={variant.Id}
+                                disabled={isOutOfStock}
+                                activeOpacity={0.85}
+                                onPress={() =>
+                                  !isOutOfStock &&
+                                  setSelectedVariantId(variant.Id)
+                                }
+                                accessibilityRole="button"
+                                accessibilityState={{
+                                  selected: isSelected,
+                                  disabled: isOutOfStock,
+                                }}
+                                accessibilityLabel={`Variant ${label}`}
                                 style={[
-                                  s.variantGroupText,
-                                  { color: tokens.content.tertiary },
+                                  s.variantChip,
+                                  {
+                                    backgroundColor: isSelected
+                                      ? tokens.brand.primarySoft
+                                      : isDark
+                                      ? '#1E293B'
+                                      : '#F8FAFC',
+                                    borderColor: isSelected
+                                      ? tokens.brand.primary
+                                      : isDark
+                                      ? 'rgba(255,255,255,0.12)'
+                                      : '#CBD5E1',
+                                    opacity: isOutOfStock ? 0.5 : 1,
+                                  },
                                 ]}
-                                numberOfLines={1}
                               >
-                                {varGroup}
-                              </Text>
-                              <Text
-                                style={[
-                                  s.variantLabelText,
-                                  { color: tokens.content.primary },
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {varLabel}
-                              </Text>
-                              <View style={s.variantBottomRow}>
                                 <Text
                                   style={[
-                                    s.variantPriceText,
-                                    { color: tokens.brand.primary },
+                                    s.variantChipTitle,
+                                    {
+                                      color: isSelected
+                                        ? tokens.brand.primary
+                                        : tokens.content.primary,
+                                    },
+                                  ]}
+                                >
+                                  {label}
+                                </Text>
+                                <Text
+                                  style={[
+                                    s.variantChipPrice,
+                                    { color: tokens.content.secondary },
                                   ]}
                                 >
                                   ₹{varPrice.toFixed(2)}
                                 </Text>
                                 <Text
                                   style={[
-                                    s.variantStockText,
+                                    s.variantChipStock,
                                     {
-                                      color:
-                                        varStock > 0
-                                          ? tokens.semantic.success
-                                          : tokens.semantic.error,
+                                      color: isOutOfStock
+                                        ? '#DC2626'
+                                        : '#059669',
                                     },
                                   ]}
                                 >
-                                  {varStock > 0 ? `${varStock} left` : 'Out'}
+                                  {isOutOfStock
+                                    ? 'Out of Stock'
+                                    : `${variantStock}${unit ? ` ${unit}` : ''} left`}
                                 </Text>
-                              </View>
-                            </TouchableOpacity>
-                          );
-                        })}
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
                       </ScrollView>
                     </View>
                   )}
@@ -1140,7 +1184,7 @@ const ApiProductDetailModal = ({
                   {/* Feature Cards Grid */}
                   <View style={s.featureRow}>
                     {[
-                      { icon: 'truck', label: '10–60 Min\nExpress' },
+                      { icon: 'truck', label: '10-Min\nExpress' },
                       { icon: 'shieldCheck', label: 'Verified\nQuality' },
                       { icon: 'coins', label: 'Best\nValue' },
                     ].map(f => (
@@ -1215,82 +1259,6 @@ const ApiProductDetailModal = ({
                     ))}
                   </View>
 
-                  {/* Product Specifications & API Provenance */}
-                  {specRows.length > 0 && (
-                    <View style={s.section}>
-                      <Text
-                        style={[
-                          s.blockTitle,
-                          { color: tokens.content.primary },
-                        ]}
-                      >
-                        Product Specifications
-                      </Text>
-                      <View
-                        style={[
-                          s.specGrid,
-                          {
-                            backgroundColor: isDark
-                              ? 'rgba(30, 41, 59, 0.5)'
-                              : '#F8FAFC',
-                            borderColor: isDark
-                              ? 'rgba(255, 255, 255, 0.08)'
-                              : 'rgba(226, 232, 240, 0.8)',
-                          },
-                        ]}
-                      >
-                        {specRows.map(spec => (
-                          <View key={spec.label} style={s.specCell}>
-                            <Text
-                              style={[
-                                s.specLabel,
-                                { color: tokens.content.tertiary },
-                              ]}
-                            >
-                              {spec.label}
-                            </Text>
-                            <Text
-                              style={[
-                                s.specValue,
-                                { color: tokens.content.primary },
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {spec.value}
-                            </Text>
-                          </View>
-                        ))}
-                        {unitConversions.length > 0 && (
-                          <View style={s.specCellFull}>
-                            <Text
-                              style={[
-                                s.specLabel,
-                                { color: tokens.content.tertiary },
-                              ]}
-                            >
-                              Pack Units
-                            </Text>
-                            <Text
-                              style={[
-                                s.specValue,
-                                { color: tokens.content.primary },
-                              ]}
-                            >
-                              {unitConversions
-                                .map(
-                                  u =>
-                                    `${u.unit_name || u.unit_symbol} (${Number(
-                                      u.conversion_to_base || 1,
-                                    )} base)`,
-                                )
-                                .join(' · ')}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                    </View>
-                  )}
-
                   {/* Description */}
                   {!!description && (
                     <View style={s.section}>
@@ -1323,6 +1291,198 @@ const ApiProductDetailModal = ({
                         >
                           {description}
                         </Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Product Specifications, Dates & Attributes */}
+                  {(manufactureDateFormatted ||
+                    expiryInfo.formatted ||
+                    activeBarcode ||
+                    productTypeLabel ||
+                    unit ||
+                    attributesList.length > 0) && (
+                    <View style={s.section}>
+                      <Text
+                        style={[
+                          s.blockTitle,
+                          { color: tokens.content.primary },
+                        ]}
+                      >
+                        Product Specifications
+                      </Text>
+                      <View
+                        style={[
+                          s.specsCard,
+                          {
+                            backgroundColor: isDark
+                              ? 'rgba(30, 41, 59, 0.5)'
+                              : '#F8FAFC',
+                            borderColor: isDark
+                              ? 'rgba(255, 255, 255, 0.08)'
+                              : 'rgba(226, 232, 240, 0.8)',
+                          },
+                        ]}
+                      >
+                        {unit ? (
+                          <View style={s.specRow}>
+                            <Text
+                              style={[
+                                s.specLabel,
+                                { color: tokens.content.tertiary },
+                              ]}
+                            >
+                              Unit
+                            </Text>
+                            <Text
+                              style={[
+                                s.specValue,
+                                { color: tokens.content.primary },
+                              ]}
+                            >
+                              {unit}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {productTypeLabel ? (
+                          <View style={s.specRow}>
+                            <Text
+                              style={[
+                                s.specLabel,
+                                { color: tokens.content.tertiary },
+                              ]}
+                            >
+                              Product Type
+                            </Text>
+                            <Text
+                              style={[
+                                s.specValue,
+                                { color: tokens.content.primary },
+                              ]}
+                            >
+                              {productTypeLabel}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {activeBarcode ? (
+                          <View style={s.specRow}>
+                            <Text
+                              style={[
+                                s.specLabel,
+                                { color: tokens.content.tertiary },
+                              ]}
+                            >
+                              Barcode
+                            </Text>
+                            <Text
+                              style={[
+                                s.specValue,
+                                { color: tokens.content.primary },
+                              ]}
+                            >
+                              {activeBarcode}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {manufactureDateFormatted ? (
+                          <View style={s.specRow}>
+                            <Text
+                              style={[
+                                s.specLabel,
+                                { color: tokens.content.tertiary },
+                              ]}
+                            >
+                              Manufacture Date
+                            </Text>
+                            <Text
+                              style={[
+                                s.specValue,
+                                { color: tokens.content.primary },
+                              ]}
+                            >
+                              {manufactureDateFormatted}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {expiryInfo.formatted ? (
+                          <View style={s.specRow}>
+                            <Text
+                              style={[
+                                s.specLabel,
+                                { color: tokens.content.tertiary },
+                              ]}
+                            >
+                              Expiry Date
+                            </Text>
+                            <View style={s.specExpiryWrap}>
+                              <Text
+                                style={[
+                                  s.specValue,
+                                  {
+                                    color:
+                                      expiryInfo.status === 'expired'
+                                        ? '#DC2626'
+                                        : expiryInfo.status === 'expiring_soon'
+                                        ? '#D97706'
+                                        : tokens.content.primary,
+                                  },
+                                ]}
+                              >
+                                {expiryInfo.formatted}
+                              </Text>
+                              {expiryInfo.badgeLabel ? (
+                                <View
+                                  style={[
+                                    s.expiryPill,
+                                    {
+                                      backgroundColor:
+                                        expiryInfo.status === 'expired'
+                                          ? 'rgba(239, 68, 68, 0.14)'
+                                          : 'rgba(245, 158, 11, 0.16)',
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      s.expiryPillText,
+                                      {
+                                        color:
+                                          expiryInfo.status === 'expired'
+                                            ? '#DC2626'
+                                            : '#D97706',
+                                      },
+                                    ]}
+                                  >
+                                    {expiryInfo.badgeLabel}
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
+                          </View>
+                        ) : null}
+                        {attributesList.map((attr, idx) => (
+                          <View
+                            key={`${attr.Id ?? idx}-${attr.AttributeName}`}
+                            style={s.specRow}
+                          >
+                            <Text
+                              style={[
+                                s.specLabel,
+                                { color: tokens.content.tertiary },
+                              ]}
+                            >
+                              {attr.AttributeName || 'Attribute'}
+                            </Text>
+                            <Text
+                              style={[
+                                s.specValue,
+                                { color: tokens.content.primary },
+                              ]}
+                            >
+                              {attr.AttributeValue}
+                            </Text>
+                          </View>
+                        ))}
                       </View>
                     </View>
                   )}
@@ -1363,14 +1523,12 @@ const ApiProductDetailModal = ({
                                 rel.category,
                               )}
                               source={{
-                                uri:
-                                  extractImageGallery(rel, 'product')[0] ||
-                                  buildImageUrl(
-                                    rel.image,
-                                    rel.name,
-                                    'product',
-                                    rel.category,
-                                  ),
+                                uri: buildImageUrl(
+                                  rel.image,
+                                  rel.name,
+                                  'product',
+                                  rel.category,
+                                ),
                               }}
                               style={s.relatedImg}
                               resizeMode="cover"
@@ -1406,213 +1564,157 @@ const ApiProductDetailModal = ({
                   s.actionBar,
                   {
                     backgroundColor: isDark
-                      ? 'rgba(11, 19, 43, 0.97)'
-                      : 'rgba(255, 255, 255, 0.98)',
+                      ? 'rgba(15, 23, 42, 0.95)'
+                      : 'rgba(255, 255, 255, 0.95)',
                     borderColor: isDark
-                      ? 'rgba(255, 255, 255, 0.12)'
-                      : '#E2E8F0',
+                      ? 'rgba(255, 255, 255, 0.1)'
+                      : 'rgba(226, 232, 240, 0.8)',
                     paddingBottom: 14 + insets.bottom,
                   },
                 ]}
               >
-                <View style={s.actionTopMeta}>
-                  <View style={s.totalBox}>
-                    <Text
-                      style={[s.totalLabel, { color: tokens.content.tertiary }]}
-                    >
-                      Total Amount
-                    </Text>
-                    <Text
-                      style={[s.totalValue, { color: tokens.content.primary }]}
-                    >
-                      ₹{total.toFixed(2)}
-                    </Text>
-                  </View>
-
-                  {qty > 0 && onViewCart ? (
-                    <Pressable
-                      onPress={() => {
-                        onClose();
-                        onViewCart();
-                      }}
-                      style={({ pressed }) => [
-                        s.quickViewCartPill,
-                        { backgroundColor: tokens.semantic.success },
-                        pressed && { opacity: 0.88 },
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel="View Cart"
-                    >
-                      <SvkIcon name="cart" size={13} color="#FFFFFF" />
-                      <Text style={s.quickViewCartText}>View Cart →</Text>
-                    </Pressable>
-                  ) : (
-                    <View
-                      style={[
-                        s.actionEtaChip,
-                        {
-                          backgroundColor: tokens.brand.primarySoft,
-                          borderColor: tokens.border.subtle,
-                        },
-                      ]}
-                    >
-                      <SvkIcon
-                        name="clock"
-                        size={12}
-                        color={tokens.brand.primary}
-                      />
-                      <Text
-                        style={[
-                          s.actionEtaText,
-                          { color: tokens.brand.primary },
-                        ]}
-                      >
-                        10–60 Min Delivery
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                <View style={s.dualActionRow}>
-                  <AddToCartButton
-                    variant="detail"
-                    quantity={qty}
-                    inStock={stock > 0}
-                    onAdd={() => onAdd(productDetail.id)}
-                    onIncrement={() => onIncrease(productDetail.id)}
-                    onDecrement={() => onDecrease(productDetail.id)}
-                    addAccessibilityLabel={`Add ${productDetail.name} to cart`}
-                    decrementAccessibilityLabel={`Decrease quantity of ${productDetail.name}`}
-                    style={s.addToCartFlex}
-                  />
-
-                  <Pressable
-                    onPress={handleTriggerBuyNow}
-                    disabled={stock <= 0 || buyingNow}
-                    style={({ pressed }) => [
-                      s.buyNowFlex,
-                      stock <= 0 && { opacity: 0.45 },
-                      pressed && { transform: [{ scale: 0.97 }] },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Buy Now ${productDetail.name}`}
+                <View style={s.totalBox}>
+                  <Text
+                    style={[s.totalLabel, { color: tokens.content.tertiary }]}
                   >
-                    <LinearGradient
-                      colors={tokens.gradients.gold}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={s.buyNowGradient}
+                    Total Amount
+                  </Text>
+                  <Text
+                    style={[s.totalValue, { color: tokens.content.primary }]}
+                  >
+                    ₹{total.toFixed(2)}
+                  </Text>
+                </View>
+
+                {stock > 0 ? (
+                  activeQty === 0 ? (
+                    <TouchableOpacity
+                      style={[
+                        s.mainAddBtn,
+                        { backgroundColor: tokens.brand.primary },
+                      ]}
+                      onPress={() => onAdd(productDetail.id, selectedVariant)}
+                      activeOpacity={0.88}
+                      accessibilityRole="button"
+                      accessibilityLabel="Add to Cart"
                     >
-                      <SvkIcon
-                        name="zap"
-                        size={16}
-                        color={tokens.brand.onGold}
-                      />
-                      <Text
+                      <SvkIcon name="bag" size={18} color="#FFFFFF" />
+                      <Text style={s.mainAddBtnText}>Add to Cart</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={s.stepperActionRow}>
+                      {/* Quantity Stepper */}
+                      <View
                         style={[
-                          s.buyNowText,
-                          { color: tokens.brand.onGold },
+                          s.stepperBox,
+                          { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' },
                         ]}
                       >
-                        {buyingNow ? 'Opening...' : 'Buy Now'}
-                      </Text>
-                    </LinearGradient>
-                  </Pressable>
-                </View>
+                        <TouchableOpacity
+                          style={s.stepBtn}
+                          onPress={() =>
+                            onDecrease(productDetail.id, selectedVariant)
+                          }
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel="Decrease quantity"
+                        >
+                          <SvkIcon
+                            name="minus"
+                            size={14}
+                            color={tokens.content.primary}
+                          />
+                        </TouchableOpacity>
+                        <Text
+                          style={[
+                            s.stepQtyText,
+                            { color: tokens.content.primary },
+                          ]}
+                        >
+                          {activeQty}
+                        </Text>
+                        <TouchableOpacity
+                          style={[
+                            s.stepBtn,
+                            activeQty >= stock && { opacity: 0.4 },
+                          ]}
+                          onPress={() => {
+                            if (activeQty >= stock) {
+                              Toast.show(
+                                `Only ${stockInfo.formattedQty} available in stock.`,
+                                { duration: Toast.durations.SHORT },
+                              );
+                              return;
+                            }
+                            onIncrease(productDetail.id, selectedVariant);
+                          }}
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel="Increase quantity"
+                        >
+                          <SvkIcon
+                            name="plus"
+                            size={14}
+                            color={tokens.content.primary}
+                          />
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* Go To Cart Button */}
+                      <TouchableOpacity
+                        style={[s.viewCartBtn, { backgroundColor: '#10B981' }]}
+                        onPress={() => {
+                          onClose();
+                          onViewCart?.();
+                        }}
+                        activeOpacity={0.88}
+                      >
+                        <Text style={s.viewCartText}>View Cart</Text>
+                        <SvkIcon
+                          name="chevronRight"
+                          size={16}
+                          color="#FFFFFF"
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  )
+                ) : (
+                  <View style={[s.mainAddBtn, { backgroundColor: '#94A3B8' }]}>
+                    <Text style={s.mainAddBtnText}>Out of Stock</Text>
+                  </View>
+                )}
               </View>
-            </View>
+            </React.Fragment>
           )}
         </View>
       </View>
 
-      {/* Fullscreen Image & Video Media Modal */}
-      {fullscreenIndex !== null && mediaItems.length > 0 && (
+      {/* Fullscreen Image Zoom Modal */}
+      {!!fullscreenImage && (
         <Modal
-          visible={fullscreenIndex !== null}
+          visible={!!fullscreenImage}
           transparent
           animationType="fade"
-          statusBarTranslucent
-          onRequestClose={() => setFullscreenIndex(null)}
+          onRequestClose={() => setFullscreenImage(null)}
         >
           <View style={s.fullscreenOverlay}>
             <TouchableOpacity
-              style={[
-                s.fullscreenCloseBtn,
-                { top: Math.max(insets.top + 10, 28) },
-              ]}
-              onPress={() => setFullscreenIndex(null)}
-              accessibilityRole="button"
-              accessibilityLabel="Close fullscreen image"
+              style={s.fullscreenCloseBtn}
+              onPress={() => setFullscreenImage(null)}
             >
               <Text style={s.fullscreenCloseText}>✕ Close</Text>
             </TouchableOpacity>
-
-            {mediaItems[Math.min(fullscreenIndex, mediaItems.length - 1)]
-              ?.type === 'video' ? (
-              <ProductVideoPlayer
-                uri={
-                  mediaItems[Math.min(fullscreenIndex, mediaItems.length - 1)]
-                    .uri
-                }
-                posterUri={images[0]}
-                width={windowW - 24}
-                height={Math.min(windowW * 1.15, windowH * 0.72)}
-                isActive={true}
-              />
-            ) : (
-              <BlurhashImage
-                category={productDetail?.category || productDetail?.name}
-                fallbackUri={getFallbackImage(
-                  productDetail?.name,
-                  'product',
-                  productDetail?.category,
-                )}
-                source={{
-                  uri: failedImages[fullscreenIndex]
-                    ? getFallbackImage(
-                        productDetail?.name,
-                        'product',
-                        productDetail?.category,
-                      )
-                    : mediaItems[
-                        Math.min(fullscreenIndex, mediaItems.length - 1)
-                      ].uri,
-                }}
-                style={{ width: windowW, height: windowW * 1.15 }}
-                resizeMode="contain"
-              />
-            )}
-
-            {mediaItems.length > 1 && (
-              <View style={s.fullscreenNavRow}>
-                <TouchableOpacity
-                  style={s.fullscreenNavBtn}
-                  onPress={() =>
-                    setFullscreenIndex(prev =>
-                      prev == null
-                        ? 0
-                        : (prev - 1 + mediaItems.length) % mediaItems.length,
-                    )
-                  }
-                >
-                  <SvkIcon name="back" size={18} color="#FFFFFF" />
-                </TouchableOpacity>
-                <Text style={s.fullscreenCounterText}>
-                  {Math.min(fullscreenIndex + 1, mediaItems.length)} /{' '}
-                  {mediaItems.length}
-                </Text>
-                <TouchableOpacity
-                  style={s.fullscreenNavBtn}
-                  onPress={() =>
-                    setFullscreenIndex(prev =>
-                      prev == null ? 0 : (prev + 1) % mediaItems.length,
-                    )
-                  }
-                >
-                  <SvkIcon name="chevronRight" size={18} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
-            )}
+            <BlurhashImage
+              category={productDetail?.category || productDetail?.name}
+              fallbackUri={getFallbackImage(
+                productDetail?.name,
+                'product',
+                productDetail?.category,
+              )}
+              source={{ uri: fullscreenImage }}
+              style={{ width: windowW, height: windowW * 1.15 }}
+              resizeMode="contain"
+            />
           </View>
         </Modal>
       )}
@@ -1674,8 +1776,8 @@ const s = StyleSheet.create({
   },
   galleryCounterPill: {
     position: 'absolute',
-    right: 14,
-    bottom: 36,
+    right: 16,
+    bottom: 24,
     backgroundColor: 'rgba(4, 8, 20, 0.72)',
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -1704,7 +1806,6 @@ const s = StyleSheet.create({
   galleryArrowRight: { right: 10 },
   topActions: {
     position: 'absolute',
-    top: 14,
     left: 16,
     right: 16,
     flexDirection: 'row',
@@ -1772,6 +1873,106 @@ const s = StyleSheet.create({
   thumbImg: {
     width: '100%',
     height: '100%',
+  },
+  thumbVideoWrap: {
+    width: '100%',
+    height: '100%',
+    position: 'relative',
+  },
+  thumbVideoScrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(5, 8, 22, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbVideoPlayDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbVideoPlayIcon: {
+    fontSize: 9,
+    color: '#0F172A',
+    marginLeft: 1.5,
+    fontWeight: '900',
+  },
+  thumbVideoTag: {
+    position: 'absolute',
+    bottom: 2,
+    fontSize: 7.5,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: 0.4,
+  },
+  videoPlayerBox: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#000000',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  videoPlayer: {
+    width: '100%',
+    height: '100%',
+  },
+  videoLoaderOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(5, 8, 22, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoPosterBox: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#0B132B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoPosterImg: {
+    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
+  },
+  videoPosterScrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(5, 8, 22, 0.46)',
+  },
+  videoPlayCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  videoPlayTriangle: {
+    fontSize: 20,
+    color: '#2563EB',
+    marginLeft: 3,
+    fontWeight: '900',
+  },
+  videoBadgePill: {
+    position: 'absolute',
+    bottom: 12,
+    backgroundColor: 'rgba(4, 8, 20, 0.78)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  videoBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   infoSection: {
     paddingHorizontal: 18,
@@ -1855,7 +2056,88 @@ const s = StyleSheet.create({
   },
   taxNote: {
     fontSize: 11,
+    marginBottom: 12,
+  },
+  stockBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
     marginBottom: 16,
+    gap: 7,
+  },
+  stockDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  stockBannerText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  variantRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingRight: 8,
+  },
+  variantChip: {
+    borderWidth: 1.4,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    minWidth: 120,
+    gap: 3,
+  },
+  variantChipTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  variantChipPrice: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  variantChipStock: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  specsCard: {
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 10,
+  },
+  specRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  specLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  specValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'right',
+    flexShrink: 1,
+  },
+  specExpiryWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  expiryPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  expiryPillText: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   featureRow: {
     flexDirection: 'row',
@@ -1941,9 +2223,12 @@ const s = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 24,
     borderTopWidth: 1.5,
     borderColor: 'rgba(255, 255, 255, 0.12)',
     shadowColor: '#2563EB',
@@ -1951,242 +2236,6 @@ const s = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 16,
     elevation: 16,
-    gap: 10,
-  },
-  actionTopMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  actionEtaChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  actionEtaText: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  quickViewCartPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-  },
-  quickViewCartText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '900',
-  },
-  dualActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  addToCartFlex: {
-    flex: 1,
-  },
-  buyNowFlex: {
-    flex: 1.05,
-  },
-  buyNowGradient: {
-    height: 46,
-    borderRadius: 23,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    shadowColor: '#F59E0B',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 6,
-  },
-  buyNowText: {
-    fontSize: 14,
-    fontWeight: '900',
-    letterSpacing: 0.25,
-  },
-  loaderBanner: {
-    paddingBottom: 20,
-    alignItems: 'center',
-  },
-  primarySlidePill: {
-    position: 'absolute',
-    left: 24,
-    bottom: 22,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(246, 196, 83, 0.5)',
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  primarySlidePillText: {
-    color: '#FDE68A',
-    fontSize: 9.5,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  mediaSummaryBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 8,
-  },
-  mediaSummaryText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  thumbPrimaryTag: {
-    position: 'absolute',
-    bottom: 2,
-    right: 2,
-    backgroundColor: 'rgba(5, 8, 22, 0.85)',
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 6,
-  },
-  thumbPrimaryTagText: {
-    color: '#F6C453',
-    fontSize: 8,
-    fontWeight: '900',
-  },
-  thumbVideoBox: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#0B132B',
-    position: 'relative',
-  },
-  thumbVideoScrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(5, 8, 22, 0.58)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  thumbVideoText: {
-    color: '#FFFFFF',
-    fontSize: 8,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-  },
-  tagRowWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 10,
-  },
-  ratingMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 6,
-  },
-  ratingChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(245, 158, 11, 0.14)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-  },
-  ratingChipText: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: '#D97706',
-  },
-  verifiedMetaChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-  },
-  verifiedMetaText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#059669',
-  },
-  unitRateText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  savingsSub: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#10B981',
-    marginTop: 2,
-  },
-  variantsRail: {
-    gap: 10,
-    paddingRight: 8,
-  },
-  variantCard: {
-    minWidth: 132,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: 1.4,
-  },
-  variantGroupText: {
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  variantLabelText: {
-    fontSize: 13,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  variantBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
-    gap: 8,
-  },
-  variantPriceText: {
-    fontSize: 13.5,
-    fontWeight: '900',
-  },
-  variantStockText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-  },
-  specGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    padding: 12,
-    borderRadius: 18,
-    borderWidth: 1,
-    gap: 10,
-  },
-  specCell: {
-    width: '47%',
-  },
-  specCellFull: {
-    width: '100%',
-  },
-  specLabel: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-  },
-  specValue: {
-    fontSize: 13,
-    fontWeight: '800',
-    marginTop: 2,
   },
   totalBox: {
     justifyContent: 'center',
@@ -2200,6 +2249,65 @@ const s = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.3,
   },
+  mainAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 26,
+    paddingVertical: 14,
+    borderRadius: 26,
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  mainAddBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+    marginLeft: 8,
+    letterSpacing: 0.3,
+  },
+  stepperActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stepperBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 22,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginRight: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  stepBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepQtyText: {
+    fontSize: 16,
+    fontWeight: '900',
+    marginHorizontal: 12,
+  },
+  viewCartBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 22,
+  },
+  viewCartText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+    marginRight: 6,
+  },
   fullscreenOverlay: {
     flex: 1,
     backgroundColor: '#000000',
@@ -2211,40 +2319,11 @@ const s = StyleSheet.create({
     top: 40,
     right: 20,
     zIndex: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    padding: 10,
   },
   fullscreenCloseText: {
     color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  fullscreenNavRow: {
-    position: 'absolute',
-    bottom: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 18,
-    backgroundColor: 'rgba(15, 23, 42, 0.85)',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-  },
-  fullscreenNavBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  fullscreenCounterText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '700',
   },
 });

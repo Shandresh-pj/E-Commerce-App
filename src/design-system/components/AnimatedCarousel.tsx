@@ -186,6 +186,7 @@ export function AnimatedCarousel<T>({
   });
 
   const scrollToIndex = (index: number) => {
+    if (!data || data.length === 0) return;
     const bounded = Math.max(0, Math.min(index, data.length - 1));
     scrollRef.current?.scrollTo({
       x: bounded * snapInterval,
@@ -200,7 +201,7 @@ export function AnimatedCarousel<T>({
   activeIndexRef.current = activeIndex;
 
   useEffect(() => {
-    if (controlledIndex === undefined) {
+    if (controlledIndex === undefined || !data || data.length === 0) {
       prevControlledIndexRef.current = undefined;
       return;
     }
@@ -209,17 +210,17 @@ export function AnimatedCarousel<T>({
     }
     prevControlledIndexRef.current = controlledIndex;
     const bounded = Math.max(0, Math.min(controlledIndex, data.length - 1));
-    scrollRef.current?.scrollTo({
-      x: bounded * snapInterval,
-      animated: true,
-    });
     if (bounded !== activeIndexRef.current) {
+      scrollRef.current?.scrollTo({
+        x: bounded * snapInterval,
+        animated: true,
+      });
       setActiveIndex(bounded);
     }
-  }, [controlledIndex, data.length, snapInterval]);
+  }, [controlledIndex, data, snapInterval]);
 
   useEffect(() => {
-    if (!autoPlay || data.length <= 1) return;
+    if (!autoPlay || !data || data.length <= 1) return;
     let active = true;
     let timerId: ReturnType<typeof setInterval> | null = null;
 
@@ -227,16 +228,14 @@ export function AnimatedCarousel<T>({
       .then(reduced => {
         if (!active || reduced) return;
         timerId = setInterval(() => {
-          if (isDraggingRef.current) return;
-          setActiveIndex(prev => {
-            const next = (prev + 1) % data.length;
-            scrollRef.current?.scrollTo({
-              x: next * snapInterval,
-              animated: true,
-            });
-            onIndexChange?.(next);
-            return next;
+          if (isDraggingRef.current || !data || data.length <= 1) return;
+          const next = (activeIndexRef.current + 1) % data.length;
+          scrollRef.current?.scrollTo({
+            x: next * snapInterval,
+            animated: true,
           });
+          setActiveIndex(next);
+          onIndexChange?.(next);
         }, autoPlayInterval);
       })
       .catch(() => {});
@@ -245,7 +244,11 @@ export function AnimatedCarousel<T>({
       active = false;
       if (timerId) clearInterval(timerId);
     };
-  }, [autoPlay, autoPlayInterval, data.length, onIndexChange, snapInterval]);
+  }, [autoPlay, autoPlayInterval, data, onIndexChange, snapInterval]);
+
+  if (!data || data.length === 0) {
+    return null;
+  }
 
   const activeColor = indicatorColor || tokens.brand.accent;
 

@@ -11,7 +11,6 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withRepeat,
   withSequence,
   withTiming,
@@ -64,90 +63,51 @@ export const SvkLoader: React.FC<SvkLoaderProps> = ({
     }
   })();
 
-  const outerRot = useSharedValue(0);
-  const innerRot = useSharedValue(0);
-  const corePulse = useSharedValue(0.88);
-  const dot1 = useSharedValue(0.35);
-  const dot2 = useSharedValue(0.35);
-  const dot3 = useSharedValue(0.35);
+  const rotation = useSharedValue(0);
+  const arcBreath = useSharedValue(1);
 
   useEffect(() => {
     let active = true;
     AccessibilityInfo.isReduceMotionEnabled()
       .then(reduced => {
         if (!active || reduced) return;
-        outerRot.value = withRepeat(
-          withTiming(360, { duration: 1100, easing: Easing.linear }),
+        rotation.value = withRepeat(
+          withTiming(360, { duration: 850, easing: Easing.linear }),
           -1,
           false,
         );
-        innerRot.value = withRepeat(
-          withTiming(-360, { duration: 1650, easing: Easing.linear }),
-          -1,
-          false,
-        );
-        corePulse.value = withRepeat(
+        arcBreath.value = withRepeat(
           withSequence(
-            withTiming(1.08, {
-              duration: 750,
+            withTiming(0.84, {
+              duration: 700,
               easing: Easing.inOut(Easing.ease),
             }),
-            withTiming(0.88, {
-              duration: 750,
+            withTiming(1, {
+              duration: 700,
               easing: Easing.inOut(Easing.ease),
             }),
           ),
           -1,
           true,
         );
-
-        const dotSeq = (delayMs: number) =>
-          withDelay(
-            delayMs,
-            withRepeat(
-              withSequence(
-                withTiming(1, { duration: 420 }),
-                withTiming(0.3, { duration: 420 }),
-              ),
-              -1,
-              true,
-            ),
-          );
-        dot1.value = dotSeq(0);
-        dot2.value = dotSeq(150);
-        dot3.value = dotSeq(300);
       })
       .catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [corePulse, dot1, dot2, dot3, innerRot, outerRot]);
+  }, [arcBreath, rotation]);
 
-  const outerStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${outerRot.value}deg` }],
+  const spinnerAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+    opacity: arcBreath.value,
   }));
-
-  const innerStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${innerRot.value}deg` }],
-  }));
-
-  const pulseStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: corePulse.value }],
-  }));
-
-  const dotStyle1 = useAnimatedStyle(() => ({ opacity: dot1.value }));
-  const dotStyle2 = useAnimatedStyle(() => ({ opacity: dot2.value }));
-  const dotStyle3 = useAnimatedStyle(() => ({ opacity: dot3.value }));
 
   const primaryTone = color || tokens.brand.primary;
-  const goldTone = color || tokens.brand.gold;
+  const accentTone = color || tokens.brand.accent || tokens.brand.gold;
 
   const renderSpinnerGraphic = () => {
-    const innerDiameter = Math.max(10, Math.round(diameter * 0.64));
-    const coreDiameter = Math.max(4, Math.round(diameter * 0.24));
-    const outerStroke = diameter <= 22 ? 2.4 : 3.2;
-    const innerStroke = diameter <= 22 ? 1.8 : 2.5;
+    const strokeWidth = diameter <= 22 ? 2.2 : diameter <= 36 ? 2.6 : 3.2;
 
     return (
       <View
@@ -155,105 +115,47 @@ export const SvkLoader: React.FC<SvkLoaderProps> = ({
         accessibilityRole="progressbar"
         accessibilityLabel={accessibilityLabel}
       >
-        {/* Outer rotating gradient arc */}
-        <Animated.View style={[StyleSheet.absoluteFill, outerStyle]}>
-          <Svg width={diameter} height={diameter} viewBox="0 0 48 48">
+        <Animated.View style={[StyleSheet.absoluteFill, spinnerAnimStyle]}>
+          <Svg width={diameter} height={diameter} viewBox="0 0 44 44">
             <Defs>
               <LinearGradient
-                id={`svkLoadOuter-${uid}`}
+                id={`svkLoaderArc-${uid}`}
                 x1="0%"
                 y1="0%"
                 x2="100%"
                 y2="100%"
               >
-                <Stop offset="0%" stopColor={primaryTone} />
-                <Stop offset="60%" stopColor={goldTone} />
-                <Stop offset="100%" stopColor={goldTone} stopOpacity="0.15" />
+                <Stop offset="0%" stopColor={primaryTone} stopOpacity="1" />
+                <Stop offset="65%" stopColor={accentTone} stopOpacity="0.95" />
+                <Stop offset="100%" stopColor={accentTone} stopOpacity="0.06" />
               </LinearGradient>
             </Defs>
+            {/* Subtle track */}
             <Circle
-              cx="24"
-              cy="24"
-              r="20"
+              cx="22"
+              cy="22"
+              r="18"
               fill="none"
               stroke={
-                isDark ? 'rgba(255,255,255,0.08)' : 'rgba(37, 99, 235, 0.1)'
+                isDark
+                  ? 'rgba(255, 255, 255, 0.12)'
+                  : 'rgba(15, 23, 42, 0.08)'
               }
-              strokeWidth={outerStroke}
+              strokeWidth={strokeWidth}
             />
+            {/* Precision sweep arc */}
             <Circle
-              cx="24"
-              cy="24"
-              r="20"
+              cx="22"
+              cy="22"
+              r="18"
               fill="none"
-              stroke={`url(#svkLoadOuter-${uid})`}
-              strokeWidth={outerStroke}
+              stroke={`url(#svkLoaderArc-${uid})`}
+              strokeWidth={strokeWidth}
               strokeLinecap="round"
-              strokeDasharray="78 48"
+              strokeDasharray="76 38"
             />
           </Svg>
         </Animated.View>
-
-        {/* Inner counter-rotating ring (for md/lg/xl) */}
-        {diameter >= 24 && (
-          <Animated.View
-            style={[
-              styles.innerOrbitWrap,
-              { width: innerDiameter, height: innerDiameter },
-              innerStyle,
-            ]}
-          >
-            <Svg
-              width={innerDiameter}
-              height={innerDiameter}
-              viewBox="0 0 36 36"
-            >
-              <Defs>
-                <LinearGradient
-                  id={`svkLoadInner-${uid}`}
-                  x1="100%"
-                  y1="0%"
-                  x2="0%"
-                  y2="100%"
-                >
-                  <Stop offset="0%" stopColor={goldTone} />
-                  <Stop
-                    offset="100%"
-                    stopColor={primaryTone}
-                    stopOpacity="0.2"
-                  />
-                </LinearGradient>
-              </Defs>
-              <Circle
-                cx="18"
-                cy="18"
-                r="14"
-                fill="none"
-                stroke={`url(#svkLoadInner-${uid})`}
-                strokeWidth={innerStroke}
-                strokeLinecap="round"
-                strokeDasharray="44 44"
-              />
-            </Svg>
-          </Animated.View>
-        )}
-
-        {/* Center Pulsing Gem Core */}
-        {diameter >= 26 && (
-          <Animated.View
-            style={[
-              styles.gemCore,
-              {
-                width: coreDiameter,
-                height: coreDiameter,
-                borderRadius: coreDiameter / 2,
-                backgroundColor: tokens.brand.gold,
-                shadowColor: tokens.brand.gold,
-              },
-              pulseStyle,
-            ]}
-          />
-        )}
       </View>
     );
   };
@@ -290,7 +192,7 @@ export const SvkLoader: React.FC<SvkLoaderProps> = ({
             styles.labelText,
             {
               color: tokens.content.primary,
-              fontSize: fs(isTablet ? 16 : isSmallPhone ? 13 : 14.5),
+              fontSize: fs(isTablet ? 15.5 : isSmallPhone ? 13 : 14),
             },
           ]}
         >
@@ -310,36 +212,11 @@ export const SvkLoader: React.FC<SvkLoaderProps> = ({
           {subtitle}
         </Text>
       ) : null}
-      {diameter >= 30 && (
-        <View style={styles.dotsRow}>
-          <Animated.View
-            style={[
-              styles.dot,
-              { backgroundColor: tokens.brand.primary },
-              dotStyle1,
-            ]}
-          />
-          <Animated.View
-            style={[
-              styles.dot,
-              { backgroundColor: tokens.brand.gold },
-              dotStyle2,
-            ]}
-          />
-          <Animated.View
-            style={[
-              styles.dot,
-              { backgroundColor: tokens.brand.primary },
-              dotStyle3,
-            ]}
-          />
-        </View>
-      )}
     </View>
   );
 
   if (variant === 'overlay') {
-    const cardMaxWidth = Math.min(width - 48, isTablet ? 380 : 320);
+    const cardMaxWidth = Math.min(width - 56, isTablet ? 340 : 288);
     return (
       <View
         style={[
@@ -354,7 +231,9 @@ export const SvkLoader: React.FC<SvkLoaderProps> = ({
             {
               width: cardMaxWidth,
               backgroundColor: tokens.surface.card,
-              borderColor: tokens.border.gold,
+              borderColor: isDark
+                ? 'rgba(255, 255, 255, 0.14)'
+                : 'rgba(15, 23, 42, 0.08)',
             },
           ]}
         >
@@ -373,18 +252,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
-  innerOrbitWrap: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gemCore: {
-    position: 'absolute',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.55,
-    shadowRadius: 6,
-    elevation: 4,
-  },
   inlineRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -392,36 +259,26 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   inlineLabel: {
-    fontWeight: '700',
+    fontWeight: '600',
+    letterSpacing: -0.1,
   },
   sectionInner: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 14,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
   },
   labelText: {
     marginTop: 14,
-    fontWeight: '800',
+    fontWeight: '700',
     textAlign: 'center',
-    letterSpacing: -0.1,
+    letterSpacing: -0.2,
   },
   subtitleText: {
     marginTop: 4,
     fontWeight: '500',
     textAlign: 'center',
     lineHeight: 18,
-  },
-  dotsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
   },
   overlayWrap: {
     ...StyleSheet.absoluteFillObject,
@@ -431,16 +288,16 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   overlayCard: {
-    borderRadius: 26,
-    borderWidth: 1.4,
-    paddingVertical: 26,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingVertical: 24,
     paddingHorizontal: 22,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.3,
-    shadowRadius: 22,
-    elevation: 18,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.16,
+    shadowRadius: 24,
+    elevation: 14,
   },
 });
 

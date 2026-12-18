@@ -20,14 +20,17 @@ import {
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import Geolocation from '@react-native-community/geolocation';
 import {
-  getData,
-  postData,
-  putData,
+  createAddress,
+  deleteAddressById,
+  fetchAddresses,
   fetchMyProfile,
-  deleteData,
+  getCachedAddresses,
+  setDefaultAddress,
+  updateAddressById,
 } from '../../../shared/services/main-service';
 import { MapView } from '../../elements/MapView';
 import { getAsyncData, setAsyncData } from '../../../shared/utils/storage';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 import { getLiveCurrentLocation } from '../../../shared/utils/locationService';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
@@ -175,12 +178,14 @@ const SavedAddressCard = ({
   onSelect,
   onEdit,
   onDelete,
+  onSetDefault,
 }: {
   address: Address;
   isSelected: boolean;
   onSelect: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onSetDefault?: () => void;
 }) => {
   const { tokens, isDark } = useTheme();
   const t = getAddressTheme(tokens, isDark);
@@ -222,6 +227,13 @@ const SavedAddressCard = ({
             {address.label}
             {address.name ? ` (${address.name})` : ''}
           </Text>
+          {address.isDefault && (
+            <View style={[s.selectedBadge, { backgroundColor: '#10B981' }]}>
+              <Text style={[s.selectedBadgeText, { color: '#FFFFFF' }]}>
+                Default
+              </Text>
+            </View>
+          )}
           {isSelected && (
             <View style={[s.selectedBadge, { backgroundColor: t.accent }]}>
               <Text style={[s.selectedBadgeText, { color: t.accentText }]}>
@@ -266,6 +278,30 @@ const SavedAddressCard = ({
               borderColor: t.textMuted,
             }}
           />
+        )}
+        {!address.isDefault && onSetDefault && (
+          <TouchableOpacity
+            style={[
+              s.miniActionBtn,
+              {
+                backgroundColor: t.accentSoft,
+                borderColor: t.accentBorder,
+                width: undefined,
+                paddingHorizontal: 8,
+              },
+            ]}
+            onPress={e => {
+              e.stopPropagation?.();
+              onSetDefault();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Set Default ${address.label}`}
+            activeOpacity={0.75}
+          >
+            <Text style={{ fontSize: 10, fontWeight: '700', color: t.accent }}>
+              Default
+            </Text>
+          </TouchableOpacity>
         )}
         <TouchableOpacity
           style={[
@@ -750,20 +786,17 @@ const AddressScreen = () => {
   };
 
   const loadAddresses = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getData('/address');
-      const data: any[] = res?.data?.data || [];
-      const mapped: Address[] = data.map(a => ({
+    const mapAddrList = (data: any[]): Address[] =>
+      data.map(a => ({
         id: String(a.id),
-        label: a.label as AddressType,
+        label: (a.label || 'Home') as AddressType,
         name: a.name || '',
         phone: a.phone || '',
-        line1: a.line1,
-        city: a.city,
+        line1: a.line1 || '',
+        city: a.city || '',
         state: a.state || 'N/A',
-        pincode: a.pincode,
-        isDefault: !!a.isDefault,
+        pincode: a.pincode || '',
+        isDefault: Boolean(a.isDefault ?? a.is_default),
         receiverType: (a.receiverType || a.receiver_type || 'myself') as
           | 'myself'
           | 'other',
@@ -776,7 +809,29 @@ const AddressScreen = () => {
             ? Number(a.longitude)
             : undefined,
       }));
+
+    const access = await authorizeClientFlow('Addresses', 'READ', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      setLoading(false);
+      return;
+    }
+    const cached = getCachedAddresses();
+    if (cached.length > 0) {
+      setAddresses(mapAddrList(cached));
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    try {
+      const data = await fetchAddresses();
+      const mapped = mapAddrList(data);
       setAddresses(mapped);
+      const defaultAddr = mapped.find(a => a.isDefault);
+      if (defaultAddr) {
+        setSelectedSavedId(prev => prev || defaultAddr.id);
+      }
     } catch {
       if (__DEV__) {
         console.warn('Address fetch error');
@@ -887,6 +942,18 @@ const AddressScreen = () => {
   }, []);
 
   const handleSave = async () => {
+    const access = await authorizeClientFlow(
+      'Addresses',
+      editingId ? 'UPDATE' : 'CREATE',
+      { requireAuth: false },
+    );
+    if (!access.allowed) {
+      Alert.alert(
+        'Access Restricted',
+        access.reason || 'Address updates are not permitted for your role.',
+      );
+      return;
+    }
     if (!form.line1.trim() || !form.city.trim() || !form.pincode.trim()) {
       Alert.alert(
         'Required Fields',
@@ -917,10 +984,18 @@ const AddressScreen = () => {
       };
 
       if (editingId) {
-        await putData(`/address/${editingId}`, payload);
+        const res = await updateAddressById(editingId, payload);
+        if (!res.success) {
+          Alert.alert('Error', res.message || 'Failed to update address');
+          return;
+        }
       } else {
-        const res = await postData('/address', payload);
-        const newId = res?.data?.data?.id || res?.data?.id;
+        const res = await createAddress(payload);
+        if (!res.success) {
+          Alert.alert('Error', res.message || 'Failed to save address');
+          return;
+        }
+        const newId = res?.data?.id;
         if (newId) {
           setSelectedSavedId(String(newId));
           setSelectedType('saved');
@@ -941,7 +1016,38 @@ const AddressScreen = () => {
     }
   };
 
-  const handleDeleteAddress = (id: string) => {
+  const handleSetDefaultAddress = async (id: string) => {
+    const access = await authorizeClientFlow('Addresses', 'UPDATE', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Alert.alert(
+        'Access Restricted',
+        access.reason || 'Address updates are restricted.',
+      );
+      return;
+    }
+    const res = await setDefaultAddress(id);
+    if (res.success) {
+      setSelectedSavedId(id);
+      setSelectedType('saved');
+      await loadAddresses();
+    } else {
+      Alert.alert('Error', res.message || 'Could not update default address');
+    }
+  };
+
+  const handleDeleteAddress = async (id: string) => {
+    const access = await authorizeClientFlow('Addresses', 'DELETE', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Alert.alert(
+        'Access Restricted',
+        access.reason || 'Address deletion is restricted.',
+      );
+      return;
+    }
     Alert.alert(
       'Delete Address',
       'Are you sure you want to remove this address?',
@@ -952,7 +1058,7 @@ const AddressScreen = () => {
           style: 'destructive',
           onPress: async () => {
             try {
-              await deleteData(`/address/${id}`);
+              await deleteAddressById(id);
               if (selectedSavedId === id) {
                 setSelectedSavedId(null);
                 setSelectedType('current');
@@ -999,6 +1105,9 @@ const AddressScreen = () => {
         const chosen =
           addresses.find(a => a.id === selectedSavedId) || addresses[0];
         if (chosen) {
+          if (!chosen.isDefault && chosen.id) {
+            setDefaultAddress(chosen.id).catch(() => {});
+          }
           await setAsyncData('selected_delivery_address', {
             ...chosen,
             isCurrentLocation: false,
@@ -1485,6 +1594,7 @@ const AddressScreen = () => {
                   }}
                   onEdit={() => openModal(addr)}
                   onDelete={() => handleDeleteAddress(addr.id)}
+                  onSetDefault={() => handleSetDefaultAddress(addr.id)}
                 />
               ))}
             </>

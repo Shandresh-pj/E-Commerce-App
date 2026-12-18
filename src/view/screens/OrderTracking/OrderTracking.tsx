@@ -46,7 +46,7 @@ import {
   ShimmerButton,
 } from '../../../design-system/components/AnimatedPrimitives';
 import { SvkLoader } from '../../../design-system/components/SvkLoader';
-import { CheckoutStepSkeleton } from '../../../design-system/components/SkeletonState';
+import { SkeletonState } from '../../../design-system/components/SkeletonState';
 import {
   advanceOrderStage,
   getTrackedOrder,
@@ -282,7 +282,12 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
             width: '100%',
           }}
         >
-          <CheckoutStepSkeleton />
+          <View style={{ paddingTop: 12, gap: 12 }}>
+            <SkeletonState width="48%" height={20} radius="sm" />
+            <SkeletonState width="100%" height={122} radius="lg" />
+            <SkeletonState width="100%" height={92} radius="lg" />
+            <SkeletonState width="100%" height={92} radius="lg" />
+          </View>
           <View style={{ marginTop: 18 }}>
             <SvkLoader
               variant="section"

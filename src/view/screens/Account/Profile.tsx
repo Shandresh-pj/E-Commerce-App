@@ -27,14 +27,18 @@ import {
 import { buildImageUrl } from '../../../shared/utils/imageHelper';
 import { getAsyncData } from '../../../shared/utils/storage';
 import {
+  clearRuntimeCaches,
+  deleteProfile,
   fetchMyProfile,
   fetchMyWishlist,
   subscribeWishlistUpdates,
 } from '../../../shared/services/main-service';
 import {
+  authorizeClientFlow,
+  clearCachedPermissions,
   fetchUserRolePermissions,
   hasMenuPermission,
-  RolePermissionItem,
+  PermissionEntry,
 } from '../../../shared/utils/permissionHelper';
 import authService from '../../../shared/services/auth.service';
 import { isCustomerUser } from '../../../shared/services/customerSession';
@@ -63,7 +67,7 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
   const [imageError, setImageError] = useState(false);
   const [rawProfile, setRawProfile] = useState<any>(null);
   const [wishlistCount, setWishlistCount] = useState(0);
-  const [permissions, setPermissions] = useState<RolePermissionItem[] | null>(
+  const [permissions, setPermissions] = useState<PermissionEntry[] | null>(
     null,
   );
   const [canAccessProfile, setCanAccessProfile] = useState<boolean>(true);
@@ -231,6 +235,8 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
 
   const handleConfirmLogout = async () => {
     setShowLogoutAlert(false);
+    clearRuntimeCaches();
+    await clearCachedPermissions();
     await authService.manualLogout();
     if (dispatch) {
       dispatch({ type: LOGOUT });
@@ -239,6 +245,50 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
       index: 0,
       routes: [{ name: 'Login' }],
     });
+  };
+
+  const handleDeleteAccount = async () => {
+    const access = await authorizeClientFlow('Profile', 'DELETE', {
+      requireAuth: true,
+    });
+    if (!access.allowed) {
+      Alert.alert(
+        'Access Restricted',
+        access.reason || 'Account deletion is not permitted for your role.',
+      );
+      return;
+    }
+    const profileId =
+      rawProfile?.id ?? rawProfile?.Id ?? rawProfile?._id ?? rawProfile?.userId;
+    Alert.alert(
+      'Delete Account',
+      'This will permanently remove your profile and saved preferences. Continue?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Account',
+          style: 'destructive',
+          onPress: async () => {
+            const result = await deleteProfile(profileId);
+            if (!result.success) {
+              Alert.alert(
+                'Unable to Delete',
+                result.message || 'Could not delete profile right now.',
+              );
+              return;
+            }
+            await authService.manualLogout();
+            if (dispatch) {
+              dispatch({ type: LOGOUT });
+            }
+            navigation.reset({
+              index: 0,
+              routes: [{ name: 'Login' }],
+            });
+          },
+        },
+      ],
+    );
   };
 
   const rawMenuSections: MenuSectionDef[] = [
@@ -334,6 +384,8 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
       .join('')
       .toUpperCase() || 'U';
 
+  const topSafeInset = Math.max(insets.top, StatusBar.currentHeight || 0);
+
   return (
     <MovingBackground style={{ flex: 1 }}>
       <StatusBar
@@ -341,13 +393,23 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
         translucent
         backgroundColor="transparent"
       />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.statusBarShield,
+          {
+            height: topSafeInset,
+            backgroundColor: isDark ? '#050816' : '#F8FAFC',
+          },
+        ]}
+      />
 
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
           {
             paddingHorizontal: contentPadding,
-            paddingTop: Math.max(insets.top + 8, 16),
+            paddingTop: Math.max(topSafeInset + 8, 16),
             paddingBottom: insets.bottom + 115,
             maxWidth: maxContentWidth,
             alignSelf: 'center',
@@ -693,6 +755,28 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
               <Text style={styles.logoutBtnText}>Sign Out</Text>
             </View>
           </ScalePressable>
+          <TouchableOpacity
+            onPress={handleDeleteAccount}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Delete Account"
+            style={{
+              marginTop: 12,
+              alignSelf: 'center',
+              paddingVertical: 8,
+              paddingHorizontal: 16,
+            }}
+          >
+            <Text
+              style={{
+                color: tokens.semantic.error,
+                fontSize: 13,
+                fontWeight: '700',
+              }}
+            >
+              Delete Account
+            </Text>
+          </TouchableOpacity>
         </FadeInSlideView>
       </ScrollView>
 
@@ -776,6 +860,13 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
 export default ProfileScreen;
 
 const styles = StyleSheet.create({
+  statusBarShield: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 50,
+  },
   scrollContent: {},
   profileCard: {
     flexDirection: 'row',

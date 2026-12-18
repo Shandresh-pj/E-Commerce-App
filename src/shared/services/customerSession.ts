@@ -346,11 +346,31 @@ export async function clearCustomerSession(
       AsyncStorage.removeItem('user'),
       removeAsyncDataKey('user'),
       removeAsyncDataKey('role_permissions'),
+      removeAsyncDataKey('cart'),
+      removeAsyncDataKey('cart_items'),
+      removeAsyncDataKey('wishlist'),
+      removeAsyncDataKey('saved_addresses'),
+      removeAsyncDataKey('applied_coupon'),
+      removeAsyncDataKey('cached_payments'),
       removeAsyncDataKey('saved_payment_methods'),
       removeAsyncDataKey('default_payment'),
       removeAsyncDataKey('recent_searches'),
       SecureStorageService.clearSession(),
     ]);
+    try {
+      const { clearCachedPermissions } = require('../utils/permissionHelper');
+      await clearCachedPermissions?.();
+    } catch {
+      // ignore if permissionHelper unavailable
+    }
+    try {
+      const ms = require('./main-service');
+      ms.clearRuntimeCaches?.();
+      ms.emitCartUpdate?.([]);
+      ms.emitWishlistUpdate?.([]);
+    } catch {
+      // ignore if main-service unavailable
+    }
   } catch {
     // ignore cleanup failure
   }

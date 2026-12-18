@@ -8,7 +8,13 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { emitCartUpdate, getData } from '../../../shared/services/main-service';
+import {
+  emitCartUpdate,
+  fetchPayments,
+  getData,
+  refundPaymentById,
+  verifyPaymentById,
+} from '../../../shared/services/main-service';
 import { setAsyncData } from '../../../shared/utils/storage';
 import Toast from 'react-native-root-toast';
 import {
@@ -97,10 +103,48 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
   const [order, setOrder] = useState<any>(paramOrder);
   const [loading, setLoading] = useState(!paramOrder);
   const [error, setError] = useState<string | null>(null);
+  const [orderPayments, setOrderPayments] = useState<any[]>([]);
+  const [paymentActionId, setPaymentActionId] = useState<number | null>(null);
 
   useEffect(() => {
-    if (orderId) fetchOrderDetail(orderId);
+    if (orderId) {
+      fetchOrderDetail(orderId);
+      fetchPayments({ order_id: Number(orderId) })
+        .then(list => setOrderPayments(Array.isArray(list) ? list : []))
+        .catch(() => {});
+    }
   }, [orderId]);
+
+  const handlePaymentAction = async (
+    paymentId: number,
+    action: 'verify' | 'refund',
+  ) => {
+    setPaymentActionId(paymentId);
+    try {
+      const res =
+        action === 'verify'
+          ? await verifyPaymentById(paymentId)
+          : await refundPaymentById(paymentId, {
+              reason: 'Requested from Order Details',
+            });
+      if (res.success) {
+        Toast.show(res.message || 'Updated successfully', {
+          duration: Toast.durations.SHORT,
+        });
+        if (orderId) {
+          await fetchOrderDetail(orderId);
+          const refreshed = await fetchPayments({ order_id: Number(orderId) });
+          setOrderPayments(Array.isArray(refreshed) ? refreshed : []);
+        }
+      } else {
+        Toast.show(res.message || 'Action failed', {
+          duration: Toast.durations.SHORT,
+        });
+      }
+    } finally {
+      setPaymentActionId(null);
+    }
+  };
 
   const fetchOrderDetail = async (id: number | string) => {
     try {
@@ -509,6 +553,112 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
                   </Text>
                 ) : null}
               </View>
+            </View>
+          </FadeInSlideView>
+        )}
+
+        {orderPayments.length > 0 && (
+          <FadeInSlideView delay={210}>
+            <Text style={[s.sectionLabel, { color: tokens.content.secondary }]}>
+              PAYMENT TRANSACTIONS
+            </Text>
+            <View
+              style={[
+                s.card,
+                {
+                  backgroundColor: tokens.surface.glassStrong,
+                  borderColor: tokens.surface.glassBorder,
+                  marginBottom: 14,
+                },
+              ]}
+            >
+              {orderPayments.map((p: any, idx: number) => {
+                const statusUpper = String(p.status || 'PENDING').toUpperCase();
+                const isBusy = paymentActionId === p.id;
+                return (
+                  <View
+                    key={p.id || idx}
+                    style={[
+                      {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        paddingVertical: 10,
+                      },
+                      idx < orderPayments.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: tokens.border.subtle,
+                      },
+                    ]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '700',
+                          color: tokens.content.primary,
+                        }}
+                      >
+                        {p.method || 'PAYMENT'} · {formatCurrency(p.amount || 0)}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          color: tokens.content.secondary,
+                          marginTop: 2,
+                        }}
+                      >
+                        Status: {statusUpper}
+                        {p.transaction_id ? ` · ${p.transaction_id}` : ''}
+                      </Text>
+                    </View>
+                    {statusUpper === 'PENDING' && (
+                      <TouchableOpacity
+                        disabled={isBusy}
+                        onPress={() => handlePaymentAction(p.id, 'verify')}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 10,
+                          backgroundColor: tokens.brand.primarySoft,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: tokens.brand.primary,
+                          }}
+                        >
+                          {isBusy ? '...' : 'Verify'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {statusUpper === 'SUCCESS' && p.refund_status !== 'FULL' && (
+                      <TouchableOpacity
+                        disabled={isBusy}
+                        onPress={() => handlePaymentAction(p.id, 'refund')}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 10,
+                          backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: '#EF4444',
+                          }}
+                        >
+                          {isBusy ? '...' : 'Refund'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                );
+              })}
             </View>
           </FadeInSlideView>
         )}

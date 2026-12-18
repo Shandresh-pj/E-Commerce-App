@@ -14,16 +14,22 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   addToApiCart,
   extractImageGallery,
+  extractVideoList,
   fetchApiCart,
   fetchCategories,
   fetchMyWishlist,
   fetchProductDetail,
   fetchProductsByCategory,
+  getLastCartError,
   removeFromApiCart,
   subscribeCartUpdates,
   subscribeWishlistUpdates,
   toggleWishlist,
 } from '../../../shared/services/main-service';
+import {
+  resolveProductPricing,
+  resolveProductStock,
+} from '../../../shared/utils/productUtils';
 import Toast from 'react-native-root-toast';
 import { useTabBar } from '../../../shared/context/TabBarContext';
 import ApiProductDetailModal, {
@@ -33,7 +39,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
-import { ProductCardSkeleton } from '../../../design-system/components/SkeletonState';
+import { SkeletonState } from '../../../design-system/components/SkeletonState';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import { MovingBackground } from '../../elements/MovingBackground';
 import {
@@ -44,12 +50,11 @@ import {
 import { TYPOGRAPHY } from '../../../design-system/tokens/typography';
 import { SPACING } from '../../../design-system/tokens/spacing';
 import {
-  buildImageGallery,
   buildImageUrl,
   getFallbackImage,
 } from '../../../shared/utils/imageHelper';
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
-import { AddToCartButton } from '../../../design-system/components/AddToCartButton';
+import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 
 type ApiProduct = {
   id: number;
@@ -81,6 +86,7 @@ const ProductCard = React.memo(
     isWished,
     cardWidth,
     onAdd,
+    onBuy,
     onIncrease,
     onDecrease,
     onPress,
@@ -91,6 +97,7 @@ const ProductCard = React.memo(
     isWished: boolean;
     cardWidth: number;
     onAdd: (id: number) => void;
+    onBuy: (id: number) => void;
     onIncrease: (id: number) => void;
     onDecrease: (id: number) => void;
     onPress: (id: number) => void;
@@ -118,11 +125,12 @@ const ProductCard = React.memo(
       ? fallbackUri
       : galleryUrls[imgIdx] || fallbackUri;
 
-    const inStock = (item.stock_in_hand ?? 1) > 0;
-    const price = parseFloat(item.price) || 0;
-    const mrp = parseFloat(item.compare_at_price || item.mrp) || 0;
-    const discount =
-      mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
+    const stockInfo = resolveProductStock(item);
+    const inStock = stockInfo.canPurchase;
+    const pricing = resolveProductPricing(item);
+    const price = pricing.sellingPrice;
+    const mrp = pricing.originalPrice ?? 0;
+    const discount = pricing.discountPercent;
 
     return (
       <ScalePressable scaleTo={0.975} onPress={() => onPress(item.id)}>
@@ -223,33 +231,72 @@ const ProductCard = React.memo(
             </Text>
 
             <View style={cardStyles.priceRow}>
-              <View>
+              <Text
+                style={[cardStyles.price, { color: tokens.content.brand }]}
+              >
+                ₹{price.toFixed(0)}
+              </Text>
+              {mrp > price && (
                 <Text
-                  style={[cardStyles.price, { color: tokens.content.brand }]}
+                  style={[cardStyles.mrp, { color: tokens.content.tertiary }]}
                 >
-                  ₹{price.toFixed(2)}
+                  ₹{mrp.toFixed(0)}
                 </Text>
-                {mrp > price && (
-                  <Text
-                    style={[cardStyles.mrp, { color: tokens.content.tertiary }]}
-                  >
-                    ₹{mrp.toFixed(2)}
-                  </Text>
-                )}
-              </View>
-
-              <AddToCartButton
-                variant="compact"
-                quantity={qty}
-                inStock={inStock}
-                onAdd={() => onAdd(item.id)}
-                onIncrement={() => onIncrease(item.id)}
-                onDecrement={() => onDecrease(item.id)}
-                showFloatingFeedback={false}
-                addAccessibilityLabel={`Add ${item.name} to cart`}
-                decrementAccessibilityLabel={`Decrease quantity of ${item.name}`}
-              />
+              )}
             </View>
+
+            {inStock && (
+              <View style={cardStyles.actionRow}>
+                <View style={cardStyles.actionLeft}>
+                  {qty === 0 ? (
+                    <TouchableOpacity
+                      style={[
+                        cardStyles.addBtn,
+                        { backgroundColor: tokens.brand.primary },
+                      ]}
+                      onPress={() => onAdd(item.id)}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={cardStyles.addTxt}>+ Add</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View
+                      style={[
+                        cardStyles.stepper,
+                        { backgroundColor: tokens.brand.primary },
+                      ]}
+                    >
+                      <TouchableOpacity
+                        style={cardStyles.stepBtn}
+                        onPress={() => onDecrease(item.id)}
+                      >
+                        <SvkIcon name="minus" size={11} color="#FFFFFF" />
+                      </TouchableOpacity>
+                      <Text style={cardStyles.stepQty}>{qty}</Text>
+                      <TouchableOpacity
+                        style={cardStyles.stepBtn}
+                        onPress={() => onIncrease(item.id)}
+                      >
+                        <SvkIcon name="plus" size={11} color="#FFFFFF" />
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+
+                <View style={cardStyles.actionRight}>
+                  <TouchableOpacity
+                    style={[
+                      cardStyles.buyBtn,
+                      { backgroundColor: tokens.brand.gold },
+                    ]}
+                    onPress={() => onBuy(item.id)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={cardStyles.buyTxt}>Buy</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
           </View>
         </View>
       </ScalePressable>
@@ -442,41 +489,23 @@ export const CategoryScreen = ({ route }: any) => {
     if (activeCategory) loadProducts();
   }, [activeCategory, loadProducts]);
 
-  const handleBuyNowFromDetail = async (
-    product: ApiProductDetail,
-    selectedVariant?: any,
-    desiredQty = 1,
-  ) => {
-    const qtyToUse = Math.max(1, Number(desiredQty) || 1);
-    const targetId = Number(product.id);
-    const unitPrice = selectedVariant
-      ? parseFloat(String(selectedVariant.Price ?? '0')) || 0
-      : parseFloat(String(product.price ?? '0')) || 0;
-    const buyNowItem = {
-      id: targetId,
-      name: product.name,
-      title: product.name,
-      price: unitPrice,
-      image: product.image,
-      images: product.images,
-      category: product.category,
-      unit: product.base_unit || product.unit || '',
-      quantity: qtyToUse,
-      variantId: selectedVariant?.Id ?? null,
-      variantLabel:
-        selectedVariant?.ProductAttributeValue?.Name ||
-        selectedVariant?.ProductAttribute?.Name ||
-        null,
-      barcode: selectedVariant?.Barcode || product.barcode || '',
-    };
-    setDetailVisible(false);
-    navigation.navigate('PlaceOrder', { buyNowItem });
-  };
-
   const toggleWish = useCallback(
     async (id: number) => {
       const targetId = Number(id);
       const isWished = wishlistProductIds.has(targetId);
+      const access = await authorizeClientFlow(
+        'Wishlist',
+        isWished ? 'DELETE' : 'CREATE',
+        { requireAuth: true },
+      );
+      if (!access.allowed) {
+        Toast.show(
+          access.reason || 'Please sign in to save items to Wishlist.',
+          { duration: Toast.durations.SHORT },
+        );
+        return;
+      }
+
       setWishlistProductIds(prev => {
         const next = new Set(prev);
         if (isWished) next.delete(targetId);
@@ -484,9 +513,20 @@ export const CategoryScreen = ({ route }: any) => {
         return next;
       });
 
-      const success = await toggleWishlist(targetId, isWished);
-      if (success) {
-        Toast.show(isWished ? 'Removed from Wishlist' : 'Saved to Wishlist ♥', {
+      const finalState = await toggleWishlist(targetId, isWished);
+      const succeeded = isWished ? finalState === false : finalState === true;
+      if (succeeded) {
+        Toast.show(isWished ? 'Removed from Wishlist' : 'Saved to Wishlist', {
+          duration: Toast.durations.SHORT,
+        });
+      } else {
+        setWishlistProductIds(prev => {
+          const rollback = new Set(prev);
+          if (isWished) rollback.add(targetId);
+          else rollback.delete(targetId);
+          return rollback;
+        });
+        Toast.show('Could not update Wishlist right now.', {
           duration: Toast.durations.SHORT,
         });
       }
@@ -494,22 +534,101 @@ export const CategoryScreen = ({ route }: any) => {
     [wishlistProductIds],
   );
 
-  const handleAddToCart = async (id: number) => {
+  const handleAddToCart = async (id: number, variantObj?: any) => {
     const targetId = Number(id);
-    const productObj = products.find(p => Number(p.id) === targetId);
-    const success = await addToApiCart(targetId, 1, productObj);
+    const productObj =
+      products.find(p => Number(p.id) === targetId) ||
+      (detailProduct && Number(detailProduct.id) === targetId
+        ? detailProduct
+        : undefined);
+    if (productObj && !resolveProductStock(productObj, variantObj).canPurchase) {
+      Toast.show('This product is currently out of stock.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    const access = await authorizeClientFlow('Cart', 'CREATE', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Cart access is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    const success = await addToApiCart(targetId, 1, productObj, variantObj);
     if (success) {
-      Toast.show('Item added to Cart', { duration: Toast.durations.SHORT });
       loadCart();
+    } else {
+      const err = getLastCartError();
+      if (err?.message) {
+        Toast.show(err.message, { duration: Toast.durations.SHORT });
+      }
     }
   };
 
-  const handleQuantityIncrease = async (id: number) => {
+  const handleBuy = async (id: number) => {
     const targetId = Number(id);
     const productObj = products.find(p => Number(p.id) === targetId);
+    if (productObj && !resolveProductStock(productObj).canPurchase) {
+      Toast.show('This product is currently out of stock.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    const access = await authorizeClientFlow('Orders', 'CREATE', {
+      requireAuth: true,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Please sign in to place an order.', {
+        duration: Toast.durations.SHORT,
+      });
+      if (access.code === 'AUTH_REQUIRED') {
+        navigation.navigate('Login');
+      }
+      return;
+    }
+    const existing = cartItems.find(c => Number(c.id) === targetId);
+    if (!existing) {
+      const ok = await addToApiCart(targetId, 1, productObj);
+      if (!ok) {
+        const err = getLastCartError();
+        Toast.show(err?.message || 'Could not add item to Cart.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      await loadCart();
+    }
+    navigation.navigate('PlaceOrder');
+  };
+
+  const handleQuantityIncrease = async (id: number, variantObj?: any) => {
+    const access = await authorizeClientFlow('Cart', 'UPDATE', {
+      requireAuth: false,
+    });
+    if (!access.allowed) {
+      Toast.show(access.reason || 'Cart update is restricted.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+    const targetId = Number(id);
+    const productObj =
+      products.find(p => Number(p.id) === targetId) ||
+      (detailProduct && Number(detailProduct.id) === targetId
+        ? detailProduct
+        : undefined);
     const existing = cartItems.find(c => Number(c.id) === targetId);
     if (existing) {
-      await addToApiCart(targetId, 1, productObj);
+      const ok = await addToApiCart(targetId, 1, productObj, variantObj);
+      if (!ok) {
+        const err = getLastCartError();
+        if (err?.message) {
+          Toast.show(err.message, { duration: Toast.durations.SHORT });
+        }
+        return;
+      }
       loadCart();
     }
   };
@@ -518,8 +637,19 @@ export const CategoryScreen = ({ route }: any) => {
     const targetId = Number(id);
     const existing = cartItems.find(c => Number(c.id) === targetId);
     if (existing) {
-      if (existing.quantity <= 1) {
-        await removeFromApiCart(existing.cartItemId || targetId, targetId);
+      const access = await authorizeClientFlow(
+        'Cart',
+        existing.quantity <= 1 ? 'DELETE' : 'UPDATE',
+        { requireAuth: false },
+      );
+      if (!access.allowed) {
+        Toast.show(access.reason || 'Cart update is restricted.', {
+          duration: Toast.durations.SHORT,
+        });
+        return;
+      }
+      if (existing.quantity === 1) {
+        await removeFromApiCart(existing.cartItemId || targetId);
       } else {
         await addToApiCart(targetId, -1);
       }
@@ -529,15 +659,15 @@ export const CategoryScreen = ({ route }: any) => {
 
   const openProductDetail = async (id: number) => {
     const localProd = products.find(p => Number(p.id) === Number(id));
-    const localGallery = localProd
-      ? extractImageGallery(localProd, 'product')
-      : [];
     if (localProd) {
+      const localGallery = extractImageGallery(localProd, 'product');
+      const localVideos = extractVideoList(localProd);
       setDetailProduct({
         ...(localProd as any),
-        stock_in_hand: localProd.stock_in_hand ?? localProd.stock ?? 50,
         image: localGallery[0] || localProd.image,
         images: localGallery,
+        video: localVideos[0] ?? (localProd as any).video ?? null,
+        videos: localVideos,
       });
       setDetailLoading(false);
     } else {
@@ -548,27 +678,15 @@ export const CategoryScreen = ({ route }: any) => {
     try {
       const detail = await fetchProductDetail(id);
       if (detail) {
-        const mergedGallery = buildImageGallery(
-          [
-            detail.image,
-            ...(Array.isArray(detail.images) ? detail.images : []),
-            ...extractImageGallery(detail, 'product'),
-            ...localGallery,
-          ],
-          detail.name || localProd?.name,
-          'product',
-          detail.category || localProd?.category,
-        );
+        const mergedSource = { ...(localProd as any), ...detail };
+        const mergedGallery = extractImageGallery(mergedSource, 'product');
+        const mergedVideos = extractVideoList(mergedSource);
         setDetailProduct({
-          ...(localProd || {}),
-          ...detail,
-          stock_in_hand:
-            detail.stock_in_hand ??
-            detail.stock ??
-            localProd?.stock_in_hand ??
-            50,
-          image: mergedGallery[0] || detail.image,
+          ...mergedSource,
+          image: mergedGallery[0] || detail.image || localProd?.image,
           images: mergedGallery,
+          video: mergedVideos[0] ?? detail.video ?? (localProd as any)?.video ?? null,
+          videos: mergedVideos,
         });
       }
     } finally {
@@ -808,8 +926,8 @@ export const CategoryScreen = ({ route }: any) => {
           {loadingProducts ? (
             <View style={styles.loadingGrid}>
               {[1, 2, 3, 4].map(n => (
-                <View key={n} style={{ marginBottom: 10 }}>
-                  <ProductCardSkeleton width={cardWidth} imageHeight={112} />
+                <View key={n} style={{ width: cardWidth, marginBottom: 10 }}>
+                  <SkeletonState width="100%" height={180} radius="lg" />
                 </View>
               ))}
             </View>
@@ -835,6 +953,7 @@ export const CategoryScreen = ({ route }: any) => {
                     isWished={isWished}
                     cardWidth={cardWidth}
                     onAdd={handleAddToCart}
+                    onBuy={handleBuy}
                     onIncrease={handleQuantityIncrease}
                     onDecrease={handleQuantityDecrease}
                     onPress={openProductDetail}
@@ -904,14 +1023,13 @@ export const CategoryScreen = ({ route }: any) => {
           onClose={() => setDetailVisible(false)}
           productDetail={detailProduct}
           loading={detailLoading}
-          qty={cartItems.find(c => c.id === detailProduct.id)?.quantity || 0}
-          isWishlisted={wishlistProductIds.has(Number(detailProduct.id))}
-          related={products}
-          onSelectRelated={openProductDetail}
-          onAdd={() => handleAddToCart(detailProduct.id)}
-          onIncrease={() => handleQuantityIncrease(detailProduct.id)}
+          qty={cartItems.find(c => Number(c.id) === Number(detailProduct.id))?.quantity || 0}
+          cartItems={cartItems}
+          onAdd={(_id, variant) => handleAddToCart(detailProduct.id, variant)}
+          onIncrease={(_id, variant) =>
+            handleQuantityIncrease(detailProduct.id, variant)
+          }
           onDecrease={() => handleQuantityDecrease(detailProduct.id)}
-          onBuyNow={handleBuyNowFromDetail}
           onViewCart={() => {
             setDetailVisible(false);
             navigation.navigate('Cart');
@@ -1085,24 +1203,24 @@ const styles = StyleSheet.create({
 
 const cardStyles = StyleSheet.create({
   root: {
-    borderRadius: 20,
-    borderWidth: 1.2,
+    borderRadius: 15,
+    borderWidth: 1,
     overflow: 'hidden',
     marginBottom: 4,
     shadowColor: '#1E3A8A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
   },
   imgBox: {
     width: '100%',
-    height: 118,
+    height: 94,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
     overflow: 'hidden',
   },
   img: { width: '100%', height: '100%' },
@@ -1160,32 +1278,95 @@ const cardStyles = StyleSheet.create({
     justifyContent: 'center',
     elevation: 2,
   },
-  body: { padding: 10 },
+  body: { padding: 8 },
   name: {
     ...TYPOGRAPHY.caption,
     fontWeight: '700',
-    fontSize: 12,
-    lineHeight: 16,
-    height: 32,
+    fontSize: 11.5,
+    lineHeight: 15,
+    height: 30,
   },
   unit: {
     ...TYPOGRAPHY.caption,
-    fontSize: 10,
+    fontSize: 9.5,
     marginVertical: 2,
   },
   priceRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
+    alignItems: 'baseline',
+    gap: 5,
+    marginTop: 2,
+    marginBottom: 6,
   },
   price: {
     ...TYPOGRAPHY.bodyS,
+    fontSize: 13.5,
     fontWeight: '900',
   },
   mrp: {
     ...TYPOGRAPHY.caption,
     fontSize: 9.5,
     textDecorationLine: 'line-through',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  actionLeft: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  actionRight: {
+    flex: 1,
+    alignItems: 'flex-end',
+  },
+  addBtn: {
+    width: '100%',
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addTxt: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '900',
+  },
+  buyBtn: {
+    width: '100%',
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buyTxt: {
+    color: '#050816',
+    fontSize: 10.5,
+    fontWeight: '900',
+  },
+  stepper: {
+    width: '100%',
+    height: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 8,
+    paddingHorizontal: 3,
+  },
+  stepBtn: {
+    paddingHorizontal: 5,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  stepQty: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '900',
+    textAlign: 'center',
   },
 });

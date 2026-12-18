@@ -219,7 +219,7 @@ export const PaymentSuccessModalView: React.FC<PaymentSuccessModalProps> = ({
 
           <ShimmerButton
             title="Done"
-            variant={isDark ? 'champagne' : 'sapphire'}
+            variant="sapphire"
             onPress={onDismiss}
             accessibilityLabel="Payment Success Dismiss Button"
             style={{ width: '100%', marginTop: 18 }}
