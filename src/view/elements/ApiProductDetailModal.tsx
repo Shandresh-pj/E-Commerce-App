@@ -149,6 +149,7 @@ interface ApiProductDetailModalProps {
   onIncrease: (id: number, variant?: DetailVariant | null) => void;
   onDecrease: (id: number, variant?: DetailVariant | null) => void;
   onViewCart?: () => void;
+  onBuyNow?: (id: number, variant?: DetailVariant | null) => void;
   related?: any[];
   onSelectRelated?: (id: number) => void;
 }
@@ -169,6 +170,7 @@ const ApiProductDetailModal = ({
   onIncrease,
   onDecrease,
   onViewCart,
+  onBuyNow,
   related = [],
   onSelectRelated,
 }: ApiProductDetailModalProps) => {
@@ -1588,19 +1590,54 @@ const ApiProductDetailModal = ({
 
                 {stock > 0 ? (
                   activeQty === 0 ? (
-                    <TouchableOpacity
-                      style={[
-                        s.mainAddBtn,
-                        { backgroundColor: tokens.brand.primary },
-                      ]}
-                      onPress={() => onAdd(productDetail.id, selectedVariant)}
-                      activeOpacity={0.88}
-                      accessibilityRole="button"
-                      accessibilityLabel="Add to Cart"
-                    >
-                      <SvkIcon name="bag" size={18} color="#FFFFFF" />
-                      <Text style={s.mainAddBtnText}>Add to Cart</Text>
-                    </TouchableOpacity>
+                    <View style={s.dualActionRow}>
+                      <TouchableOpacity
+                        style={[
+                          s.mainAddBtn,
+                          {
+                            flex: 1,
+                            backgroundColor: tokens.brand.primary,
+                            paddingHorizontal: 14,
+                          },
+                        ]}
+                        onPress={() => onAdd(productDetail.id, selectedVariant)}
+                        activeOpacity={0.88}
+                        accessibilityRole="button"
+                        accessibilityLabel="Add to Cart"
+                      >
+                        <SvkIcon name="bag" size={16} color="#FFFFFF" />
+                        <Text style={[s.mainAddBtnText, { fontSize: 13.5 }]}>
+                          Add to Cart
+                        </Text>
+                      </TouchableOpacity>
+                      {onBuyNow && (
+                        <TouchableOpacity
+                          style={[
+                            s.mainAddBtn,
+                            {
+                              flex: 1,
+                              backgroundColor: '#F5C451',
+                              paddingHorizontal: 14,
+                            },
+                          ]}
+                          onPress={() => {
+                            onBuyNow(productDetail.id, selectedVariant);
+                          }}
+                          activeOpacity={0.88}
+                          accessibilityRole="button"
+                          accessibilityLabel="Buy Now"
+                        >
+                          <Text
+                            style={[
+                              s.mainAddBtnText,
+                              { fontSize: 13.5, color: '#0B1220' },
+                            ]}
+                          >
+                            Buy Now
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   ) : (
                     <View style={s.stepperActionRow}>
                       {/* Quantity Stepper */}
@@ -2272,6 +2309,12 @@ const s = StyleSheet.create({
   stepperActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  dualActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
   },
   stepperBox: {
     flexDirection: 'row',

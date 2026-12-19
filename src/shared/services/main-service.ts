@@ -417,7 +417,32 @@ export const emitProfileUpdate = (profile: any) => {
 
 export const extractRawImageList = (item: any): string[] => {
   if (!item || typeof item !== 'object') return [];
-  const rawSources: unknown[] = [
+const isPrimaryMediaFlag = (entry: any): boolean => {
+  if (!entry || typeof entry !== 'object') return false;
+  return Boolean(
+    entry.IsPrimary === true ||
+      entry.isPrimary === true ||
+      entry.is_primary === true ||
+      entry.primary === true ||
+      entry.IsPrimary === 1 ||
+      entry.is_primary === 1,
+  );
+};
+
+const prioritizePrimaryEntries = (source: unknown): unknown => {
+  if (!Array.isArray(source)) return source;
+  const primary = source.filter(isPrimaryMediaFlag);
+  if (primary.length === 0) return source;
+  const rest = source.filter(e => !isPrimaryMediaFlag(e));
+  return [...primary, ...rest];
+};
+
+const rawSources: unknown[] = [
+    item.primary_image,
+    item.primaryImage,
+    item.PrimaryImage,
+    item.main_image,
+    item.mainImage,
     item.image,
     item.imageUrl,
     item.image_url,
@@ -438,15 +463,19 @@ export const extractRawImageList = (item: any): string[] => {
     item.banner,
     item.cover,
     item.ProductImage,
-    item.images,
-    item.ProductImages,
-    item.productImages,
-    item.imageGallery,
-    item.multi_images,
-    item.gallery,
-    item.media,
-    item.product_images,
-    item.photos,
+    prioritizePrimaryEntries(item.images),
+    prioritizePrimaryEntries(item.ProductImages),
+    prioritizePrimaryEntries(item.productImages),
+    prioritizePrimaryEntries(item.imageGallery),
+    prioritizePrimaryEntries(item.gallery_images),
+    prioritizePrimaryEntries(item.galleryImages),
+    prioritizePrimaryEntries(item.additional_images),
+    prioritizePrimaryEntries(item.additionalImages),
+    prioritizePrimaryEntries(item.multi_images),
+    prioritizePrimaryEntries(item.gallery),
+    prioritizePrimaryEntries(item.media),
+    prioritizePrimaryEntries(item.product_images),
+    prioritizePrimaryEntries(item.photos),
   ];
   const variantList = Array.isArray(item.variants)
     ? item.variants

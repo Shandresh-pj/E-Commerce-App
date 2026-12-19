@@ -1749,6 +1749,14 @@ export const HomeScreen = ({ navigation }: any) => {
             setModalVisible(false);
             navigation.navigate('Cart');
           }}
+          onBuyNow={(_id, variant) => {
+            setModalVisible(false);
+            handleBuyNow(
+              variant
+                ? { ...selectedProduct, selectedVariant: variant }
+                : selectedProduct,
+            );
+          }}
         />
       )}
 

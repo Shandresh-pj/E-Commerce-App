@@ -83,7 +83,7 @@ const buildStageTelemetry = (order: TrackedOrder) => {
     {
       key: 'confirmed',
       stage: 'Order Confirmed',
-      subtitle: `Paid / Verified · ${order.items.length || 1} items`,
+      subtitle: `${order.payment?.label || 'Payment'} · ${order.payment?.status || 'Verified'} · ${order.items.length || 0} ${order.items.length === 1 ? 'item' : 'items'}`,
       time: formatClockTime(created),
       done: idx >= 0,
       current: idx === 0,
@@ -379,19 +379,19 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
               <FadeInSlideView delay={25}>
                 <CheckoutDeliveryMap
                   addressLine={
+                    order.address?.fullAddress ||
                     route?.params?.addressLine ||
                     (order as any)?.addressLine ||
-                    order?.delivery?.instruction ||
-                    'Delivery Destination'
+                    'Delivery Address'
                   }
-                  addressLabel="Drop Point"
+                  addressLabel={order.address?.label || 'Drop Point'}
                   addressLat={routeEta.drop.lat}
                   addressLng={routeEta.drop.lng}
                   pickupLat={routeEta.pickup.lat}
                   pickupLng={routeEta.pickup.lng}
                   pickupLabel={routeEta.pickup.label}
                   showRoute={true}
-                  height={isSmallPhone ? 168 : 190}
+                  height={isSmallPhone ? 190 : 215}
                 />
               </FadeInSlideView>
               <FadeInSlideView delay={40}>
@@ -767,24 +767,43 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
               </FadeInSlideView>
             </View>
 
-            {/* RIGHT PANE: Progress Timeline + Address + Items Summary + Actions */}
+            {/* RIGHT PANE: Upgraded Animated Delivery Progress + Dynamic Customer & Payment Details */}
             <View style={[isWideSplit && styles.splitRight]}>
               <FadeInSlideView delay={160}>
                 <Surface
                   variant="card"
-                  radius="lg"
+                  radius="xl"
                   bordered
-                  style={styles.timelineCard}
+                  style={[
+                    styles.timelineCard,
+                    {
+                      borderColor: isDark
+                        ? 'rgba(245, 196, 81, 0.28)'
+                        : 'rgba(37, 99, 235, 0.16)',
+                    },
+                  ]}
                 >
                   <View style={styles.timelineTopRow}>
-                    <Text
-                      style={[
-                        styles.timelineHeader,
-                        { color: tokens.content.primary, marginBottom: 0 },
-                      ]}
-                    >
-                      Delivery Progress
-                    </Text>
+                    <View>
+                      <Text
+                        style={[
+                          styles.timelineHeader,
+                          { color: tokens.content.primary, marginBottom: 2 },
+                        ]}
+                      >
+                        Delivery Progress
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: fs(11),
+                          fontWeight: '700',
+                          color: tokens.content.tertiary,
+                        }}
+                      >
+                        {Math.round(routeProgress * 100)}% Complete · Step{' '}
+                        {stageIndex + 1} of 4
+                      </Text>
+                    </View>
                     {stageIndex < 3 ? (
                       <TouchableOpacity
                         onPress={handleAdvanceMilestone}
@@ -807,10 +826,54 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                           Next Stage →
                         </Text>
                       </TouchableOpacity>
-                    ) : null}
+                    ) : (
+                      <View
+                        style={[
+                          styles.simMilestoneBtn,
+                          {
+                            backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                            borderColor: 'rgba(16, 185, 129, 0.35)',
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.simMilestoneText,
+                            { color: '#10B981' },
+                          ]}
+                        >
+                          ✓ Completed
+                        </Text>
+                      </View>
+                    )}
                   </View>
 
-                  <View style={{ marginTop: SPACING.md }}>
+                  {/* Gradient Progress Track */}
+                  <View
+                    style={{
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: isDark
+                        ? 'rgba(255,255,255,0.08)'
+                        : '#E2E8F0',
+                      overflow: 'hidden',
+                      marginTop: 12,
+                      marginBottom: 14,
+                    }}
+                  >
+                    <LinearGradient
+                      colors={['#2563EB', '#F5C451', '#10B981']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={{
+                        height: '100%',
+                        width: `${Math.round(routeProgress * 100)}%`,
+                        borderRadius: 3,
+                      }}
+                    />
+                  </View>
+
+                  <View>
                     {stages.map((step, idx) => (
                       <View key={step.key} style={styles.timelineRow}>
                         <View style={styles.timelineIconColumn}>
@@ -818,25 +881,32 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                             style={[
                               styles.timelineDot,
                               {
+                                width: step.current ? 30 : 26,
+                                height: step.current ? 30 : 26,
+                                borderRadius: step.current ? 15 : 13,
                                 backgroundColor: step.current
                                   ? tokens.brand.gold
                                   : step.done
                                   ? tokens.semantic.success
-                                  : tokens.border.default,
+                                  : isDark
+                                  ? 'rgba(255,255,255,0.08)'
+                                  : '#E2E8F0',
                               },
                             ]}
                           >
-                            <SvkIcon
-                              name={step.done ? 'checkCircle' : 'clock'}
-                              size={14}
-                              color={
-                                step.current
-                                  ? '#0B1220'
-                                  : step.done
-                                  ? '#FFFFFF'
-                                  : tokens.content.tertiary
-                              }
-                            />
+                            {step.current ? (
+                              <PulseAuraDot color="#0B1220" size={8} />
+                            ) : (
+                              <SvkIcon
+                                name={step.done ? 'checkCircle' : 'clock'}
+                                size={13}
+                                color={
+                                  step.done
+                                    ? '#FFFFFF'
+                                    : tokens.content.tertiary
+                                }
+                              />
+                            )}
                           </View>
                           {idx < stages.length - 1 && (
                             <View
@@ -846,14 +916,31 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                                   backgroundColor:
                                     idx < stageIndex
                                       ? tokens.semantic.success
-                                      : tokens.border.default,
+                                      : isDark
+                                      ? 'rgba(255,255,255,0.12)'
+                                      : '#CBD5E1',
                                 },
                               ]}
                             />
                           )}
                         </View>
 
-                        <View style={styles.timelineTextColumn}>
+                        <View
+                          style={[
+                            styles.timelineTextColumn,
+                            step.current && {
+                              backgroundColor: isDark
+                                ? 'rgba(245, 196, 81, 0.1)'
+                                : 'rgba(245, 196, 81, 0.12)',
+                              borderWidth: 1,
+                              borderColor: 'rgba(245, 196, 81, 0.32)',
+                              borderRadius: 12,
+                              paddingHorizontal: 10,
+                              paddingVertical: 8,
+                              marginBottom: 10,
+                            },
+                          ]}
+                        >
                           <View style={styles.stageHeadLine}>
                             <Text
                               style={[
@@ -866,7 +953,12 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                             <Text
                               style={[
                                 styles.stageTime,
-                                { color: tokens.content.tertiary },
+                                {
+                                  color: step.current
+                                    ? tokens.content.gold
+                                    : tokens.content.tertiary,
+                                  fontWeight: step.current ? '800' : '600',
+                                },
                               ]}
                             >
                               {step.time}
@@ -887,14 +979,68 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                 </Surface>
               </FadeInSlideView>
 
-              {/* Destination & Order Payment Summary */}
+              {/* Dynamic Customer, Address & Payment Summary */}
               <FadeInSlideView delay={200}>
                 <Surface
                   variant="card"
-                  radius="lg"
+                  radius="xl"
                   bordered
                   style={styles.detailsCard}
                 >
+                  {/* Customer Details (API Dynamic) */}
+                  {(order.customer?.name ||
+                    order.customer?.phone ||
+                    order.customer?.email) && (
+                    <>
+                      <View style={styles.detailRowBlock}>
+                        <SvkIcon
+                          name="user"
+                          size={16}
+                          color={tokens.brand.primary}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.detailLbl,
+                              { color: tokens.content.tertiary },
+                            ]}
+                          >
+                            Customer Details
+                          </Text>
+                          <Text
+                            style={[
+                              styles.detailVal,
+                              { color: tokens.content.primary },
+                            ]}
+                          >
+                            {order.customer?.name || 'Customer'}
+                          </Text>
+                          {(order.customer?.phone || order.customer?.email) && (
+                            <Text
+                              style={{
+                                fontSize: fs(11.5),
+                                color: tokens.content.secondary,
+                                fontWeight: '600',
+                                marginTop: 1,
+                              }}
+                              numberOfLines={1}
+                            >
+                              {[order.customer?.phone, order.customer?.email]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                      <View
+                        style={[
+                          styles.detailDivider,
+                          { backgroundColor: tokens.border.subtle },
+                        ]}
+                      />
+                    </>
+                  )}
+
                   <View style={styles.detailRowBlock}>
                     <SvkIcon
                       name="mapPin"
@@ -916,7 +1062,7 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                           { color: tokens.content.primary },
                         ]}
                       >
-                        {order.address?.fullAddress || 'Current Delivery Area'}
+                        {order.address?.fullAddress || 'Delivery Address'}
                       </Text>
                     </View>
                   </View>
@@ -928,11 +1074,12 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                     ]}
                   />
 
+                  {/* Dynamic Payment Details & Order Items */}
                   <View style={styles.detailRowBlock}>
                     <SvkIcon
-                      name="bag"
+                      name="shieldCheck"
                       size={16}
-                      color={tokens.brand.primary}
+                      color="#10B981"
                     />
                     <View style={{ flex: 1 }}>
                       <Text
@@ -941,20 +1088,31 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                           { color: tokens.content.tertiary },
                         ]}
                       >
-                        Order Summary · {order.payment?.label}
+                        Payment · {order.payment?.label} ({order.payment?.status})
                       </Text>
                       <Text
                         style={[
                           styles.detailVal,
                           { color: tokens.content.primary },
                         ]}
+                        numberOfLines={1}
                       >
-                        {order.items.length > 0
-                          ? order.items
-                              .map(it => `${it.quantity}× ${it.name}`)
-                              .join(', ')
-                          : 'Express Concierge Items'}
+                        Txn: {order.payment?.transactionId || order.invoice_no}
                       </Text>
+                      {order.items.length > 0 && (
+                        <Text
+                          style={{
+                            fontSize: fs(11.5),
+                            color: tokens.content.secondary,
+                            fontWeight: '600',
+                            marginTop: 4,
+                          }}
+                        >
+                          {order.items
+                            .map(it => `${it.quantity}× ${it.name}`)
+                            .join(', ')}
+                        </Text>
+                      )}
                     </View>
                     <Text
                       style={[

@@ -147,6 +147,12 @@ export interface TrackedOrder {
     sublabel: string;
     transactionId: string;
     status: 'Paid' | 'Pay on Delivery';
+    razorpayOrderId?: string;
+  };
+  customer?: {
+    name?: string;
+    phone?: string;
+    email?: string;
   };
   rider: {
     name: string;
@@ -408,12 +414,12 @@ export const getTrackedOrder = async (
 
   if (localOrders.length > 0) return localOrders[0];
 
-  // Attempt remote lookup if authenticated
+  // Attempt remote lookup if authenticated (fetches full order + live payment details)
   try {
     const res = await getData('/orders');
     const data = res?.data?.data ?? res?.data ?? [];
     if (Array.isArray(data) && data.length > 0) {
-      const apiOrder = targetNum
+      let apiOrder = targetNum
         ? data.find(
             (o: any) =>
               String(o.invoice_no || o.OrderNumber || o.id || o.Id) ===
@@ -421,59 +427,205 @@ export const getTrackedOrder = async (
           ) || data[0]
         : data[0];
       if (apiOrder) {
+        const remoteId = apiOrder.id ?? apiOrder.Id;
+        if (remoteId != null) {
+          const [detailRes, payRes] = await Promise.all([
+            getData(`/orders/${encodeURIComponent(String(remoteId))}`).catch(() => null),
+            getData(`/payments?order_id=${encodeURIComponent(String(remoteId))}`).catch(() => null),
+          ]);
+          const detailed = detailRes?.data?.data ?? detailRes?.data ?? null;
+          if (detailed && typeof detailed === 'object' && !Array.isArray(detailed)) {
+            apiOrder = { ...apiOrder, ...detailed };
+          }
+          const payList = payRes?.data?.data ?? payRes?.data ?? [];
+          if (Array.isArray(payList) && payList.length > 0) {
+            apiOrder = { ...apiOrder, __livePayment: payList[0] };
+          }
+        }
+
         const storedAddr = await getAsyncData('selected_delivery_address');
-        const numTotal = parseFloat(String(apiOrder.total_amount ?? apiOrder.Total ?? 0)) || 0;
+        const storedUserRaw = await getAsyncData('user');
+        const sessionUser = storedUserRaw?.user || storedUserRaw || {};
+        const livePay = apiOrder.__livePayment || apiOrder.Payments?.[0] || apiOrder.payment || null;
+
+        const rawItems: any[] =
+          apiOrder.items ?? apiOrder.OrderItems ?? apiOrder.orderItems ?? [];
+        const mappedItems: TrackedOrderItem[] = Array.isArray(rawItems)
+          ? rawItems.map((oi: any, idx: number) => ({
+              id: oi.product_id ?? oi.ProductId ?? oi.id ?? idx,
+              name:
+                oi.product?.name ||
+                oi.ProductTranslations?.[0]?.Name ||
+                oi.Products?.ProductTranslation?.Name ||
+                oi.ProductName ||
+                oi.name ||
+                `Item #${oi.product_id ?? oi.id ?? idx + 1}`,
+              price: parseFloat(String(oi.price ?? oi.UnitPrice ?? oi.Price ?? 0)) || 0,
+              quantity: Number(oi.quantity ?? oi.Quantity ?? oi.Qty ?? 1) || 1,
+              image:
+                oi.product?.image ||
+                oi.ProductImage?.ImageName ||
+                oi.Products?.ProductImages?.[0]?.ImagePath ||
+                oi.image ||
+                undefined,
+            }))
+          : [];
+
+        const itemsSubtotal = mappedItems.reduce(
+          (sum, it) => sum + it.price * it.quantity,
+          0,
+        );
+        const numTotal =
+          parseFloat(
+            String(
+              apiOrder.total ??
+                apiOrder.total_amount ??
+                apiOrder.Total ??
+                apiOrder.TotalAmount ??
+                apiOrder.grand_total ??
+                livePay?.amount ??
+                itemsSubtotal ??
+                0,
+            ),
+          ) || itemsSubtotal;
+
+        const rawPayMethod = String(
+          livePay?.method ||
+            livePay?.payment_method ||
+            apiOrder.payment_method ||
+            apiOrder.PaymentMethod ||
+            '',
+        ).toUpperCase();
+        const isCod =
+          rawPayMethod.includes('CASH') || rawPayMethod.includes('COD');
+        const isRazorpay = rawPayMethod.includes('RAZORPAY');
+        const isCard = rawPayMethod.includes('CARD');
+        const isWallet = rawPayMethod.includes('WALLET');
+        const resolvedMethodType: 'card' | 'upi' | 'wallet' | 'cod' = isCod
+          ? 'cod'
+          : isCard
+          ? 'card'
+          : isWallet
+          ? 'wallet'
+          : 'upi';
+        const resolvedPayLabel = isRazorpay
+          ? 'Razorpay Checkout'
+          : isCod
+          ? 'Cash on Delivery'
+          : isCard
+          ? 'Credit / Debit Card'
+          : isWallet
+          ? 'SVK Wallet'
+          : rawPayMethod
+          ? rawPayMethod
+          : 'Online Payment';
+        const rawPayStatus = String(
+          livePay?.status || apiOrder.payment_status || '',
+        ).toUpperCase();
+        const isPaid =
+          rawPayStatus === 'SUCCESS' ||
+          rawPayStatus === 'PAID' ||
+          rawPayStatus === 'VERIFIED' ||
+          rawPayStatus === 'CAPTURED';
+
+        const custName =
+          apiOrder.receiver_name ||
+          apiOrder.user?.name ||
+          apiOrder.Users?.name ||
+          sessionUser?.name ||
+          'Customer';
+        const custPhone =
+          apiOrder.receiver_phone ||
+          apiOrder.user?.mobilenumber ||
+          apiOrder.Users?.mobilenumber ||
+          sessionUser?.mobilenumber ||
+          sessionUser?.phone ||
+          '';
+        const custEmail =
+          apiOrder.receiver_email ||
+          apiOrder.user?.email ||
+          apiOrder.Users?.email ||
+          sessionUser?.email ||
+          '';
+
+        const addrLine =
+          apiOrder.delivery_address ||
+          apiOrder.Address?.line1 ||
+          storedAddr?.fullAddress ||
+          storedAddr?.line1 ||
+          'Delivery Address';
+        const addrCity = apiOrder.Address?.city || storedAddr?.city || '';
+        const addrPin = apiOrder.pincode || apiOrder.Address?.pincode || storedAddr?.pincode || '';
+
+        const statusUpper = String(apiOrder.status || '').toUpperCase();
+        const derivedStage =
+          Number(apiOrder.StatusId) === 28 || statusUpper === 'DELIVERED'
+            ? 3
+            : statusUpper === 'OUT_FOR_DELIVERY'
+            ? 2
+            : statusUpper === 'PACKED' || statusUpper === 'PROCESSING'
+            ? 1
+            : 0;
+
         return {
-          id: String(apiOrder.id ?? apiOrder.Id ?? Date.now()),
+          id: String(remoteId ?? Date.now()),
           orderNumber: String(
-            apiOrder.invoice_no || apiOrder.OrderNumber || `SVK-${apiOrder.id}`,
+            apiOrder.invoice_no || apiOrder.OrderNumber || `SVK-${remoteId}`,
           ),
           invoice_no: String(
-            apiOrder.invoice_no || apiOrder.OrderNumber || `SVK-${apiOrder.id}`,
+            apiOrder.invoice_no || apiOrder.OrderNumber || `SVK-${remoteId}`,
           ),
           createdAt: apiOrder.created_at || apiOrder.createdAt || new Date().toISOString(),
           status: apiOrder.status || 'Processing',
           StatusId: Number(apiOrder.StatusId ?? 27),
-          stageIndex: Number(apiOrder.StatusId) === 28 ? 3 : 2,
-          items: [],
-          subtotal: numTotal,
-          discountAmount: 0,
-          deliveryFee: 0,
+          stageIndex: derivedStage,
+          items: mappedItems,
+          subtotal: itemsSubtotal > 0 ? itemsSubtotal : numTotal,
+          discountAmount: parseFloat(String(apiOrder.discount ?? apiOrder.DiscAmount ?? 0)) || 0,
+          deliveryFee: parseFloat(String(apiOrder.delivery_fee ?? 0)) || 0,
           totalAmount: numTotal,
+          customer: {
+            name: String(custName),
+            phone: String(custPhone),
+            email: String(custEmail),
+          },
           address: {
             label: storedAddr?.label || 'Delivery Address',
-            line1:
-              apiOrder.delivery_address ||
-              storedAddr?.line1 ||
-              'Current Delivery Area',
-            city: storedAddr?.city || '',
-            fullAddress:
-              apiOrder.delivery_address ||
-              storedAddr?.fullAddress ||
-              'Current Delivery Area',
+            line1: addrLine,
+            city: addrCity,
+            pincode: addrPin,
+            fullAddress: [addrLine, addrPin].filter(Boolean).join(', '),
             isCurrentLocation: Boolean(storedAddr?.isCurrentLocation),
           },
           delivery: {
             slotId: 'priority_25_35',
-            title: 'Priority Flash (25–35 mins)',
-            minMinutes: 25,
+            title: 'Priority Express (10–35 mins)',
+            minMinutes: 10,
             maxMinutes: 35,
             etaTargetIso: new Date(Date.now() + 25 * 60000).toISOString(),
           },
           payment: {
-            methodType: 'upi',
-            label: 'Verified Digital Payment',
-            sublabel: 'Instant Checkout',
-            transactionId: `SVK${apiOrder.id ?? Date.now()}`,
-            status: 'Paid',
+            methodType: resolvedMethodType,
+            label: resolvedPayLabel,
+            sublabel: livePay?.gateway || rawPayStatus || (isCod ? 'Pay at Doorstep' : 'Verified'),
+            transactionId: String(
+              livePay?.transaction_id ||
+                livePay?.razorpay_payment_id ||
+                apiOrder.transaction_id ||
+                apiOrder.invoice_no ||
+                `ORD-${remoteId}`,
+            ),
+            status: isCod && !isPaid ? 'Pay on Delivery' : 'Paid',
+            razorpayOrderId: livePay?.razorpay_order_id || undefined,
           },
           rider: {
-            name: 'Arjun Karthik',
-            phone: '+91 98400 72190',
-            rating: '4.9',
-            deliveries: 640,
-            vehicle: 'SVK EV Express · TN-09-EV-4821',
+            name: apiOrder.rider?.name || 'Arjun Karthik',
+            phone: apiOrder.rider?.phone || '+91 98400 72190',
+            rating: String(apiOrder.rider?.rating || '4.9'),
+            deliveries: Number(apiOrder.rider?.deliveries || 640),
+            vehicle: apiOrder.rider?.vehicle || 'SVK EV Express · TN-09-EV-4821',
             avatarUrl:
+              apiOrder.rider?.avatarUrl ||
               'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=240&auto=format&fit=crop&q=70',
           },
         };

@@ -8,8 +8,10 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import LinearGradient from 'react-native-linear-gradient';
 import {
   emitCartUpdate,
+  extractRawImage,
   fetchPayments,
   getData,
   refundPaymentById,
@@ -23,6 +25,7 @@ import {
 } from '../../../shared/utils/imageHelper';
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
 import { useTheme } from '../../../shared/context/ThemeContext';
+import { BRAND_COLORS } from '../../../design-system/tokens/colors';
 import { useResponsive } from '../../../hooks/useResponsive';
 import { MovingBackground } from '../../elements/MovingBackground';
 import AppHeader from '../../elements/AppHeader';
@@ -297,19 +300,20 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Status Banner */}
+        {/* Minimal Sapphire Status Banner */}
         <FadeInSlideView delay={50}>
-          <View
-            style={[
-              s.banner,
-              {
-                backgroundColor: isDark ? '#0D172D' : '#0B1220',
-                borderColor: tokens.surface.glassBorder,
-              },
+          <LinearGradient
+            colors={[
+              BRAND_COLORS.navyLight,
+              BRAND_COLORS.navyElevated,
+              BRAND_COLORS.primaryDeep,
             ]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={s.banner}
           >
             <View style={[s.bannerTile, { backgroundColor: cfg.tile }]}>
-              <SvkIcon name={cfg.icon} size={24} color="#050816" />
+              <SvkIcon name={cfg.icon} size={22} color="#050816" />
             </View>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -317,11 +321,13 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
                 <Text style={s.bannerTitle}>{cfg.label}</Text>
               </View>
               <Text style={s.bannerSub}>
-                {itemCount} item{itemCount > 1 ? 's' : ''} · paid via{' '}
-                {paymentMethod}
+                {itemCount} item{itemCount === 1 ? '' : 's'} · {paymentMethod}
               </Text>
             </View>
-          </View>
+            <Text style={[s.bannerAmount]}>
+              {formatCurrency(grandTotal)}
+            </Text>
+          </LinearGradient>
         </FadeInSlideView>
 
         {/* Items */}
@@ -340,18 +346,16 @@ const ViewOrderScreen = ({ navigation, route }: any) => {
           >
             {items.map((oi: any, i: number) => {
               const name = itemName(oi);
-              const img =
-                oi.product?.image ||
+              const rawProd = oi?.product ?? oi?.Product ?? oi?.Products ?? null;
+              const rawImg =
+                (rawProd ? extractRawImage(rawProd) : '') ||
+                extractRawImage(oi) ||
                 oi.ProductImage?.ImageName ||
-                oi.Products?.ProductImages?.[0]?.ImagePath
-                  ? buildImageUrl(
-                      oi.product?.image ||
-                        oi.ProductImage?.ImageName ||
-                        oi.Products?.ProductImages?.[0]?.ImagePath,
-                      name,
-                      'product',
-                    )
-                  : '';
+                oi.Products?.ProductImages?.[0]?.ImagePath ||
+                '';
+              const img = rawImg
+                ? buildImageUrl(rawImg, name, 'product')
+                : getFallbackImage(name, 'product');
               return (
                 <View
                   key={oi.id ?? oi.Id ?? i}
@@ -774,6 +778,12 @@ const s = StyleSheet.create({
   },
   bannerTitle: { fontSize: 18, fontWeight: '800', color: '#FFFFFF' },
   bannerSub: { fontSize: 12.5, color: '#B4C0D3', marginTop: 3 },
+  bannerAmount: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#F5C451',
+    marginLeft: 8,
+  },
   sectionLabel: {
     fontSize: 11.5,
     fontWeight: '800',
