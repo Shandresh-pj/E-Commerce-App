@@ -103,6 +103,7 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
     'razorpay' | 'upi' | 'cash'
   >('razorpay');
   const [isPlacing, setIsPlacing] = useState(false);
+  const placingRef = React.useRef(false);
   const [upiLaunching, setUpiLaunching] = useState(false);
   const [upiFallbackVisible, setUpiFallbackVisible] = useState(false);
   const [localSuccessVisible, setLocalSuccessVisible] = useState(false);
@@ -358,11 +359,18 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
       );
       return;
     }
+    if (placingRef.current) {
+      return;
+    }
     if (cartItems.length === 0) {
       Alert.alert('Empty Cart', 'Add items to your cart before placing an order.');
       return;
     }
 
+    const idempotencyKey = `svk_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 10)}`;
+    placingRef.current = true;
     setIsPlacing(true);
     try {
       const userObj = (await getAsyncData('user')) || {};
@@ -400,6 +408,7 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
         receiver_type: activeAddress?.receiverType || 'myself',
         delivery_address: addressLine,
         pincode: activeAddress?.pincode || '',
+        idempotency_key: idempotencyKey,
       });
 
       let orderRes = await createOrderApi(
@@ -429,6 +438,7 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
             currency: 'INR',
           });
           if (rzpOrder.success && rzpOrder.razorpay_order_id) {
+            placingRef.current = false;
             setIsPlacing(false);
             setRzpSession({
               visible: true,
@@ -438,13 +448,14 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
               amount: Number(rzpOrder.amount ?? finalTotal),
               currency: rzpOrder.currency || 'INR',
               simulated: Boolean(rzpOrder.simulated),
-              customerName: activeAddress?.name || sessionUser?.name || 'Customer',
-              customerEmail: sessionUser?.email || 'customer@svkmart.com',
-              customerPhone: activeAddress?.phone || sessionUser?.mobilenumber || '9999999999',
+              customerName: activeAddress?.name || sessionUser?.name || '',
+              customerEmail: sessionUser?.email || '',
+              customerPhone: activeAddress?.phone || sessionUser?.mobilenumber || '',
             });
             return;
           }
 
+          placingRef.current = false;
           setIsPlacing(false);
           const invoiceLabel = orderRes.order?.invoice_no || `#${createdOrderId}`;
           Alert.alert(
@@ -548,6 +559,7 @@ export default function PlaceOrderScreen({ navigation, route }: any) {
         'Something went wrong while placing your order.',
       );
     } finally {
+      placingRef.current = false;
       setIsPlacing(false);
     }
   };

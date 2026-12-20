@@ -30,7 +30,7 @@ export const ELEVATION = {
     elevation: 10,
   } as ViewStyle,
   floating: {
-    shadowColor: '#2563EB',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.22,
     shadowRadius: 28,

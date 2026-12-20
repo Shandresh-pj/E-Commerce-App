@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -19,6 +20,9 @@ import {
   PulseAuraDot,
   ScalePressable,
 } from '../../../design-system/components/AnimatedPrimitives';
+import { SvkLoader } from '../../../design-system/components/SvkLoader';
+import { ErrorState } from '../../../design-system/components/ErrorState';
+import { getData, patchData } from '../../../shared/services/main-service';
 
 type Notif = {
   id: string;
@@ -31,68 +35,116 @@ type Notif = {
   action?: string;
 };
 
-const DATA: Notif[] = [
-  {
-    id: '1',
-    icon: 'truck',
-    title: 'Order on the way',
-    body: 'Aman is arriving in 8 minutes with your curated parcel.',
-    time: '2m',
-    group: 'Today',
-    unread: true,
-    action: 'MyOrders',
-  },
-  {
-    id: '2',
-    icon: 'checkCircle',
-    title: 'Order confirmed',
-    body: 'Your order #SVK348086 has been carefully packed.',
-    time: '12m',
-    group: 'Today',
-    unread: true,
-    action: 'MyOrders',
-  },
-  {
-    id: '3',
-    icon: 'tag',
-    title: 'New privilege unlocked',
-    body: 'Use VIP100 for ₹100 off on orders above ₹599.',
-    time: '3h',
-    group: 'Today',
-    action: 'Coupons',
-  },
-  {
-    id: '4',
-    icon: 'sparkles',
-    title: 'Complimentary delivery week',
-    body: 'Enjoy free express delivery on all orders till Sunday.',
-    time: '1d',
-    group: 'Earlier',
-  },
-  {
-    id: '5',
-    icon: 'gift',
-    title: 'Delivered on time',
-    body: 'Your last parcel arrived safely. Rate your experience now.',
-    time: '2d',
-    group: 'Earlier',
-    action: 'MyOrders',
-  },
-];
+const resolveNotifIcon = (type?: string): SvkIconName => {
+  const t = String(type || '').toLowerCase();
+  if (t.includes('order') || t.includes('deliver') || t.includes('ship')) {
+    return 'truck';
+  }
+  if (t.includes('coupon') || t.includes('offer') || t.includes('promo')) {
+    return 'tag';
+  }
+  if (t.includes('payment') || t.includes('confirm')) {
+    return 'checkCircle';
+  }
+  return 'bell';
+};
+
+const normalizeNotification = (raw: any): Notif => {
+  const createdRaw = raw?.created_at ?? raw?.createdAt ?? raw?.date ?? null;
+  const createdDate = createdRaw ? new Date(createdRaw) : null;
+  const isToday =
+    createdDate && !Number.isNaN(createdDate.getTime())
+      ? createdDate.toDateString() === new Date().toDateString()
+      : false;
+  const timeLabel =
+    createdDate && !Number.isNaN(createdDate.getTime())
+      ? isToday
+        ? createdDate.toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+          })
+        : createdDate.toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+          })
+      : '';
+  return {
+    id: String(raw?.id ?? raw?._id ?? ''),
+    icon: resolveNotifIcon(raw?.type ?? raw?.category),
+    title: String(raw?.title ?? raw?.subject ?? 'Notification'),
+    body: String(raw?.body ?? raw?.message ?? raw?.description ?? ''),
+    time: timeLabel,
+    group: isToday ? 'Today' : 'Earlier',
+    unread: raw?.is_read === false || raw?.unread === true || raw?.read === false,
+    action: raw?.action_route ?? raw?.route ?? undefined,
+  };
+};
 
 const NotificationsScreen = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const { isDark, tokens } = useTheme();
   const { maxContentWidth, contentPadding } = useResponsive();
-  const [items, setItems] = useState<Notif[]>(DATA);
+  const [items, setItems] = useState<Notif[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const markAllRead = () =>
+  const loadNotifications = useCallback(async (isPull = false) => {
+    if (isPull) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await getData('/notifications');
+      if (!res) {
+        setItems([]);
+        setError('Unable to load notifications. Please check your connection.');
+        return;
+      }
+      if (res.status === 404) {
+        setItems([]);
+        return;
+      }
+      if (res.status >= 200 && res.status < 300) {
+        const raw =
+          res.data?.data ?? res.data?.notifications ?? res.data ?? [];
+        const list = Array.isArray(raw) ? raw.map(normalizeNotification) : [];
+        setItems(list);
+      } else if (res.status === 401 || res.status === 403) {
+        setItems([]);
+        setError('Please sign in to view your notifications.');
+      } else {
+        setItems([]);
+        setError(res.data?.message || 'Could not load notifications.');
+      }
+    } catch {
+      setItems([]);
+      setError('Unable to load notifications right now.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadNotifications(false);
+  }, [loadNotifications]);
+
+  const markAllRead = () => {
     setItems(prev => prev.map(n => ({ ...n, unread: false })));
+    patchData('/notifications/read-all', {}).catch(() => {});
+  };
+
   const open = (n: Notif) => {
     setItems(prev =>
       prev.map(x => (x.id === n.id ? { ...x, unread: false } : x)),
     );
+    if (n.id) {
+      patchData(`/notifications/${encodeURIComponent(n.id)}/read`, {}).catch(
+        () => {},
+      );
+    }
     if (n.action) navigation.navigate(n.action);
   };
 
@@ -120,7 +172,15 @@ const NotificationsScreen = () => {
         }
       />
 
-      {items.length === 0 ? (
+      {loading && items.length === 0 ? (
+        <SvkLoader variant="section" size="md" label="Loading notifications..." />
+      ) : error && items.length === 0 ? (
+        <ErrorState
+          title="Notifications unavailable"
+          message={error}
+          onRetry={() => loadNotifications(false)}
+        />
+      ) : items.length === 0 ? (
         <View style={s.empty}>
           <View
             style={[s.emptyIcon, { backgroundColor: tokens.brand.primarySoft }]}
@@ -136,6 +196,13 @@ const NotificationsScreen = () => {
         </View>
       ) : (
         <ScrollView
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadNotifications(true)}
+              tintColor={tokens.brand.primary}
+            />
+          }
           contentContainerStyle={[
             s.scroll,
             {

@@ -63,8 +63,8 @@ export const getCardNetworkPalette = (
       return {
         gradient:
           cardKind === 'Debit Card'
-            ? ['#091D3E', '#1D4ED8', '#081736']
-            : ['#081233', '#2563EB', '#0F2257'],
+            ? ['#091D3E', '#172E6E', '#081736']
+            : ['#081233', '#1E3A8A', '#0F2257'],
         accent: '#F5C451',
         secondaryGlow: '#60A5FA',
         border: 'rgba(96, 165, 250, 0.50)',

@@ -146,7 +146,7 @@ const BannerSlideCard: React.FC<{
 
   const canvasColors = isDark
     ? ['#09132B', '#11224D', '#1E3A8A']
-    : ['#1D4ED8', '#2563EB', '#4F46E5'];
+    : [BRAND_COLORS.primaryDeep, BRAND_COLORS.primary, BRAND_COLORS.primaryHover];
 
   return (
     <View

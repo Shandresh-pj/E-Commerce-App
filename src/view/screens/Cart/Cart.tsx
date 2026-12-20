@@ -283,21 +283,29 @@ export const CartScreen = ({ navigation }: any) => {
       return;
     }
 
-      const validation = await validateCouponCode(targetCode);
-      if (validation?.valid) {
-        const disc = await calculateCouponDiscount(
-          targetCode,
-          subtotal,
-          selectedItems,
-        );
-      const percent = subtotal > 0 ? (disc / subtotal) * 100 : 20;
+    if (subtotal <= 0) {
+      Toast.show('Select at least one item before applying a promo code', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
+
+    const validation = await validateCouponCode(targetCode);
+    if (validation?.valid) {
+      const disc = await calculateCouponDiscount(
+        targetCode,
+        subtotal,
+        selectedItems,
+      );
+      const safeDisc = Math.max(0, Math.min(subtotal, Number(disc) || 0));
+      const percent = (safeDisc / subtotal) * 100;
       const upperCode = targetCode.toUpperCase();
       setAppliedDiscount(percent);
       setAppliedCouponCode(upperCode);
       setPromoCode(upperCode);
       await setAsyncData('applied_coupon', {
         code: upperCode,
-        discountAmount: disc,
+        discountAmount: safeDisc,
       } as any);
       setCouponsModalVisible(false);
       Toast.show(`Coupon ${upperCode} Applied!`, {
@@ -647,7 +655,7 @@ export const CartScreen = ({ navigation }: any) => {
               >
                 <View style={styles.promoRow}>
                   <TextInput
-                    placeholder="Promo code (e.g. SVK20)"
+                    placeholder="Enter promo code"
                     value={promoCode}
                     onChangeText={setPromoCode}
                     containerStyle={{ flex: 1, marginVertical: 0 }}
@@ -875,7 +883,7 @@ export const CartScreen = ({ navigation }: any) => {
                 }}
               >
                 <LinearGradient
-                  colors={['#2563EB', '#4F46E5']}
+                  colors={['#1E3A8A', '#1E3A8A']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={styles.checkoutGradient}
@@ -989,7 +997,7 @@ export const CartScreen = ({ navigation }: any) => {
                   const codeStr = (
                     coupon.code ||
                     coupon.Code ||
-                    'SVK20'
+                    ''
                   ).toUpperCase();
                   const descStr =
                     coupon.description ||
@@ -1008,10 +1016,10 @@ export const CartScreen = ({ navigation }: any) => {
                     : 'VIP';
                   const stubSub = isFreeShip ? 'SHIP' : 'OFF';
                   const stubColors: [string, string] = isApplied
-                    ? ['#059669', '#10B981']
+                    ? ['#15803D', '#0F766E']
                     : idx % 3 === 1
-                    ? ['#4F46E5', '#7C3AED']
-                    : ['#1D4ED8', '#3B82F6'];
+                    ? ['#7E22CE', '#1E3A8A']
+                    : ['#1E3A8A', '#0369A1'];
 
                   return (
                     <FadeInSlideView key={coupon.id || idx} delay={idx * 55}>
@@ -1039,10 +1047,10 @@ export const CartScreen = ({ navigation }: any) => {
                             {
                               backgroundColor: isDark
                                 ? 'rgba(19, 32, 64, 0.92)'
-                                : '#F8FAFF',
+                                : '#EFF6FF',
                               borderColor: isApplied
-                                ? '#10B981'
-                                : 'rgba(37, 99, 235, 0.22)',
+                                ? '#15803D'
+                                : 'rgba(30, 58, 138, 0.22)',
                             },
                           ]}
                         >
@@ -1085,8 +1093,8 @@ export const CartScreen = ({ navigation }: any) => {
                                   styles.promoCodeChip,
                                   {
                                     backgroundColor: isApplied
-                                      ? 'rgba(16, 185, 129, 0.14)'
-                                      : 'rgba(37, 99, 235, 0.1)',
+                                      ? 'rgba(21, 128, 61, 0.14)'
+                                      : 'rgba(30, 58, 138, 0.10)',
                                   },
                                 ]}
                               >

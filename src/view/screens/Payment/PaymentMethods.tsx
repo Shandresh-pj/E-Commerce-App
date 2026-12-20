@@ -493,9 +493,9 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
         currency: rzpInit.currency || 'INR',
         simulated: Boolean(rzpInit.simulated),
         paidCartItems,
-        customerName: sessionUser?.name || 'SVK Member',
-        customerEmail: sessionUser?.email || 'customer@svkmart.com',
-        customerPhone: sessionUser?.mobilenumber || '9999999999',
+        customerName: sessionUser?.name || '',
+        customerEmail: sessionUser?.email || '',
+        customerPhone: sessionUser?.mobilenumber || '',
       });
     } catch {
       Toast.show('Could not initialize Razorpay checkout.', {
@@ -799,7 +799,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
             {/* SVK Wallet Balance Card */}
             <FadeInSlideView delay={40}>
                 <LinearGradient
-                  colors={isDark ? ['#0F1D3D', '#091228'] : ['#1E3A8A', '#2563EB', '#4F46E5']}
+                  colors={isDark ? ['#0F1D3D', '#091228'] : ['#1E3A8A', '#1E3A8A', '#1E3A8A']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={[
@@ -966,7 +966,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
           >
             <View style={s.rzpHeroTopRow}>
               <LinearGradient
-                colors={['#2563EB', '#4F46E5']}
+                colors={['#1E3A8A', '#1E3A8A']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={s.upiLauncherIcon}
@@ -987,7 +987,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
                 </Text>
               </View>
               <LinearGradient
-                colors={['#2563EB', '#4F46E5']}
+                colors={['#1E3A8A', '#1E3A8A']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={s.upiLauncherCta}
@@ -1619,7 +1619,7 @@ const PaymentMethodsScreen = ({ route }: any = {}) => {
                           setCardHolder(txt);
                           setFormError('');
                         }}
-                        placeholder="ARJUN MEHTA"
+                        placeholder="Cardholder Name"
                         placeholderTextColor={tokens.content.tertiary}
                         autoCapitalize="characters"
                         style={[

@@ -7,7 +7,7 @@ const base = '/api';
 const USE_LOCAL_SERVER = false;
 
 const LOCAL_HOST =
-  Platform.OS === 'android' ? '10.165.62.159:3000' : 'localhost:3000';
+  Platform.OS === 'android' ? '10.134.229.159:3000' : 'localhost:3000';
 const LIVE_HOST = 'new-e-commerce-backend-xt4w.onrender.com';
 
 const useLocal = __DEV__ && USE_LOCAL_SERVER;

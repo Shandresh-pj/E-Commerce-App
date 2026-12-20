@@ -49,6 +49,13 @@ import {
 } from '../../../design-system/components/AnimatedPrimitives';
 import { TYPOGRAPHY } from '../../../design-system/tokens/typography';
 import { SPACING } from '../../../design-system/tokens/spacing';
+import { resolveCategoryAccent } from '../../../design-system/tokens/colors';
+import {
+  DietaryBadge,
+  DietaryFilter,
+  DietaryFilterPills,
+  resolveDietaryType,
+} from '../../../design-system/components/DietaryBadge';
 import {
   buildImageUrl,
   getFallbackImage,
@@ -131,6 +138,11 @@ const ProductCard = React.memo(
     const price = pricing.sellingPrice;
     const mrp = pricing.originalPrice ?? 0;
     const discount = pricing.discountPercent;
+    const dietaryType = useMemo(() => resolveDietaryType(item), [item]);
+    const catAccent = useMemo(
+      () => resolveCategoryAccent(item.category || item.name),
+      [item.category, item.name],
+    );
 
     return (
       <ScalePressable scaleTo={0.975} onPress={() => onPress(item.id)}>
@@ -207,6 +219,9 @@ const ProductCard = React.memo(
               ]}
               onPress={() => onToggleWishlist(item.id)}
               activeOpacity={0.7}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={`${isWished ? 'Remove from' : 'Add to'} wishlist: ${item.name}`}
             >
               <SvkIcon
                 name={isWished ? 'heartFilled' : 'heart'}
@@ -216,18 +231,33 @@ const ProductCard = React.memo(
             </TouchableOpacity>
           </View>
 
+          <View
+            pointerEvents="none"
+            style={{
+              height: 2,
+              backgroundColor: catAccent.accent,
+              opacity: 0.72,
+            }}
+          />
+
           <View style={cardStyles.body}>
-            <Text
-              style={[cardStyles.name, { color: tokens.content.primary }]}
-              numberOfLines={2}
-            >
-              {item.name}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              {dietaryType ? <DietaryBadge type={dietaryType} size={12} /> : null}
+              <Text
+                style={[
+                  cardStyles.name,
+                  { color: tokens.content.primary, flex: 1 },
+                ]}
+                numberOfLines={2}
+              >
+                {item.name}
+              </Text>
+            </View>
             <Text
               style={[cardStyles.unit, { color: tokens.content.tertiary }]}
               numberOfLines={1}
             >
-              {item.unit || item.weight || 'SVK Certified'}
+              {item.base_unit || item.unit || item.weight || ''}
             </Text>
 
             <View style={cardStyles.priceRow}>
@@ -322,6 +352,9 @@ export const CategoryScreen = ({ route }: any) => {
   const [products, setProducts] = useState<ApiProduct[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [sort, setSort] = useState<SortKey>('default');
+  const [dietaryFilter, setDietaryFilter] = useState<DietaryFilter>('all');
+  const productsReqSeqRef = React.useRef(0);
+  const detailReqSeqRef = React.useRef(0);
   const [cartItems, setCartItems] = useState<any[]>([]);
   const [wishlistProductIds, setWishlistProductIds] = useState<Set<number>>(
     new Set(),
@@ -473,15 +506,20 @@ export const CategoryScreen = ({ route }: any) => {
 
   const loadProducts = useCallback(async () => {
     if (!activeCategory) return;
+    const seq = ++productsReqSeqRef.current;
     setLoadingProducts(true);
     try {
       const data = await fetchProductsByCategory(
         activeCategory.id,
         activeCategory.name,
       );
-      setProducts(data);
+      if (seq === productsReqSeqRef.current) {
+        setProducts(Array.isArray(data) ? data : []);
+      }
     } finally {
-      setLoadingProducts(false);
+      if (seq === productsReqSeqRef.current) {
+        setLoadingProducts(false);
+      }
     }
   }, [activeCategory]);
 
@@ -658,6 +696,7 @@ export const CategoryScreen = ({ route }: any) => {
   };
 
   const openProductDetail = async (id: number) => {
+    const seq = ++detailReqSeqRef.current;
     const localProd = products.find(p => Number(p.id) === Number(id));
     if (localProd) {
       const localGallery = extractImageGallery(localProd, 'product');
@@ -677,6 +716,7 @@ export const CategoryScreen = ({ route }: any) => {
     setDetailVisible(true);
     try {
       const detail = await fetchProductDetail(id);
+      if (seq !== detailReqSeqRef.current) return;
       if (detail) {
         const mergedSource = { ...(localProd as any), ...detail };
         const mergedGallery = extractImageGallery(mergedSource, 'product');
@@ -690,12 +730,17 @@ export const CategoryScreen = ({ route }: any) => {
         });
       }
     } finally {
-      setDetailLoading(false);
+      if (seq === detailReqSeqRef.current) {
+        setDetailLoading(false);
+      }
     }
   };
 
   const filteredProducts = useMemo(() => {
     let result = [...products];
+    if (dietaryFilter !== 'all') {
+      result = result.filter(p => resolveDietaryType(p) === dietaryFilter);
+    }
     if (sort === 'stock') {
       result = result.filter(p => (p.stock_in_hand ?? 1) > 0);
     } else if (sort === 'price_lh') {
@@ -708,7 +753,7 @@ export const CategoryScreen = ({ route }: any) => {
       );
     }
     return result;
-  }, [products, sort]);
+  }, [products, sort, dietaryFilter]);
 
   const totalCartCount = cartItems.reduce(
     (sum, item) => sum + item.quantity,
@@ -888,37 +933,51 @@ export const CategoryScreen = ({ route }: any) => {
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 style={styles.filterRail}
+                contentContainerStyle={{ alignItems: 'center', gap: 6 }}
               >
-                {FILTER_CHIPS.map(chip => (
-                  <TouchableOpacity
-                    key={chip.key}
-                    onPress={() => setSort(chip.key as SortKey)}
-                    style={[
-                      styles.filterChip,
-                      {
-                        backgroundColor: tokens.surface.glassStrong,
-                        borderColor: tokens.surface.glassBorder,
-                      },
-                      sort === chip.key && {
-                        backgroundColor: tokens.brand.primary,
-                        borderColor: tokens.brand.primary,
-                      },
-                    ]}
-                  >
-                    <Text
+                <DietaryFilterPills
+                  value={dietaryFilter}
+                  onChange={setDietaryFilter}
+                />
+                {FILTER_CHIPS.map(chip => {
+                  const activeCatAccent = resolveCategoryAccent(
+                    activeCategory?.name,
+                  );
+                  return (
+                    <TouchableOpacity
+                      key={chip.key}
+                      onPress={() => setSort(chip.key as SortKey)}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Sort by ${chip.label}`}
+                      accessibilityState={{ selected: sort === chip.key }}
                       style={[
-                        styles.filterChipText,
-                        { color: tokens.content.secondary },
+                        styles.filterChip,
+                        {
+                          backgroundColor: tokens.surface.glassStrong,
+                          borderColor: tokens.surface.glassBorder,
+                        },
                         sort === chip.key && {
-                          color: tokens.brand.onPrimary,
-                          fontWeight: '800',
+                          backgroundColor: activeCatAccent.accent,
+                          borderColor: activeCatAccent.accent,
                         },
                       ]}
                     >
-                      {chip.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          { color: tokens.content.secondary },
+                          sort === chip.key && {
+                            color: '#FFFFFF',
+                            fontWeight: '800',
+                          },
+                        ]}
+                      >
+                        {chip.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </ScrollView>
             </View>
           )}
@@ -983,6 +1042,39 @@ export const CategoryScreen = ({ route }: any) => {
           )}
         </View>
       </View>
+
+      {/* One-UI Right-Hand Thumb-Arc Search FAB */}
+      <Pressable
+        onPress={() => navigation.navigate('Search')}
+        accessibilityRole="button"
+        accessibilityLabel="Quick search products"
+        hitSlop={6}
+        style={({ pressed }) => [
+          {
+            position: 'absolute',
+            right: 16,
+            bottom:
+              totalCartCount > 0
+                ? Math.max(insets.bottom + 148, 158)
+                : Math.max(insets.bottom + 84, 94),
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: tokens.brand.primary,
+            elevation: 10,
+            shadowColor: '#0F172A',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.28,
+            shadowRadius: 12,
+            zIndex: 50,
+            transform: [{ scale: pressed ? 0.94 : 1 }],
+          },
+        ]}
+      >
+        <SvkIcon name="search" size={20} color="#FFFFFF" />
+      </Pressable>
 
       {totalCartCount > 0 && (
         <View
@@ -1166,7 +1258,7 @@ const styles = StyleSheet.create({
   floatingCartBar: {
     borderRadius: 20,
     overflow: 'hidden',
-    shadowColor: '#2563EB',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
     shadowRadius: 12,

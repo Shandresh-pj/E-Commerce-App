@@ -148,7 +148,7 @@ export const WalletScreen = () => {
             {/* Wallet Balance Hero Gradient Card */}
             <FadeInSlideView delay={50}>
               <LinearGradient
-                colors={isDark ? ['#13203E', '#0A1229'] : ['#1D4ED8', '#2563EB']}
+                colors={isDark ? ['#13203E', '#0A1229'] : ['#172E6E', '#1E3A8A']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={[
@@ -181,13 +181,13 @@ export const WalletScreen = () => {
                   <View>
                     <Text style={styles.subBalanceLabel}>Available Balance</Text>
                     <Text style={styles.subBalanceValue}>
-                      ₹{Math.max(0, balance - 700).toFixed(2)}
+                      ₹{balance.toFixed(2)}
                     </Text>
                   </View>
                   <View style={styles.subDivider} />
                   <View>
-                    <Text style={styles.subBalanceLabel}>Rewards Balance</Text>
-                    <Text style={styles.subBalanceValue}>₹700.00</Text>
+                    <Text style={styles.subBalanceLabel}>Transactions</Text>
+                    <Text style={styles.subBalanceValue}>{transactions.length}</Text>
                   </View>
                 </View>
               </LinearGradient>
@@ -232,7 +232,7 @@ export const WalletScreen = () => {
                     label: 'Rewards',
                     icon: 'sparkles' as const,
                     action: () =>
-                      Toast.show('₹700 in SVK MART loyalty rewards active!', {
+                      Toast.show('Loyalty rewards sync from your account when available.', {
                         duration: Toast.durations.SHORT,
                       }),
                   },

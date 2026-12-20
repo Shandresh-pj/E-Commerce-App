@@ -338,7 +338,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         colors={
           isDark
             ? ['#060B1E', '#0F214D', '#1E3A8A']
-            : ['#0A1638', '#153175', '#2563EB']
+            : ['#0A1638', '#153175', '#1E3A8A']
         }
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}

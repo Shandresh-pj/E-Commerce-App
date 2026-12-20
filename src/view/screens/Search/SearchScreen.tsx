@@ -44,6 +44,11 @@ import {
 } from '../../../shared/utils/imageHelper';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
+import { resolveCategoryAccent } from '../../../design-system/tokens/colors';
+import {
+  DietaryBadge,
+  resolveDietaryType,
+} from '../../../design-system/components/DietaryBadge';
 import { MovingBackground } from '../../elements/MovingBackground';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { EmptyState } from '../../../design-system/components/EmptyState';
@@ -60,15 +65,6 @@ import { authorizeClientFlow } from '../../../shared/utils/permissionHelper';
 const GUTTER = 12;
 const RECENT_KEY = 'recent_searches';
 const MAX_RECENT = 8;
-const TRENDING = [
-  'Organic Eggs',
-  'Artisan Chips',
-  'Dark Chocolate',
-  'Sourdough Bread',
-  'Fresh Paneer',
-  'Milk',
-  'Coffee',
-];
 
 const getPriceInfo = (item: any) => {
   if (item.product_type === 'variant' && item.variants?.length > 0) {
@@ -125,10 +121,16 @@ const ProductCard = React.memo(
       ? fallbackUri
       : galleryUrls[imgIdx] || fallbackUri;
 
-    const inStock = (item.stock_in_hand ?? 1) > 0;
+    const pricing = resolveProductPricing(item);
+    const inStock = resolveProductStock(item).canPurchase;
     const { price } = getPriceInfo(item);
-    const discount = getDiscountPercent(item);
-    const mrp = parseFloat(item.mrp || item.compare_at_price) || 0;
+    const discount = pricing.discountPercent;
+    const mrp = pricing.originalPrice ?? 0;
+    const dietaryType = useMemo(() => resolveDietaryType(item), [item]);
+    const catAccent = useMemo(
+      () => resolveCategoryAccent(item.category || item.name),
+      [item.category, item.name],
+    );
 
     return (
       <ScalePressable scaleTo={0.975} onPress={() => onPress(item.id)}>
@@ -185,14 +187,26 @@ const ProductCard = React.memo(
               </View>
             )}
           </View>
-          <Text
-            style={[card.name, { color: tokens.content.primary }]}
-            numberOfLines={2}
-          >
-            {item.name}
-          </Text>
+          <View
+            pointerEvents="none"
+            style={{
+              height: 2,
+              backgroundColor: catAccent.accent,
+              opacity: 0.72,
+              marginBottom: 4,
+            }}
+          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            {dietaryType ? <DietaryBadge type={dietaryType} size={12} /> : null}
+            <Text
+              style={[card.name, { color: tokens.content.primary, flex: 1 }]}
+              numberOfLines={2}
+            >
+              {item.name}
+            </Text>
+          </View>
           <Text style={[card.unit, { color: tokens.content.tertiary }]}>
-            {item.unit || item.weight || 'per unit'}
+            {item.base_unit || item.unit || item.weight || ''}
           </Text>
           <View style={card.priceRow}>
             <Text style={[card.price, { color: tokens.content.brand }]}>
@@ -382,6 +396,32 @@ const SearchScreen = () => {
       );
     });
   }, [allProducts, trimmed, isSearching]);
+
+  const trendingTerms = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const c of categories) {
+      const name = String(c?.name || '').trim();
+      const key = name.toLowerCase();
+      if (name && !seen.has(key)) {
+        seen.add(key);
+        out.push(name);
+      }
+      if (out.length >= 8) break;
+    }
+    if (out.length < 6) {
+      for (const p of allProducts) {
+        const name = String(p?.name || '').trim();
+        const key = name.toLowerCase();
+        if (name && !seen.has(key)) {
+          seen.add(key);
+          out.push(name);
+        }
+        if (out.length >= 8) break;
+      }
+    }
+    return out;
+  }, [categories, allProducts]);
 
   const persistRecent = useCallback(
     async (term: string) => {
@@ -720,39 +760,41 @@ const SearchScreen = () => {
         </FadeInSlideView>
       )}
 
-      <FadeInSlideView delay={90}>
-        <Text
-          style={[
-            s.sectionTitle,
-            {
-              color: tokens.content.secondary,
-              marginTop: recent.length ? 22 : 4,
-            },
-          ]}
-        >
-          TRENDING COLLECTIONS
-        </Text>
-        <View style={s.chipWrap}>
-          {TRENDING.map(term => (
-            <TouchableOpacity
-              key={term}
-              style={[
-                s.trendChip,
-                {
-                  backgroundColor: tokens.brand.goldSoft,
-                  borderColor: tokens.border.gold,
-                },
-              ]}
-              activeOpacity={0.8}
-              onPress={() => runSearch(term)}
-            >
-              <Text style={[s.trendTxt, { color: tokens.content.gold }]}>
-                {term}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </FadeInSlideView>
+      {trendingTerms.length > 0 && (
+        <FadeInSlideView delay={90}>
+          <Text
+            style={[
+              s.sectionTitle,
+              {
+                color: tokens.content.secondary,
+                marginTop: recent.length ? 22 : 4,
+              },
+            ]}
+          >
+            POPULAR FROM STORE
+          </Text>
+          <View style={s.chipWrap}>
+            {trendingTerms.map(term => (
+              <TouchableOpacity
+                key={term}
+                style={[
+                  s.trendChip,
+                  {
+                    backgroundColor: tokens.brand.goldSoft,
+                    borderColor: tokens.border.gold,
+                  },
+                ]}
+                activeOpacity={0.8}
+                onPress={() => runSearch(term)}
+              >
+                <Text style={[s.trendTxt, { color: tokens.content.gold }]}>
+                  {term}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </FadeInSlideView>
+      )}
 
       {categories.length > 0 && (
         <FadeInSlideView delay={140}>

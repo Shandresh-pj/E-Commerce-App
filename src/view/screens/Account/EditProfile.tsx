@@ -200,7 +200,7 @@ const EditProfileScreen = () => {
                 />
               ) : (
                 <LinearGradient
-                  colors={['#3B82F6', '#1D4ED8']}
+                  colors={['#3B82F6', '#172E6E']}
                   style={s.avatarFallback}
                 >
                   <Text style={s.avatarText}>{initials}</Text>

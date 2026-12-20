@@ -11,7 +11,14 @@ export function useResponsive() {
   const isTablet = shortSide >= 600 && shortSide < 840;
   const isLargeTablet = shortSide >= 840;
   const isDesktop = width >= 1024;
+  const isCompactMobile = width < 768;
   const isLandscape = width > height;
+
+  // Samsung One-UI ergonomic zone split: Top 35% Viewing / Bottom 65% Interaction
+  const viewingZoneHeight = Math.round(height * 0.35);
+  const interactionZoneHeight = Math.max(0, height - viewingZoneHeight);
+  const showRightCartRail = isDesktop;
+  const thumbZonePadding = isCompactMobile ? 16 : 24;
 
   const gridColumns = isDesktop
     ? 4
@@ -60,7 +67,12 @@ export function useResponsive() {
     isTablet: isTablet || isLargeTablet,
     isLargeTablet,
     isDesktop,
+    isCompactMobile,
     isLandscape,
+    viewingZoneHeight,
+    interactionZoneHeight,
+    showRightCartRail,
+    thumbZonePadding,
     gridColumns,
     contentPadding,
     maxContentWidth,

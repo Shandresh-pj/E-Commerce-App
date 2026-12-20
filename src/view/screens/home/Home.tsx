@@ -22,7 +22,7 @@ import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { SkeletonState } from '../../../design-system/components/SkeletonState';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import { ErrorState } from '../../../design-system/components/ErrorState';
-import { HomeHeroBanner, HomeBannerCampaign } from './HomeHeroBanner';
+import { DynamicBanner } from '../../elements/DynamicBanner';
 import {
   FadeInSlideView,
   PulseAuraDot,
@@ -61,8 +61,13 @@ import {
   ensureLoggedInOrRedirect,
   hasAuthenticatedSession,
 } from '../../../shared/utils/permissionHelper';
-import { BRAND_COLORS } from '../../../design-system/tokens/colors';
+import { BRAND_COLORS, resolveCategoryAccent } from '../../../design-system/tokens/colors';
 import { SPACING } from '../../../design-system/tokens/spacing';
+import {
+  DietaryFilter,
+  DietaryFilterPills,
+  resolveDietaryType,
+} from '../../../design-system/components/DietaryBadge';
 import {
   buildImageGallery,
   buildImageUrl,
@@ -140,6 +145,7 @@ export const HomeScreen = ({ navigation }: any) => {
   const [modalVisible, setModalVisible] = useState(false);
   const [activeCategory, setActiveCategory] = useState<number | null>(null);
   const [showcaseFilter, setShowcaseFilter] = useState<string>('All');
+  const [dietaryFilter, setDietaryFilter] = useState<DietaryFilter>('all');
   const [wishlistIds, setWishlistIds] = useState<Set<number>>(
     () =>
       new Set(
@@ -794,7 +800,7 @@ export const HomeScreen = ({ navigation }: any) => {
     ? showcaseFilter
     : 'All';
 
-  const filteredShowcaseProducts =
+  const categoryFilteredProducts =
     activeShowcaseFilter === 'All'
       ? products
       : products.filter(
@@ -802,6 +808,13 @@ export const HomeScreen = ({ navigation }: any) => {
             String(p.category || p.category_name || '')
               .trim()
               .toLowerCase() === activeShowcaseFilter.toLowerCase(),
+        );
+
+  const filteredShowcaseProducts =
+    dietaryFilter === 'all'
+      ? categoryFilteredProducts
+      : categoryFilteredProducts.filter(
+          p => resolveDietaryType(p) === dietaryFilter,
         );
 
   const showcaseGridGap = isSmallPhone ? 10 : isLargeTablet ? 16 : isTablet ? 14 : 12;
@@ -813,72 +826,6 @@ export const HomeScreen = ({ navigation }: any) => {
     showcaseGridGap,
   );
   const showcaseCardWidth = Math.floor(rawCellWidth * (isTablet ? 0.92 : 0.93));
-
-  const heroCampaigns: HomeBannerCampaign[] = [
-    {
-      id: 'atelier-edit',
-      tabLabel: 'Featured',
-      badge: 'SVK MART · CURATED EDIT',
-      title: 'Timeless Essentials, Wrapped in Care',
-      subtitle:
-        'Handpicked originals from certified partners with official SVK warranty.',
-      highlightLabel: 'Authenticity Certified',
-      highlightValue: 'UP TO 30% OFF',
-      cta: 'Explore Collection',
-      icon: 'sparkles',
-      route: 'Categories',
-      accentGradient: [BRAND_COLORS.primary, BRAND_COLORS.auroraViolet],
-      bannerUrl:
-        'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'rose-gold-perks',
-      tabLabel: 'Privileges',
-      badge: 'ROSE & GOLD PRIVILEGES',
-      title: 'Signature Gifts, Memorable Moments',
-      subtitle: 'Unlock boutique member offers and seasonal champagne rewards.',
-      highlightLabel: 'VIP Wallet Bonus',
-      highlightValue: 'EARN 2X PTS',
-      cta: 'Claim Perks',
-      icon: 'crown',
-      route: 'Coupons',
-      accentGradient: [BRAND_COLORS.gold, BRAND_COLORS.roseDeep],
-      bannerUrl:
-        'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'express-magic',
-      tabLabel: 'Express',
-      badge: 'EXPRESS CONCIERGE CARE',
-      title: 'Arriving Warm & Right on Time',
-      subtitle:
-        'Live GPS milestone updates & instant push alerts right to your doorstep.',
-      highlightLabel: 'Live GPS + Push',
-      highlightValue: '10-MIN ETA',
-      cta: 'Track Orders',
-      icon: 'navigationRider',
-      route: 'MyOrders',
-      accentGradient: [BRAND_COLORS.auroraCyanDeep, BRAND_COLORS.primary],
-      bannerUrl:
-        'https://images.unsplash.com/photo-1491553895911-0055eca6402d?w=800&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'curated-favorites',
-      tabLabel: 'Favorites',
-      badge: 'YOUR HEART EDITION',
-      title: 'Treasures Saved Just For You',
-      subtitle:
-        'Keep every coveted pick organized and ready with instant checkout.',
-      highlightLabel: 'Curated For You',
-      highlightValue: 'PRIORITY ACCESS',
-      cta: 'View Wishlist',
-      icon: 'heartFilled',
-      route: 'WishList',
-      accentGradient: [BRAND_COLORS.roseDeep, BRAND_COLORS.auroraViolet],
-      bannerUrl:
-        'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&auto=format&fit=crop&q=80',
-    },
-  ];
 
   const [deliveryLocation, setDeliveryLocation] = useState<string>(
     'Select Delivery Location',
@@ -1312,14 +1259,13 @@ export const HomeScreen = ({ navigation }: any) => {
           </ScalePressable>
         </FadeInSlideView>
 
-        {/* Modern Responsive Multi-Slide Hero Showcase */}
-        <FadeInSlideView delay={140}>
-          <HomeHeroBanner
-            campaigns={heroCampaigns}
-            onNavigate={async route => {
-              const ok = await requireCustomerLogin('continue', route);
-              if (ok) navigation.navigate(route);
-            }}
+        {/* Live Backend Dynamic Banners (auto-hides cleanly when API returns empty) */}
+        <FadeInSlideView delay={120}>
+          <DynamicBanner
+            navigation={navigation}
+            autoPlay
+            intervalMs={4500}
+            hideWhenEmpty
           />
         </FadeInSlideView>
 
@@ -1375,6 +1321,7 @@ export const HomeScreen = ({ navigation }: any) => {
                   catName,
                   'category',
                 );
+                const catAccent = resolveCategoryAccent(catName);
                 return (
                   <ScalePressable
                     key={cat.id || cat._id || idx}
@@ -1396,11 +1343,13 @@ export const HomeScreen = ({ navigation }: any) => {
                         styles.categoryChip,
                         {
                           backgroundColor: isActive
-                            ? tokens.brand.primary
-                            : glassBg,
+                            ? catAccent.accent
+                            : isDark
+                            ? glassBg
+                            : catAccent.soft,
                           borderColor: isActive
-                            ? tokens.brand.primary
-                            : glassBorder,
+                            ? catAccent.accent
+                            : catAccent.accent + '44',
                         },
                       ]}
                     >
@@ -1488,50 +1437,59 @@ export const HomeScreen = ({ navigation }: any) => {
             ) : null}
           </View>
 
-          {showcaseCategories.length > 1 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.filterRail}
-            >
-              {showcaseCategories.map(catLabel => {
-                const selected = activeShowcaseFilter === catLabel;
-                return (
-                  <ScalePressable
-                    key={catLabel}
-                    onPress={() => setShowcaseFilter(catLabel)}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.filterRail}
+            contentContainerStyle={{ alignItems: 'center', gap: 6 }}
+          >
+            <DietaryFilterPills
+              value={dietaryFilter}
+              onChange={setDietaryFilter}
+            />
+            {showcaseCategories.map(catLabel => {
+              const selected = activeShowcaseFilter === catLabel;
+              const chipAccent =
+                catLabel === 'All'
+                  ? { accent: tokens.brand.primary, soft: tokens.brand.primarySoft }
+                  : resolveCategoryAccent(catLabel);
+              return (
+                <ScalePressable
+                  key={catLabel}
+                  onPress={() => setShowcaseFilter(catLabel)}
+                >
+                  <View
+                    style={[
+                      styles.filterChip,
+                      {
+                        backgroundColor: selected
+                          ? chipAccent.accent
+                          : isDark
+                          ? glassBg
+                          : chipAccent.soft,
+                        borderColor: selected
+                          ? chipAccent.accent
+                          : glassBorder,
+                      },
+                    ]}
                   >
-                    <View
+                    <Text
                       style={[
-                        styles.filterChip,
+                        styles.filterChipText,
                         {
-                          backgroundColor: selected
-                            ? tokens.brand.primary
-                            : glassBg,
-                          borderColor: selected
-                            ? tokens.brand.primary
-                            : glassBorder,
+                          color: selected
+                            ? '#FFFFFF'
+                            : tokens.content.primary,
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          {
-                            color: selected
-                              ? tokens.brand.onPrimary
-                              : tokens.content.primary,
-                          },
-                        ]}
-                      >
-                        {catLabel}
-                      </Text>
-                    </View>
-                  </ScalePressable>
-                );
-              })}
-            </ScrollView>
-          )}
+                      {catLabel}
+                    </Text>
+                  </View>
+                </ScalePressable>
+              );
+            })}
+          </ScrollView>
 
           {loading ? (
             <View style={[styles.showcaseGrid, { gap: showcaseGridGap }]}>
@@ -1629,6 +1587,38 @@ export const HomeScreen = ({ navigation }: any) => {
         </FadeInSlideView>
       </ScrollView>
 
+      {/* One-UI Right-Hand Thumb-Arc Quick Search FAB */}
+      <Pressable
+        onPress={() => navigation.navigate('Search')}
+        accessibilityRole="button"
+        accessibilityLabel="Quick search products"
+        hitSlop={6}
+        style={({ pressed }) => [
+          {
+            position: 'absolute',
+            right: 16,
+            bottom: showCartBar
+              ? Math.max(insets.bottom, 12) + 142
+              : Math.max(insets.bottom, 12) + 82,
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: BRAND_COLORS.primary,
+            elevation: 10,
+            shadowColor: '#0F172A',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.28,
+            shadowRadius: 12,
+            zIndex: 50,
+            transform: [{ scale: pressed ? 0.94 : 1 }],
+          },
+        ]}
+      >
+        <SvkIcon name="search" size={20} color="#FFFFFF" />
+      </Pressable>
+
       {showCartBar && (
         <FadeInSlideView
           delay={0}
@@ -1654,14 +1644,14 @@ export const HomeScreen = ({ navigation }: any) => {
               {
                 borderColor: isDark
                   ? 'rgba(96, 165, 250, 0.42)'
-                  : 'rgba(37, 99, 235, 0.24)',
+                  : 'rgba(30, 58, 138, 0.24)',
                 shadowColor: isDark ? '#050816' : '#1E3A8A',
               },
             ]}
           >
             <View style={styles.floatingCartLeft}>
               <LinearGradient
-                colors={['#2563EB', '#4F46E5']}
+                colors={[BRAND_COLORS.primary, BRAND_COLORS.primaryPressed]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={[
@@ -1691,7 +1681,7 @@ export const HomeScreen = ({ navigation }: any) => {
                 <Text
                   style={[
                     styles.floatingCartSub,
-                    { color: isDark ? '#93C5FD' : '#2563EB' },
+                    { color: isDark ? '#93C5FD' : '#1E3A8A' },
                   ]}
                   numberOfLines={1}
                 >
@@ -1711,7 +1701,7 @@ export const HomeScreen = ({ navigation }: any) => {
               style={({ pressed }) => [pressed && { opacity: 0.85 }]}
             >
               <LinearGradient
-                colors={['#2563EB', '#4F46E5']}
+                colors={[BRAND_COLORS.primary, BRAND_COLORS.primaryPressed]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.floatingCartBtn}

@@ -41,6 +41,10 @@ import {
   resolveProductStock,
 } from '../../shared/utils/productUtils';
 import { SvkIcon } from '../../design-system/icons/SvkIcon';
+import {
+  DietaryBadge,
+  resolveDietaryType,
+} from '../../design-system/components/DietaryBadge';
 import { BlurhashImage } from '../../design-system/components/BlurhashImage';
 import { useTheme } from '../../shared/context/ThemeContext';
 import { useResponsive } from '../../hooks/useResponsive';
@@ -58,13 +62,6 @@ const stripHtml = (html: string): string =>
     .replace(/&#39;/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
-
-const DEFAULT_HIGHLIGHTS = [
-  'Freshly sourced and quality checked by official SVK labs',
-  'Stored and delivered under temperature controlled care',
-  'Hassle-free easy 7-day returns & replacement guarantee',
-  'Best value price match direct from authorized distributor',
-];
 
 type DetailVariant = {
   Id: number;
@@ -400,7 +397,7 @@ const ApiProductDetailModal = ({
         );
       if (parts.length) return parts.slice(0, 5);
     }
-    return DEFAULT_HIGHLIGHTS;
+    return [];
   })();
 
   const relatedList = (related || [])
@@ -940,14 +937,29 @@ const ApiProductDetailModal = ({
 
                   {/* Title & Actual Rating (only when supplied by backend) */}
                   <View style={s.titleRow}>
-                    <Text
-                      style={[
-                        s.productTitle,
-                        { color: tokens.content.primary },
-                      ]}
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexShrink: 1,
+                      }}
                     >
-                      {productDetail.name}
-                    </Text>
+                      {resolveDietaryType(productDetail) ? (
+                        <DietaryBadge
+                          type={resolveDietaryType(productDetail)!}
+                          size={18}
+                        />
+                      ) : null}
+                      <Text
+                        style={[
+                          s.productTitle,
+                          { color: tokens.content.primary, flexShrink: 1 },
+                        ]}
+                      >
+                        {productDetail.name}
+                      </Text>
+                    </View>
                     {ratingInfo ? (
                       <View
                         style={{
@@ -1780,7 +1792,7 @@ const s = StyleSheet.create({
     borderLeftWidth: 1,
     borderRightWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.16)',
-    shadowColor: '#2563EB',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: -10 },
     shadowOpacity: 0.3,
     shadowRadius: 24,
@@ -1992,7 +2004,7 @@ const s = StyleSheet.create({
   },
   videoPlayTriangle: {
     fontSize: 20,
-    color: '#2563EB',
+    color: '#1E3A8A',
     marginLeft: 3,
     fontWeight: '900',
   },
@@ -2268,7 +2280,7 @@ const s = StyleSheet.create({
     paddingBottom: 24,
     borderTopWidth: 1.5,
     borderColor: 'rgba(255, 255, 255, 0.12)',
-    shadowColor: '#2563EB',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: -6 },
     shadowOpacity: 0.2,
     shadowRadius: 16,
@@ -2293,7 +2305,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 26,
     paddingVertical: 14,
     borderRadius: 26,
-    shadowColor: '#2563EB',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
     shadowRadius: 10,

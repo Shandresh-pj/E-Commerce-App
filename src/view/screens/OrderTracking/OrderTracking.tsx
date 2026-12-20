@@ -190,7 +190,13 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
   }));
 
   const handleCallRider = async () => {
-    const phone = order?.rider?.phone || '+919840072190';
+    const phone = order?.rider?.phone;
+    if (!phone) {
+      Toast.show('Delivery partner contact is not assigned yet.', {
+        duration: Toast.durations.SHORT,
+      });
+      return;
+    }
     try {
       await Linking.openURL(`tel:${phone.replace(/\s+/g, '')}`);
     } catch {
@@ -723,7 +729,7 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                           { color: tokens.content.primary },
                         ]}
                       >
-                        {order.rider?.name || 'Arjun Karthik'}
+                        {order.rider?.name || 'Delivery Partner'}
                       </Text>
                       <Text
                         style={[
@@ -862,7 +868,7 @@ export const OrderTrackingScreen = ({ navigation, route }: any) => {
                     }}
                   >
                     <LinearGradient
-                      colors={['#2563EB', '#F5C451', '#10B981']}
+                      colors={['#1E3A8A', '#F5C451', '#10B981']}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 0 }}
                       style={{

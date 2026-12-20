@@ -12,8 +12,13 @@ import Toast from 'react-native-root-toast';
 import { useTheme } from '../../shared/context/ThemeContext';
 import { useResponsive } from '../../hooks/useResponsive';
 import { SvkIcon } from '../../design-system/icons/SvkIcon';
-import { BRAND_COLORS } from '../../design-system/tokens/colors';
+import { BRAND_COLORS, resolveCategoryAccent } from '../../design-system/tokens/colors';
 import { SPACING } from '../../design-system/tokens/spacing';
+import {
+  DietaryBadge,
+  DietaryType,
+  resolveDietaryType,
+} from '../../design-system/components/DietaryBadge';
 import {
   buildImageGallery,
   getFallbackImage,
@@ -54,6 +59,7 @@ export interface ProductCardProps {
   unit?: string | null;
   productType?: string;
   variants?: any[];
+  dietary?: DietaryType | null;
   onPress?: () => void;
   onAddToCart?: () => void;
   onBuyNow?: () => void;
@@ -82,6 +88,7 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
   unit,
   productType,
   variants,
+  dietary,
   onPress,
   onAddToCart,
   onBuyNow,
@@ -209,6 +216,17 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
     ],
   );
   const canPurchase = stockInfo ? stockInfo.canPurchase : true;
+  const dietaryType = useMemo(
+    () =>
+      dietary !== undefined
+        ? dietary
+        : resolveDietaryType({ name: title, category }),
+    [dietary, title, category],
+  );
+  const categoryAccent = useMemo(
+    () => resolveCategoryAccent(category || title),
+    [category, title],
+  );
 
   // Subtle card press detent + luxury silk wishlist micro-animation (no rubbery bounce or Add blink)
   const cardPressScale = useSharedValue(1);
@@ -653,6 +671,18 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
               style={styles.mediaBottomScrim}
               pointerEvents="none"
             />
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 2,
+                backgroundColor: categoryAccent.accent,
+                opacity: 0.72,
+              }}
+            />
           </Pressable>
 
           {discountPercent ? (
@@ -750,19 +780,23 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
               ) : null}
             </View>
 
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.title,
-                {
-                  color: tokens.content.primary,
-                  fontSize: fs(isSmallPhone ? 11 : 12),
-                  lineHeight: fs(isSmallPhone ? 13.5 : 14.5),
-                },
-              ]}
-            >
-              {title}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              {dietaryType ? <DietaryBadge type={dietaryType} size={12} /> : null}
+              <Text
+                numberOfLines={2}
+                style={[
+                  styles.title,
+                  {
+                    flex: 1,
+                    color: tokens.content.primary,
+                    fontSize: fs(isSmallPhone ? 11 : 12),
+                    lineHeight: fs(isSmallPhone ? 13.5 : 14.5),
+                  },
+                ]}
+              >
+                {title}
+              </Text>
+            </View>
 
             <View style={styles.priceTapArea}>
               <Text
@@ -889,7 +923,7 @@ export const AttractiveProductCard: React.FC<ProductCardProps> = ({
                   ]}
                 >
                   <LinearGradient
-                    colors={['#2563EB', '#4338CA']}
+                    colors={['#1E3A8A', '#4338CA']}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                     style={[styles.buyGradientBtn, { height: actionHeight }]}

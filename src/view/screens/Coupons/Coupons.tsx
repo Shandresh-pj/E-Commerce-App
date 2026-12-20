@@ -231,7 +231,7 @@ const CouponsScreen = () => {
         <FadeInSlideView delay={30}>
           <Animated.View style={bannerAnimStyle}>
             <LinearGradient
-              colors={isDark ? ['#0F1B39', '#192952'] : ['#1E3A8A', '#2563EB']}
+              colors={isDark ? ['#0F1B39', '#192952'] : ['#1E3A8A', '#1E3A8A']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={s.heroBanner}
@@ -379,8 +379,8 @@ const CouponsScreen = () => {
                         isApplied
                           ? ['#059669', '#10B981']
                           : idx % 2 === 1
-                          ? ['#4F46E5', '#7C3AED']
-                          : ['#1D4ED8', '#3B82F6']
+                          ? ['#1E3A8A', '#7C3AED']
+                          : ['#172E6E', '#3B82F6']
                       }
                       style={s.couponStub}
                     >

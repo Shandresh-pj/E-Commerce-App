@@ -15,34 +15,9 @@ export interface WalletTxn {
   icon: 'coins' | 'bag' | 'card';
 }
 
-export const DEFAULT_WALLET_BALANCE = 2500.0;
+export const DEFAULT_WALLET_BALANCE = 0.0;
 
-export const DEFAULT_WALLET_TRANSACTIONS: WalletTxn[] = [
-  {
-    id: '1',
-    title: 'Cashback Received',
-    date: 'May 18, 2026',
-    amount: '+₹250.00',
-    type: 'credit',
-    icon: 'coins',
-  },
-  {
-    id: '2',
-    title: 'Payment to Order #SVK-8823',
-    date: 'May 16, 2026',
-    amount: '-₹990.00',
-    type: 'debit',
-    icon: 'bag',
-  },
-  {
-    id: '3',
-    title: 'Money Added via Card',
-    date: 'May 10, 2026',
-    amount: '+₹1,000.00',
-    type: 'credit',
-    icon: 'card',
-  },
-];
+export const DEFAULT_WALLET_TRANSACTIONS: WalletTxn[] = [];
 
 export interface DeliverySlotOption {
   id: 'express_10_15' | 'priority_25_35' | 'standard_45_60';
@@ -154,14 +129,14 @@ export interface TrackedOrder {
     phone?: string;
     email?: string;
   };
-  rider: {
+  rider?: {
     name: string;
     phone: string;
-    rating: string;
-    deliveries: number;
-    vehicle: string;
-    avatarUrl: string;
-  };
+    rating?: string;
+    deliveries?: number;
+    vehicle?: string;
+    avatarUrl?: string;
+  } | null;
 }
 
 export const getWalletState = async (): Promise<{
@@ -319,15 +294,7 @@ export const createAndPersistOrder = async (input: {
       instruction: input.deliveryInstruction || 'Hand delivery with verification',
     },
     payment: input.payment,
-    rider: {
-      name: 'Arjun Karthik',
-      phone: '+91 98400 72190',
-      rating: '4.9',
-      deliveries: 640,
-      vehicle: 'SVK EV Express · TN-09-EV-4821',
-      avatarUrl:
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=240&auto=format&fit=crop&q=70',
-    },
+    rider: null,
   };
 
   // Attempt optional backend sync without failing local order flow
@@ -618,16 +585,21 @@ export const getTrackedOrder = async (
             status: isCod && !isPaid ? 'Pay on Delivery' : 'Paid',
             razorpayOrderId: livePay?.razorpay_order_id || undefined,
           },
-          rider: {
-            name: apiOrder.rider?.name || 'Arjun Karthik',
-            phone: apiOrder.rider?.phone || '+91 98400 72190',
-            rating: String(apiOrder.rider?.rating || '4.9'),
-            deliveries: Number(apiOrder.rider?.deliveries || 640),
-            vehicle: apiOrder.rider?.vehicle || 'SVK EV Express · TN-09-EV-4821',
-            avatarUrl:
-              apiOrder.rider?.avatarUrl ||
-              'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=240&auto=format&fit=crop&q=70',
-          },
+          rider: apiOrder.rider?.name
+            ? {
+                name: String(apiOrder.rider.name),
+                phone: String(apiOrder.rider.phone || ''),
+                rating: apiOrder.rider.rating ? String(apiOrder.rider.rating) : undefined,
+                deliveries:
+                  apiOrder.rider.deliveries != null
+                    ? Number(apiOrder.rider.deliveries)
+                    : undefined,
+                vehicle: apiOrder.rider.vehicle ? String(apiOrder.rider.vehicle) : undefined,
+                avatarUrl: apiOrder.rider.avatarUrl
+                  ? String(apiOrder.rider.avatarUrl)
+                  : undefined,
+              }
+            : null,
         };
       }
     }

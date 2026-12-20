@@ -427,7 +427,7 @@ export const AddToCartButton: React.FC<AddToCartButtonProps> = ({
           <Pressable
             onPress={handleDecrement}
             style={[styles.stepperTap, { width: rs(isCompact ? 20 : 24) }]}
-            hitSlop={6}
+            hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={decrementAccessibilityLabel}
           >
@@ -445,7 +445,7 @@ export const AddToCartButton: React.FC<AddToCartButtonProps> = ({
           <Pressable
             onPress={handlePrimaryAdd}
             style={[styles.stepperTap, { width: rs(isCompact ? 20 : 24) }]}
-            hitSlop={6}
+            hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={incA11y}
           >
@@ -469,7 +469,7 @@ export const AddToCartButton: React.FC<AddToCartButtonProps> = ({
             onPressOut={() => {
               btnScale.value = withSpring(1, { damping: 14, stiffness: 220 });
             }}
-            hitSlop={4}
+            hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={addAccessibilityLabel}
             style={({ pressed }) => [pressed && { opacity: 0.9 }]}

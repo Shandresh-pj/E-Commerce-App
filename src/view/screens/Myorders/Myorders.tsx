@@ -554,7 +554,7 @@ const OrderCard: React.FC<OrderCardProps> = ({
           ) : (
             <ScalePressable style={s.actionFlex} onPress={() => onReorder(item)}>
               <LinearGradient
-                colors={['#1E3A8A', '#2563EB']}
+                colors={['#1E3A8A', '#1E3A8A']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={s.btnPrimary}

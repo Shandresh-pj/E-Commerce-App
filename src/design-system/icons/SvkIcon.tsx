@@ -142,7 +142,7 @@ const mixHex = (
 export const SvkIcon: React.FC<SvkIconProps> = ({
   name,
   size = 24,
-  color = '#2563EB',
+  color = '#1E3A8A',
   focused = false,
   disabled = false,
   accessibilityLabel,

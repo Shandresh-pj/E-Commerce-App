@@ -62,8 +62,8 @@ const MiniRealisticRiderSvg: React.FC<{
         <Stop offset="100%" stopColor="#0F172A" />
       </SvgGradient>
       <SvgGradient id="packBox" x1="0" y1="0" x2="1" y2="1">
-        <Stop offset="0%" stopColor="#2563EB" />
-        <Stop offset="100%" stopColor="#1D4ED8" />
+        <Stop offset="0%" stopColor="#1E3A8A" />
+        <Stop offset="100%" stopColor="#172E6E" />
       </SvgGradient>
       <SvgGradient id="headBeam" x1="0" y1="0.5" x2="1" y2="0.5">
         <Stop offset="0%" stopColor="#93C5FD" stopOpacity="0.65" />
@@ -123,7 +123,7 @@ const MiniRealisticRiderSvg: React.FC<{
     {/* Sapphire body stripe */}
     <Path
       d="M16 32 L46 32"
-      stroke="#2563EB"
+      stroke="#1E3A8A"
       strokeWidth={2}
       strokeLinecap="round"
     />
@@ -146,12 +146,12 @@ const MiniRealisticRiderSvg: React.FC<{
     {/* Rear wheel + alloy rim */}
     <Circle cx={19} cy={38} r={6.4} fill="#0F172A" />
     <Circle cx={19} cy={38} r={3.1} fill="#E2E8F0" />
-    <Circle cx={19} cy={38} r={1.2} fill="#2563EB" />
+    <Circle cx={19} cy={38} r={1.2} fill="#1E3A8A" />
 
     {/* Front wheel + alloy rim */}
     <Circle cx={47} cy={38} r={6.4} fill="#0F172A" />
     <Circle cx={47} cy={38} r={3.1} fill="#E2E8F0" />
-    <Circle cx={47} cy={38} r={1.2} fill="#2563EB" />
+    <Circle cx={47} cy={38} r={1.2} fill="#1E3A8A" />
   </Svg>
 );
 
@@ -516,7 +516,7 @@ export const AnimatedDeliveryStepper: React.FC<AnimatedDeliveryStepperProps> = (
         >
           <Animated.View style={[styles.roadProgressClip, fillAnimStyle]}>
             <LinearGradient
-              colors={['#2563EB', '#38BDF8', '#10B981']}
+              colors={['#1E3A8A', '#38BDF8', '#10B981']}
               start={{ x: 0, y: 0.5 }}
               end={{ x: 1, y: 0.5 }}
               style={StyleSheet.absoluteFillObject}

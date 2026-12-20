@@ -80,9 +80,9 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
     phone: string;
     avatar: string | null;
   }>({
-    name: 'SVK Member',
-    email: 'member@svkmart.com',
-    phone: '+1 555 000 0000',
+    name: '',
+    email: '',
+    phone: '',
     avatar: null,
   });
 
@@ -118,7 +118,7 @@ export const ProfileScreen = ({ navigation, dispatch }: any) => {
         'SVK Member';
 
       const initialEmail =
-        storedUser?.email || storedUser?.Email || 'member@svkmart.com';
+        storedUser?.email || storedUser?.Email || '';
       const initialPhone =
         storedUser?.mobilenumber ||
         storedUser?.mobileNumber ||
@@ -971,7 +971,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
   },
   themePillActive: {
-    shadowColor: '#2563EB',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 4,

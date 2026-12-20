@@ -172,7 +172,7 @@ const ebStyles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: '#2563EB',
+    backgroundColor: '#1E3A8A',
   },
   buttonText: {
     fontSize: 15,

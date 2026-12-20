@@ -71,7 +71,7 @@ const SLIDES: OnboardingSlide[] = [
     badgeText: 'Curated Store',
     statLabel: 'Verified Originals',
     statValue: '2,400+ Picks',
-    gradientColors: ['#070F29', '#142B66', '#2563EB'],
+    gradientColors: ['#070F29', '#142B66', '#1E3A8A'],
     renderPreviewScene: size => (
       <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
@@ -205,18 +205,18 @@ const SLIDES: OnboardingSlide[] = [
     subtitle: 'Perforated coupons & SVK Wallet savings',
     description:
       'Unlock one-tap perforated voucher tickets, instant SVK Wallet perks, and apply member promo discounts right in your bag.',
-    accentColor: '#4F46E5',
+    accentColor: '#1E3A8A',
     badgeIcon: 'crown',
     badgeText: 'Member Perks',
     statLabel: 'Instant Savings',
     statValue: 'Up to 20% Off',
-    gradientColors: ['#0B1333', '#23286B', '#4F46E5'],
+    gradientColors: ['#0B1333', '#23286B', '#1E3A8A'],
     renderPreviewScene: size => (
       <Svg width={size} height={size * 0.62} viewBox="0 0 300 186" fill="none">
         <Defs>
           <SvgGradient id="obTicketStub" x1="0" y1="0" x2="1" y2="1">
             <Stop offset="0%" stopColor="#38BDF8" />
-            <Stop offset="100%" stopColor="#2563EB" />
+            <Stop offset="100%" stopColor="#1E3A8A" />
           </SvgGradient>
         </Defs>
         <Circle cx="150" cy="93" r="76" fill="rgba(129, 140, 248, 0.16)" />
@@ -255,7 +255,7 @@ const SLIDES: OnboardingSlide[] = [
         />
         {/* Copy lines & APPLY pill inside white voucher body */}
         <Rect x="128" y="60" width="64" height="16" rx="6" fill="#EFF6FF" />
-        <Rect x="136" y="66" width="48" height="4" rx="2" fill="#2563EB" />
+        <Rect x="136" y="66" width="48" height="4" rx="2" fill="#1E3A8A" />
         <Rect x="128" y="84" width="112" height="8" rx="4" fill="#1E293B" />
         <Rect x="128" y="99" width="84" height="6" rx="3" fill="#64748B" />
         <Rect x="202" y="58" width="48" height="20" rx="10" fill="#10B981" />
@@ -271,7 +271,7 @@ const SLIDES: OnboardingSlide[] = [
           stroke="rgba(56, 189, 248, 0.55)"
           strokeWidth="1.4"
         />
-        <Circle cx="188" cy="135" r="10" fill="#2563EB" />
+        <Circle cx="188" cy="135" r="10" fill="#1E3A8A" />
         <Path
           d="M184 135 L187 138 L193 132"
           stroke="#FFFFFF"
@@ -336,14 +336,14 @@ const SLIDES: OnboardingSlide[] = [
           fill="none"
         />
         {/* Store Hub Origin Node */}
-        <Circle cx="60" cy="128" r="10" fill="#2563EB" stroke="#FFFFFF" strokeWidth="2.5" />
+        <Circle cx="60" cy="128" r="10" fill="#1E3A8A" stroke="#FFFFFF" strokeWidth="2.5" />
         {/* Customer Destination Pulse Pin */}
         <Circle cx="236" cy="82" r="18" fill="rgba(16, 185, 129, 0.24)" />
         <Circle cx="236" cy="82" r="9" fill="#10B981" stroke="#FFFFFF" strokeWidth="2.5" />
 
         {/* Miniature Realistic Scooter Courier along Route */}
         <Polygon points="168,85 186,79 186,93 168,89" fill="url(#obRiderHeadBeam)" />
-        <Rect x="122" y="72" width="16" height="12" rx="3" fill="#2563EB" />
+        <Rect x="122" y="72" width="16" height="12" rx="3" fill="#1E3A8A" />
         <Path d="M139 74 C140 71, 145 71, 148 74 L152 84 L142 84 Z" fill="#60A5FA" />
         <Circle cx="146" cy="67" r="5" fill="#0F172A" />
         <Path d="M147 65 C149.5 65, 151.5 66.5, 151 68.5 L147 68 Z" fill="#38BDF8" />
@@ -431,7 +431,7 @@ const SLIDES: OnboardingSlide[] = [
           stroke="rgba(52, 211, 153, 0.55)"
           strokeWidth="1.5"
         />
-        <Circle cx="164" cy="68" r="12" fill="#2563EB" />
+        <Circle cx="164" cy="68" r="12" fill="#1E3A8A" />
         <Path
           d="M160 68 L163 71 L169 65"
           stroke="#FFFFFF"
@@ -845,7 +845,7 @@ export const OnboardingScreen = ({ navigation }: any) => {
         ]}
       >
         <LinearGradient
-          colors={['#2563EB', '#F5C451', '#10B981']}
+          colors={['#1E3A8A', '#F5C451', '#10B981']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={[styles.topProgressFill, { width: progressFillWidth }]}

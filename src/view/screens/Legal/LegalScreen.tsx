@@ -230,7 +230,7 @@ export const LegalScreen = ({ route }: any) => {
               precision UX, thoughtful care, and secure cloud architecture.
             </Text>
             <LinearGradient
-              colors={isDark ? ['#0D172D', '#13203E'] : ['#1E40AF', '#2563EB']}
+              colors={isDark ? ['#0D172D', '#13203E'] : ['#1E40AF', '#1E3A8A']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.statBox}

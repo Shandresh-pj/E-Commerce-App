@@ -47,7 +47,7 @@ export const EmptyCartIllustration: React.FC<IllustrationProps> = ({
         </RadialGradient>
         <SvgGradient id={`cart3DBag-${uid}`} x1="0" y1="0" x2="1" y2="1">
           <Stop offset="0%" stopColor="#60A5FA" />
-          <Stop offset="55%" stopColor="#2563EB" />
+          <Stop offset="55%" stopColor="#1E3A8A" />
           <Stop offset="100%" stopColor="#1E3A8A" />
         </SvgGradient>
         <SvgGradient id={`cartGold-${uid}`} x1="0" y1="0" x2="1" y2="1">
@@ -214,7 +214,7 @@ export const NoOrdersIllustration: React.FC<IllustrationProps> = ({
         <RadialGradient id={`orderHalo-${uid}`} cx="50%" cy="50%" r="50%">
           <Stop
             offset="0%"
-            stopColor="#2563EB"
+            stopColor="#1E3A8A"
             stopOpacity={isDark ? '0.32' : '0.18'}
           />
           <Stop offset="100%" stopColor="#000000" stopOpacity="0" />
@@ -224,7 +224,7 @@ export const NoOrdersIllustration: React.FC<IllustrationProps> = ({
           <Stop offset="100%" stopColor="#3B82F6" />
         </SvgGradient>
         <SvgGradient id={`boxLeft-${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0%" stopColor="#2563EB" />
+          <Stop offset="0%" stopColor="#1E3A8A" />
           <Stop offset="100%" stopColor="#1E3A8A" />
         </SvgGradient>
       </Defs>
@@ -245,7 +245,7 @@ export const NoOrdersIllustration: React.FC<IllustrationProps> = ({
       />
       <Polygon
         points="150,72 100,98 100,152 150,126"
-        fill={isDark ? '#172554' : '#1D4ED8'}
+        fill={isDark ? '#172554' : '#172E6E'}
         stroke="rgba(255,255,255,0.35)"
         strokeWidth="1.2"
       />

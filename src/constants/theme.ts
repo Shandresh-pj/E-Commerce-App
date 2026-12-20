@@ -67,8 +67,8 @@ export const LIQUID_GLASS_THEME = {
 
     glassWhite: 'rgba(255, 255, 255, 0.92)',
     glassWhiteSoft: 'rgba(255, 255, 255, 0.78)',
-    glassBlue: 'rgba(37, 99, 235, 0.95)',
-    glassBlueSoft: 'rgba(37, 99, 235, 0.14)',
+    glassBlue: 'rgba(30, 58, 138, 0.95)',
+    glassBlueSoft: 'rgba(30, 58, 138, 0.12)',
     glassBorder: 'rgba(255, 255, 255, 0.45)',
     cardBorder: 'rgba(246, 196, 83, 0.30)',
 
@@ -109,7 +109,7 @@ export const LIQUID_GLASS_THEME = {
 
   shadows: {
     liquidGlass: {
-      shadowColor: '#2563EB',
+      shadowColor: '#1E3A8A',
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.14,
       shadowRadius: 18,

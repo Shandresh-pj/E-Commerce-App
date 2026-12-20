@@ -713,13 +713,18 @@ const normalizeCategoryItem = (c: any) => {
   const name =
     c?.name ?? c?.Name ?? c?.title ?? c?.category_name ?? 'Category';
   const rawImg = extractRawImage(c);
+  const resolvedImage = rawImg
+    ? buildImageUrl(rawImg, name, 'category')
+    : getFallbackImage(name, 'category');
   return {
     ...c,
     id,
     name,
-    image: rawImg
-      ? buildImageUrl(rawImg, name, 'category')
-      : getFallbackImage(name, 'category'),
+    description: c?.description ?? '',
+    image: resolvedImage,
+    parent_id: c?.parent_id ?? null,
+    status: c?.status !== false,
+    is_active: c?.status !== false,
   };
 };
 
@@ -735,23 +740,48 @@ const normalizeProductItem = (p: any) => {
     '';
   const categoryIdVal =
     p.category_id ?? p.CategoryId ?? p.Category?.id ?? p.Category?.Id ?? null;
-  const resolvedGallery = extractImageGallery(p, 'product');
+  const resolvedGallery = extractImageGallery(p, 'product').filter(Boolean);
   const resolvedImg =
     resolvedGallery[0] || getFallbackImage(name, 'product', categoryName);
-  const resolvedVideos = extractVideoList(p);
+  const resolvedVideos = extractVideoList(p).filter(Boolean);
   const resolvedVideo = resolvedVideos[0] ?? null;
   const pricing = resolveProductPricing(p);
+  const stockInfo = resolveProductStock(p);
+  const baseUnit = String(p.base_unit ?? p.unit ?? p.weight ?? '').trim();
+
+  // Exclude internal cost and admin creator PII from customer-facing objects
+  const { purchase_cost: _internalCost, creator: _internalCreator, ...safeProduct } = p;
 
   return {
-    ...p,
+    ...safeProduct,
     id,
     name,
+    description: p.description ?? '',
     category: categoryName,
     category_id: categoryIdVal,
     price: pricing.sellingPrice,
     compare_at_price: pricing.originalPrice ?? 0,
+    mrp: pricing.originalPrice ?? 0,
+    discount_percent: pricing.discountPercent,
+    retail_price: p.retail_price ?? pricing.sellingPrice,
+    barcode: p.barcode ?? '',
+    base_unit: baseUnit,
+    unit: baseUnit,
+    product_type: p.product_type ?? 'single',
+    sale_channel: p.sale_channel ?? null,
+    stock: p.stock ?? stockInfo.quantity,
+    stock_in_hand: p.stock_in_hand ?? stockInfo.quantity,
+    low_stock_threshold: p.low_stock_threshold ?? null,
+    critical_stock_threshold: p.critical_stock_threshold ?? null,
+    status: p.status ?? 'active',
+    approval_status: p.approval_status ?? null,
+    manufacture_date: p.manufacture_date ?? null,
+    expiry_date: p.expiry_date ?? null,
+    variants: Array.isArray(p.variants) ? p.variants : [],
+    Attributes: Array.isArray(p.Attributes) ? p.Attributes : [],
+    unitConversions: Array.isArray(p.unitConversions) ? p.unitConversions : [],
     image: resolvedImg,
-    images: resolvedGallery.length > 0 ? resolvedGallery : [resolvedImg],
+    images: resolvedGallery,
     video: resolvedVideo,
     videos: resolvedVideos,
   };
@@ -1909,52 +1939,7 @@ export const fetchAllCoupons = async (): Promise<any[]> => {
     } catch {
       // ignore storage failure
     }
-    return [
-      {
-        id: 1,
-        code: 'SVK20',
-        type: 'percent',
-        value: 20,
-        title: '20% OFF Mega Sale',
-        discountPercent: 20,
-        minSpend: 200,
-        description: 'Get 20% off on all orders above ₹200',
-        expiry: 'Limited time offer',
-      },
-      {
-        id: 2,
-        code: 'FREESHIP',
-        type: 'free_shipping',
-        value: 0,
-        title: 'Free Express Shipping',
-        discountAmount: 15,
-        freeShipping: true,
-        description: 'Waive shipping fees on your current order',
-        expiry: 'Always active',
-      },
-      {
-        id: 3,
-        code: 'SAVE50',
-        type: 'flat',
-        value: 50,
-        title: 'Flat ₹50 Instant Discount',
-        discountAmount: 50,
-        minSpend: 300,
-        description: 'Flat ₹50 discount on orders over ₹300',
-        expiry: 'Valid on cart',
-      },
-      {
-        id: 4,
-        code: 'WELCOME10',
-        type: 'percent',
-        value: 10,
-        title: '10% New Customer Special',
-        discountPercent: 10,
-        minSpend: 100,
-        description: 'Welcome offer for instant 10% discount',
-        expiry: 'New customer reward',
-      },
-    ];
+    return [];
   });
 };
 
@@ -1978,15 +1963,13 @@ export const validateCouponCode = async (code: string): Promise<any> => {
     }
   } catch {
     if (__DEV__) {
-      console.warn('validateCouponCode fallback');
+      console.warn('validateCouponCode error');
     }
   }
-  const coupons = await fetchAllCoupons();
-  const found = coupons.find((c: any) => String(c.code || '').toUpperCase() === clean);
-  if (found) {
-    return { valid: true, coupon: found };
-  }
-  return { valid: false, message: 'Invalid promo code. Please check available coupons.' };
+  return {
+    valid: false,
+    message: 'Unable to validate promo code right now. Please try again.',
+  };
 };
 
 export const calculateCouponDiscount = async (
@@ -2015,14 +1998,8 @@ export const calculateCouponDiscount = async (
     }
   } catch {
     if (__DEV__) {
-      console.warn('calculateCouponDiscount fallback');
+      console.warn('calculateCouponDiscount error');
     }
-  }
-  const val = await validateCouponCode(clean);
-  if (val?.valid && val?.coupon) {
-    const c = val.coupon;
-    if (c.discountPercent) return Math.round(((subtotal * c.discountPercent) / 100) * 100) / 100;
-    if (c.discountAmount) return Math.min(subtotal, Number(c.discountAmount));
   }
   return 0;
 };

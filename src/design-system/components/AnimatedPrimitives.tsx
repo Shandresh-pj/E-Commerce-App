@@ -24,6 +24,7 @@ import Animated, {
 import LinearGradient from 'react-native-linear-gradient';
 import { useTheme } from '../../shared/context/ThemeContext';
 import { BRAND_COLORS } from '../tokens/colors';
+import { MOTION } from '../tokens/motion';
 import { SvkIcon } from '../icons/SvkIcon';
 import { SvkLoader } from './SvkLoader';
 
@@ -47,6 +48,15 @@ if (typeof AccessibilityInfo?.isReduceMotionEnabled === 'function') {
       cachedReduceMotion = Boolean(reduced);
     })
     .catch(() => {});
+}
+if (typeof AccessibilityInfo?.addEventListener === 'function') {
+  try {
+    AccessibilityInfo.addEventListener('reduceMotionChanged', reduced => {
+      cachedReduceMotion = Boolean(reduced);
+    });
+  } catch {
+    // ignore listener error in older/mocked RN test environments
+  }
 }
 
 export const FadeInSlideView: React.FC<FadeInSlideViewProps> = ({
@@ -122,7 +132,7 @@ interface ScalePressableProps extends PressableProps {
 }
 
 export const ScalePressable: React.FC<ScalePressableProps> = ({
-  scaleTo = 0.965,
+  scaleTo = MOTION.press.scale,
   style,
   children,
   onPressIn,
@@ -139,11 +149,23 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
     <Animated.View style={[animStyle, style]}>
       <Pressable
         onPressIn={e => {
-          scale.value = withSpring(scaleTo, { damping: 15, stiffness: 320 });
+          if (!cachedReduceMotion) {
+            scale.value = withTiming(scaleTo, {
+              duration: MOTION.press.duration,
+              easing: Easing.out(Easing.cubic),
+            });
+          }
           onPressIn?.(e);
         }}
         onPressOut={e => {
-          scale.value = withSpring(1, { damping: 12, stiffness: 220 });
+          if (!cachedReduceMotion) {
+            scale.value = withTiming(1, {
+              duration: MOTION.press.duration,
+              easing: Easing.out(Easing.cubic),
+            });
+          } else {
+            scale.value = 1;
+          }
           onPressOut?.(e);
         }}
         {...props}
@@ -225,7 +247,7 @@ export const ShimmerButton: React.FC<ShimmerButtonProps> = ({
     variant === 'accent'
       ? tokens.gradients.accent
       : variant === 'champagne'
-      ? ['#1D4ED8', '#2563EB', '#4F46E5']
+      ? [BRAND_COLORS.primaryPressed, BRAND_COLORS.primary, BRAND_COLORS.primaryHover]
       : variant === 'rose'
       ? [BRAND_COLORS.rose, BRAND_COLORS.roseDeep, BRAND_COLORS.roseCrimson]
       : tokens.gradients.primary;

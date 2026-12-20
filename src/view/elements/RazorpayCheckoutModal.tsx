@@ -96,9 +96,9 @@ export const RazorpayCheckoutModal: React.FC<RazorpayCheckoutModalProps> = ({
   amount,
   currency = 'INR',
   simulated = false,
-  customerName = 'SVK Member',
-  customerEmail = 'customer@svkmart.com',
-  customerPhone = '9999999999',
+  customerName = '',
+  customerEmail = '',
+  customerPhone = '',
   onSuccess,
   onCancel,
 }) => {
@@ -386,7 +386,7 @@ export const RazorpayCheckoutModal: React.FC<RazorpayCheckoutModalProps> = ({
                           ? 'rgba(37, 99, 235, 0.22)'
                           : '#EFF6FF'
                         : subtleBg,
-                      borderColor: active ? '#1D4ED8' : borderCol,
+                      borderColor: active ? '#172E6E' : borderCol,
                     },
                   ]}
                 >
@@ -513,7 +513,7 @@ export const RazorpayCheckoutModal: React.FC<RazorpayCheckoutModalProps> = ({
                           ? 'rgba(37, 99, 235, 0.22)'
                           : '#EFF6FF'
                         : subtleBg,
-                      borderColor: active ? '#1D4ED8' : borderCol,
+                      borderColor: active ? '#172E6E' : borderCol,
                     },
                   ]}
                 >
@@ -559,7 +559,7 @@ export const RazorpayCheckoutModal: React.FC<RazorpayCheckoutModalProps> = ({
                         ? 'rgba(37, 99, 235, 0.2)'
                         : '#EFF6FF'
                       : subtleBg,
-                    borderColor: active ? '#1D4ED8' : borderCol,
+                    borderColor: active ? '#172E6E' : borderCol,
                   },
                 ]}
               >
@@ -578,7 +578,7 @@ export const RazorpayCheckoutModal: React.FC<RazorpayCheckoutModalProps> = ({
                 <View
                   style={[
                     s.radioOuter,
-                    { borderColor: active ? '#1D4ED8' : borderCol },
+                    { borderColor: active ? '#172E6E' : borderCol },
                   ]}
                 >
                   {active && <View style={s.radioInner} />}
@@ -638,7 +638,7 @@ export const RazorpayCheckoutModal: React.FC<RazorpayCheckoutModalProps> = ({
         >
           {/* Authentic Razorpay Royal Blue Merchant Header */}
           <LinearGradient
-            colors={['#072654', '#0F3D91', '#1D4ED8']}
+            colors={['#072654', '#0F3D91', '#172E6E']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={[
@@ -774,7 +774,7 @@ export const RazorpayCheckoutModal: React.FC<RazorpayCheckoutModalProps> = ({
                   },
                 ]}
               >
-                <SvkIcon name="user" size={13} color="#2563EB" />
+                <SvkIcon name="user" size={13} color="#1E3A8A" />
                 <Text
                   style={[s.customerStripText, { color: textMain, fontSize: fs(11.5) }]}
                   numberOfLines={1}
@@ -868,7 +868,7 @@ export const RazorpayCheckoutModal: React.FC<RazorpayCheckoutModalProps> = ({
                   style={s.payBtnWrap}
                 >
                   <LinearGradient
-                    colors={['#0F3D91', '#1D4ED8', '#2563EB']}
+                    colors={['#0F3D91', '#172E6E', '#1E3A8A']}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 0 }}
                     style={s.payBtn}
@@ -1172,7 +1172,7 @@ const s = StyleSheet.create({
     width: 15,
     height: 15,
     borderRadius: 7.5,
-    backgroundColor: '#1D4ED8',
+    backgroundColor: '#172E6E',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1305,7 +1305,7 @@ const s = StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 4.5,
-    backgroundColor: '#1D4ED8',
+    backgroundColor: '#172E6E',
   },
   sandboxNotice: {
     flexDirection: 'row',

@@ -25,6 +25,11 @@ import {
 import Toast from 'react-native-root-toast';
 import { useTheme } from '../../../shared/context/ThemeContext';
 import { useResponsive } from '../../../hooks/useResponsive';
+import { resolveCategoryAccent } from '../../../design-system/tokens/colors';
+import {
+  DietaryBadge,
+  resolveDietaryType,
+} from '../../../design-system/components/DietaryBadge';
 import { SvkIcon } from '../../../design-system/icons/SvkIcon';
 import { BlurhashImage } from '../../../design-system/components/BlurhashImage';
 import { MovingBackground } from '../../elements/MovingBackground';
@@ -68,6 +73,8 @@ const WishCard = ({
     product.category,
   );
   const price = parseFloat(String(product.points ?? product.price ?? 0)) || 0;
+  const dietaryType = resolveDietaryType(product);
+  const catAccent = resolveCategoryAccent(product.category || product.name);
 
   const handleRemove = async () => {
     if (removing) return;
@@ -117,7 +124,9 @@ const WishCard = ({
             ]}
             onPress={handleRemove}
             activeOpacity={0.8}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${product.name} from wishlist`}
           >
             {removing ? (
               <SvkLoader variant="inline" size="sm" color={tokens.brand.rose} />
@@ -127,19 +136,32 @@ const WishCard = ({
           </TouchableOpacity>
         </View>
 
-        <Text
-          style={[s.name, { color: tokens.content.primary }]}
-          numberOfLines={2}
-        >
-          {product.name}
-        </Text>
+        <View
+          pointerEvents="none"
+          style={{
+            height: 2,
+            backgroundColor: catAccent.accent,
+            borderRadius: 1,
+            marginBottom: 4,
+            opacity: 0.72,
+          }}
+        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {dietaryType ? <DietaryBadge type={dietaryType} size={12} /> : null}
+          <Text
+            style={[s.name, { color: tokens.content.primary, flex: 1 }]}
+            numberOfLines={2}
+          >
+            {product.name}
+          </Text>
+        </View>
         <Text style={[s.price, { color: tokens.content.brand }]}>
           ₹{price.toFixed(2)}
         </Text>
 
         <ScalePressable onPress={handleMove} disabled={moving}>
           <LinearGradient
-            colors={['#2563EB', '#4F46E5']}
+            colors={tokens.gradients.primary}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={s.addBtnInner}
@@ -418,7 +440,7 @@ export default function WishListScreen() {
               <FadeInSlideView delay={20}>
                 <LinearGradient
                   colors={
-                    isDark ? ['#111D38', '#0A1228'] : ['#1E3A8A', '#2563EB']
+                    isDark ? ['#111D38', '#0A1228'] : ['#1E3A8A', '#1E3A8A']
                   }
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}

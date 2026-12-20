@@ -111,16 +111,19 @@ export const BlurhashImage: React.FC<BlurhashImageProps> = ({
   const hasValidSource = Boolean(source) && sourceKey.length > 0;
   const resolvedFallbackUri =
     fallbackUri || getFallbackImage(category || '', fallbackType);
+  const hasFallbackUri = Boolean(resolvedFallbackUri && resolvedFallbackUri.trim().length > 0);
 
   const [loaded, setLoaded] = useState<boolean>(isLocalAsset);
   const [useFallback, setUseFallback] = useState<boolean>(!hasValidSource);
-  const [fallbackFailed, setFallbackFailed] = useState<boolean>(false);
+  const [fallbackFailed, setFallbackFailed] = useState<boolean>(
+    !hasValidSource && !hasFallbackUri,
+  );
 
   useEffect(() => {
     setLoaded(isLocalAsset);
     setUseFallback(!hasValidSource);
-    setFallbackFailed(false);
-  }, [sourceKey, isLocalAsset, hasValidSource]);
+    setFallbackFailed(!hasValidSource && !hasFallbackUri);
+  }, [sourceKey, isLocalAsset, hasValidSource, hasFallbackUri]);
 
   const [hex1, hex2] = blurhashToGradientColors(blurhash || category);
   const { wrapperStyle, innerStyle } = splitImageStyles(style);
@@ -129,7 +132,9 @@ export const BlurhashImage: React.FC<BlurhashImageProps> = ({
     ? source
     : !useFallback && hasValidSource
     ? source
-    : { uri: resolvedFallbackUri };
+    : hasFallbackUri
+    ? { uri: resolvedFallbackUri }
+    : undefined;
 
   const handleLoad = (e: any) => {
     setLoaded(true);
@@ -142,8 +147,12 @@ export const BlurhashImage: React.FC<BlurhashImageProps> = ({
   };
 
   const handleError = (e: any) => {
-    if (!useFallback && !isLocalAsset && sourceKey !== resolvedFallbackUri) {
-      // Auto-upgrade failed/404 server URL to verified category-matched photo cleanly
+    if (
+      !useFallback &&
+      !isLocalAsset &&
+      hasFallbackUri &&
+      sourceKey !== resolvedFallbackUri
+    ) {
       setUseFallback(true);
       setLoaded(false);
     } else {

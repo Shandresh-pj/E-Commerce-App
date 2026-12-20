@@ -1,12 +1,12 @@
 export const BRAND_COLORS = {
-  primary: '#2563EB', // Royal Sapphire Blue
-  primaryHover: '#3B82F6', // Luminous Sapphire
-  primaryPressed: '#1D4ED8', // Deep Sapphire
-  primaryDeep: '#1E40AF', // Rich Velvet Sapphire
+  primary: '#1E3A8A', // Deep Royal Brand Accent (PDF Spec)
+  primaryHover: '#254AB0', // Luminous Royal Blue
+  primaryPressed: '#172E6E', // Deep Velvet Royal
+  primaryDeep: '#132559', // Rich Midnight Royal
   primaryLight: '#60A5FA', // Ice Sapphire Glow
-  primaryTint: '#DBEAFE', // Pale Sky Tint
-  primarySoft: 'rgba(37, 99, 235, 0.12)',
-  primaryGlow: 'rgba(37, 99, 235, 0.35)',
+  primaryTint: '#EFF6FF', // Pale Royal Soft Tint Surface (PDF Spec)
+  primarySoft: 'rgba(30, 58, 138, 0.10)',
+  primaryGlow: 'rgba(30, 58, 138, 0.30)',
 
   navy: '#040814', // Obsidian Midnight Base
   navyLight: '#091124', // Deep Sapphire Night
@@ -20,28 +20,30 @@ export const BRAND_COLORS = {
   goldSoft: 'rgba(245, 196, 81, 0.16)',
   goldGlow: 'rgba(245, 196, 81, 0.34)',
 
-  rose: '#FB7185', // Velvet Rose Accent
-  roseDeep: '#F43F5E', // Rich Rose Coral
-  roseCrimson: '#BE123C', // Deep Rose (Light contrast)
-  roseSoft: 'rgba(251, 113, 133, 0.14)',
+  rose: '#B91C1C', // Rich Crimson Accent (PDF Main Course / Non-Veg)
+  roseDeep: '#991B1B', // Deep Crimson
+  roseCrimson: '#7F1D1D', // High-Contrast Crimson
+  roseSoft: 'rgba(185, 28, 28, 0.12)',
 
-  auroraCyan: '#22D3EE', // Ice Cyan
-  auroraCyanDeep: '#0891B2', // Rich Cyan
-  auroraViolet: '#8B5CF6', // Royal Amethyst
-  auroraIndigo: '#6366F1', // Silk Indigo
+  auroraCyan: '#0369A1', // Ocean Sapphire (PDF Beverages)
+  auroraCyanDeep: '#075985', // Rich Ocean Sapphire
+  auroraViolet: '#7E22CE', // Royal Plum (PDF Desserts)
+  auroraIndigo: '#1E3A8A', // Deep Royal Indigo
   auroraMagenta: '#E879F9', // Orchid Silk
-  auroraEmerald: '#10B981', // Emerald Mint
+  auroraEmerald: '#15803D', // Botanical Emerald (PDF Healthy / Veg)
+  auroraTeal: '#0F766E', // Deep Teal (PDF Combos & Offers)
 
   white: '#FFFFFF',
-  lightBase: '#F5F7FC', // Silk Porcelain Base
-  lightSecondary: '#EDF2FA', // Soft Mist Sapphire
-  lightWarm: '#FBF8F3', // Warm Ivory Silk
-  lightTintIce: '#EFF6FF',
-  lightTintGold: '#FEF3C7',
-  lightTintRose: '#FFF1F2',
-  lightTintViolet: '#FAF5FF',
-  lightTintMint: '#F0FDF4',
-  lightTintTeal: '#F0FDFA',
+  lightBase: '#F8FAFC', // Global Light Canvas (PDF Spec)
+  lightSecondary: '#F1F5F9', // Soft Neutral Surface
+  lightWarm: '#F8FAFC', // Consistent Neutral Canvas
+  lightTintIce: '#EFF6FF', // Brand Soft Tint (PDF Spec)
+  lightTintGold: '#FFFBEB', // Starters Soft Tint (PDF Spec)
+  lightTintRose: '#FEF2F2', // Main Course Soft Tint (PDF Spec)
+  lightTintViolet: '#FAF5FF', // Desserts Soft Tint (PDF Spec)
+  lightTintMint: '#F0FDF4', // Fresh & Healthy Soft Tint (PDF Spec)
+  lightTintTeal: '#F0FDFA', // Combos & Offers Soft Tint (PDF Spec)
+  lightTintOcean: '#F0F9FF', // Beverages Soft Tint (PDF Spec)
   slate50: '#F8FAFC',
   slate100: '#F1F5F9',
   slate200: '#E2E8F0',
@@ -51,7 +53,7 @@ export const BRAND_COLORS = {
   slate600: '#475569',
   slate700: '#334155',
   slate800: '#1E293B',
-  slate900: '#0B1220',
+  slate900: '#0F172A', // Deep Obsidian Text (PDF Spec)
   slateMuted: '#829AB8',
 } as const;
 
@@ -65,6 +67,103 @@ export const SEMANTIC_COLORS = {
   info: '#3B82F6',
   infoSoft: 'rgba(59, 130, 246, 0.14)',
 } as const;
+
+export interface CategoryColorToken {
+  key: string;
+  label: string;
+  accent: string;
+  soft: string;
+}
+
+/**
+ * Premium Color Pattern & Category Color Matrix (80% neutral / 15% brand / 5% category accent)
+ */
+export const CATEGORY_COLORS: Record<string, CategoryColorToken> = {
+  canvas: {
+    key: 'canvas',
+    label: 'Global Canvas & Text',
+    accent: '#0F172A',
+    soft: '#F8FAFC',
+  },
+  brand: {
+    key: 'brand',
+    label: 'Brand / Primary Action',
+    accent: '#1E3A8A',
+    soft: '#EFF6FF',
+  },
+  starters: {
+    key: 'starters',
+    label: 'Starters & Appetizers',
+    accent: '#D97706',
+    soft: '#FFFBEB',
+  },
+  mains: {
+    key: 'mains',
+    label: 'Main Course / Signature',
+    accent: '#B91C1C',
+    soft: '#FEF2F2',
+  },
+  healthy: {
+    key: 'healthy',
+    label: 'Fresh & Healthy / Salads',
+    accent: '#15803D',
+    soft: '#F0FDF4',
+  },
+  beverages: {
+    key: 'beverages',
+    label: 'Beverages & Cold Brews',
+    accent: '#0369A1',
+    soft: '#F0F9FF',
+  },
+  desserts: {
+    key: 'desserts',
+    label: 'Desserts & Bakery',
+    accent: '#7E22CE',
+    soft: '#FAF5FF',
+  },
+  combos: {
+    key: 'combos',
+    label: 'Combos & Offers',
+    accent: '#0F766E',
+    soft: '#F0FDFA',
+  },
+} as const;
+
+export const DIETARY_COLORS = {
+  veg: '#15803D',
+  vegSoft: '#F0FDF4',
+  nonVeg: '#B91C1C',
+  nonVegSoft: '#FEF2F2',
+  white: '#FFFFFF',
+} as const;
+
+/**
+ * Maps any category or product label to its harmonious category accent + soft tint surface.
+ */
+export function resolveCategoryAccent(categoryName?: string | null): CategoryColorToken {
+  const normalized = String(categoryName || '').trim().toLowerCase();
+  if (!normalized) return CATEGORY_COLORS.brand;
+
+  if (/(starter|appetizer|snack|chaat|fries|crispy|tikka|wings|bite)/.test(normalized)) {
+    return CATEGORY_COLORS.starters;
+  }
+  if (/(main|signature|entree|curry|biryani|rice|noodle|pasta|pizza|burger|meat|chicken|mutton|fish|seafood|non[- ]?veg|grill|roast|egg)/.test(normalized)) {
+    return CATEGORY_COLORS.mains;
+  }
+  if (/(fresh|healthy|salad|green|bowl|organic|veg|vegetable|fruit|sprout|grocery|produce|dal|paneer)/.test(normalized)) {
+    return CATEGORY_COLORS.healthy;
+  }
+  if (/(beverage|drink|juice|shake|coffee|tea|brew|mocktail|soda|smoothie|milk|water|cola)/.test(normalized)) {
+    return CATEGORY_COLORS.beverages;
+  }
+  if (/(dessert|bakery|cake|pastry|sweet|ice ?cream|chocolate|cookie|mithai|donut|bread|biscuit)/.test(normalized)) {
+    return CATEGORY_COLORS.desserts;
+  }
+  if (/(combo|offer|deal|bundle|value|pack|family|meal|special|discount|promo)/.test(normalized)) {
+    return CATEGORY_COLORS.combos;
+  }
+  return CATEGORY_COLORS.brand;
+}
 
 export interface ThemeColors {
   brand: {
@@ -147,21 +246,21 @@ export const LIGHT_THEME_COLORS: ThemeColors = {
     primary: BRAND_COLORS.primary,
     primaryPressed: BRAND_COLORS.primaryPressed,
     primaryHover: BRAND_COLORS.primaryHover,
-    primarySoft: 'rgba(37, 99, 235, 0.10)',
+    primarySoft: 'rgba(30, 58, 138, 0.10)',
     gold: BRAND_COLORS.gold,
     goldPressed: BRAND_COLORS.goldPressed,
-    goldSoft: 'rgba(246, 196, 83, 0.18)',
-    rose: BRAND_COLORS.roseDeep,
-    roseSoft: 'rgba(244, 63, 94, 0.10)',
+    goldSoft: 'rgba(217, 119, 6, 0.14)',
+    rose: BRAND_COLORS.rose,
+    roseSoft: 'rgba(185, 28, 28, 0.10)',
     accent: BRAND_COLORS.primary,
     accentPressed: BRAND_COLORS.primaryPressed,
     accentContrast: BRAND_COLORS.white,
-    accentSoft: 'rgba(37, 99, 235, 0.10)',
-    accentBorder: 'rgba(37, 99, 235, 0.24)',
+    accentSoft: 'rgba(30, 58, 138, 0.10)',
+    accentBorder: 'rgba(30, 58, 138, 0.24)',
     onPrimary: BRAND_COLORS.white,
     onGold: BRAND_COLORS.navy,
     navy: BRAND_COLORS.slate900,
-    cyan: BRAND_COLORS.auroraCyanDeep,
+    cyan: BRAND_COLORS.auroraCyan,
     violet: BRAND_COLORS.auroraViolet,
   },
   surface: {
@@ -171,12 +270,12 @@ export const LIGHT_THEME_COLORS: ThemeColors = {
     elevated: BRAND_COLORS.white,
     floating: 'rgba(255, 255, 255, 0.96)',
     interactive: BRAND_COLORS.lightSecondary,
-    selected: 'rgba(37, 99, 235, 0.10)',
-    glass: 'rgba(255, 255, 255, 0.88)',
-    glassStrong: 'rgba(255, 255, 255, 0.96)',
+    selected: BRAND_COLORS.lightTintIce,
+    glass: 'rgba(255, 255, 255, 0.90)',
+    glassStrong: 'rgba(255, 255, 255, 0.98)',
     glassBorder: 'rgba(15, 23, 42, 0.09)',
-    backdrop: 'rgba(11, 18, 32, 0.48)',
-    pill: 'rgba(255, 255, 255, 0.94)',
+    backdrop: 'rgba(15, 23, 42, 0.48)',
+    pill: 'rgba(255, 255, 255, 0.96)',
     muted: BRAND_COLORS.slate100,
   },
   content: {
@@ -198,26 +297,26 @@ export const LIGHT_THEME_COLORS: ThemeColors = {
   },
   semantic: SEMANTIC_COLORS,
   gradients: {
-    screen: [BRAND_COLORS.lightBase, '#EFF4FC', BRAND_COLORS.lightWarm],
+    screen: [BRAND_COLORS.lightBase, '#F1F5F9', BRAND_COLORS.lightBase],
     primary: [
       BRAND_COLORS.primary,
       BRAND_COLORS.primaryHover,
       BRAND_COLORS.primaryPressed,
     ],
-    gold: [BRAND_COLORS.gold, BRAND_COLORS.goldPressed],
+    gold: ['#F59E0B', BRAND_COLORS.goldPressed],
     accent: [
       BRAND_COLORS.primary,
       BRAND_COLORS.primaryHover,
-      BRAND_COLORS.auroraIndigo,
+      BRAND_COLORS.primaryPressed,
     ],
-    roseGold: [BRAND_COLORS.roseDeep, BRAND_COLORS.rose, BRAND_COLORS.gold],
+    roseGold: [BRAND_COLORS.rose, '#DC2626', BRAND_COLORS.goldPressed],
     aurora: [
       BRAND_COLORS.primary,
       BRAND_COLORS.auroraViolet,
-      BRAND_COLORS.rose,
+      BRAND_COLORS.auroraTeal,
     ],
-    heroOverlay: ['rgba(15, 23, 42, 0.16)', 'rgba(11, 18, 32, 0.86)'],
-    cardGlass: ['rgba(255, 255, 255, 0.97)', 'rgba(245, 248, 254, 0.94)'],
+    heroOverlay: ['rgba(15, 23, 42, 0.16)', 'rgba(15, 23, 42, 0.86)'],
+    cardGlass: ['rgba(255, 255, 255, 0.98)', 'rgba(248, 250, 252, 0.95)'],
   },
 };
 
